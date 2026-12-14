@@ -8,9 +8,27 @@ export type AppRole = 'student' | 'teacher';
 
 export type StudentTab = 'home' | 'mistakes' | 'assessments';
 
+export type TeacherTab = 'distribute' | 'author' | 'upload' | 'bank';
+
 export type HomeFocusTab = 'overview' | 'mistakes';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface UserSession {
+  role: AppRole;
+  displayName: string;
+  handle: string;
+  classroomCode: string;
+  signedInAt: string;
+}
+
+export interface WorkspaceFilters {
+  skill: 'all' | ActiveSkill;
+  difficulty: 'all' | Difficulty;
+  status: 'all' | 'blocked' | 'passed' | 'not-started' | 'unresolved' | 'cleared';
+  source: 'all' | 'seed' | 'teacher';
+  searchQuery: string;
+}
 
 export interface YouTubeListeningSource {
   url: string;

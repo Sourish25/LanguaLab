@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   exportQuestionsToJson,
   parseTeacherUpload,
@@ -14,29 +14,42 @@ import type {
   Difficulty,
   LanguaLabState,
   Question,
+  TeacherTab,
+  UserSession,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ResetFiltersIcon } from './Icons';
 
-interface TeacherStudioProps {
+export interface TeacherStudioProps {
   state: LanguaLabState;
+  session: UserSession;
+  activeTab: TeacherTab;
+  searchQuery: string;
+  onChangeTab: (tab: TeacherTab) => void;
   onAddQuestions: (questions: Question[]) => void;
+  onUpdateQuestion: (question: Question) => void;
   onDeleteQuestion: (questionId: string) => void;
   onPublishAssignment: (assignment: Assignment) => void;
   onDeleteAssignment: (assignmentId: string) => void;
 }
 
-type TeacherTab = 'distribute' | 'author' | 'upload' | 'bank';
-
 const TEACHER_TABS: readonly TeacherTab[] = ['distribute', 'author', 'upload', 'bank'];
 
 export function TeacherStudio({
   state,
+  session,
+  activeTab,
+  searchQuery,
+  onChangeTab,
   onAddQuestions,
+  onUpdateQuestion,
   onDeleteQuestion,
   onPublishAssignment,
   onDeleteAssignment,
 }: TeacherStudioProps) {
-  const [teacherTab, setTeacherTab] = useState<TeacherTab>('distribute');
+  const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'seed' | 'teacher'>('all');
 
   const [assignTitle, setAssignTitle] = useState('');
   const [assignDescription, setAssignDescription] = useState('');
@@ -53,6 +66,7 @@ export function TeacherStudio({
   const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<Question | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [qSkill, setQSkill] = useState<ActiveSkill>('grammar');
   const [qDifficulty, setQDifficulty] = useState<Difficulty>('easy');
   const [qPrompt, setQPrompt] = useState('');
@@ -76,13 +90,73 @@ export function TeacherStudio({
   const [uploadPreview, setUploadPreview] = useState<ImportParseResult | null>(null);
   const [uploadDoneMsg, setUploadDoneMsg] = useState<string | null>(null);
   const uploadRequestSeqRef = useRef(0);
+  const prevTabRef = useRef<TeacherTab>(activeTab);
 
-  const [bankSkillFilter, setBankSkillFilter] = useState<'all' | ActiveSkill>('all');
-  const [bankDiffFilter, setBankDiffFilter] = useState<'all' | Difficulty>('all');
+  const resetAuthorForm = () => {
+    setQSkill('grammar');
+    setQDifficulty('easy');
+    setQPrompt('');
+    setOptA('');
+    setOptB('');
+    setOptC('');
+    setOptD('');
+    setCorrectIdx(0);
+    setQExplanation('');
+    setYtUrl('');
+    setYtTitle('');
+    setYtChannel('');
+    setPassageTitle('');
+    setPassageTopic('');
+    setPassageText('');
+  };
+
+  useEffect(() => {
+    // Clear edit state only when leaving the author tab so bank -> Edit transitions survive.
+    if (prevTabRef.current === 'author' && activeTab !== 'author') {
+      setEditingQuestionId(null);
+      resetAuthorForm();
+      setAuthorFeedback(null);
+    }
+    prevTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    setEditingQuestionId(null);
+    resetAuthorForm();
+    setAuthorFeedback(null);
+  }, [session.role, session.handle, session.classroomCode, session.signedInAt]);
+
+  const resetFilters = () => {
+    setSkillFilter('all');
+    setDifficultyFilter('all');
+    setSourceFilter('all');
+  };
+
+  const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || sourceFilter !== 'all';
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const bankCapacity = useMemo(
     () => countAvailableByDifficulty(state.bank, assignSkills, [], false),
     [state.bank, assignSkills],
+  );
+
+  const skillCounts = useMemo(
+    () => ({
+      grammar: state.bank.filter((q) => q.skill === 'grammar').length,
+      vocabulary: state.bank.filter((q) => q.skill === 'vocabulary').length,
+      listening: state.bank.filter((q) => q.skill === 'listening').length,
+      reading: state.bank.filter((q) => q.skill === 'reading').length,
+    }),
+    [state.bank],
+  );
+
+  const difficultyCounts = useMemo(
+    () => ({
+      easy: state.bank.filter((q) => q.difficulty === 'easy').length,
+      medium: state.bank.filter((q) => q.difficulty === 'medium').length,
+      hard: state.bank.filter((q) => q.difficulty === 'hard').length,
+    }),
+    [state.bank],
   );
 
   const requestedByDifficulty = useMemo(() => {
@@ -95,13 +169,106 @@ export function TeacherStudio({
 
   const filteredBank = useMemo(() => {
     return state.bank.filter((q) => {
-      if (bankSkillFilter !== 'all' && q.skill !== bankSkillFilter) return false;
-      if (bankDiffFilter !== 'all' && q.difficulty !== bankDiffFilter) return false;
+      if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
+      if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
+      if (sourceFilter !== 'all' && q.source !== sourceFilter) return false;
+      if (normalizedQuery) {
+        const haystack = [
+          q.prompt,
+          q.skill,
+          q.difficulty,
+          q.source,
+          q.explanation,
+          q.youtube?.title ?? '',
+          q.youtube?.channel ?? '',
+          q.passage?.title ?? '',
+          q.passage?.topic ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
       return true;
     });
-  }, [state.bank, bankSkillFilter, bankDiffFilter]);
+  }, [state.bank, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+
+  const filteredAssignments = useMemo(() => {
+    return state.assignments.filter((a) => {
+      if (skillFilter !== 'all' && !a.skills.includes(skillFilter)) return false;
+      if (
+        difficultyFilter !== 'all' &&
+        !a.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
+      ) {
+        return false;
+      }
+      if (sourceFilter === 'teacher' && a.createdBy !== 'teacher') return false;
+      if (sourceFilter === 'seed' && a.createdBy !== 'curriculum') return false;
+      if (normalizedQuery) {
+        const haystack = `${a.title} ${a.description} ${a.skills.join(' ')}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [state.assignments, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const parsedPreviewYt = qSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
+
+  const handleAuthorSkillChange = (nextSkill: ActiveSkill) => {
+    setQSkill(nextSkill);
+    setAuthorFeedback(null);
+    if (nextSkill !== 'listening') {
+      setYtUrl('');
+      setYtTitle('');
+      setYtChannel('');
+    }
+    if (nextSkill !== 'reading') {
+      setPassageTitle('');
+      setPassageTopic('');
+      setPassageText('');
+    }
+  };
+
+  const handleStartEditQuestion = (question: Question) => {
+    setEditingQuestionId(question.id);
+    setQSkill(question.skill);
+    setQDifficulty(question.difficulty);
+    setQPrompt(question.prompt);
+    setOptA(question.options[0]);
+    setOptB(question.options[1]);
+    setOptC(question.options[2]);
+    setOptD(question.options[3]);
+    setCorrectIdx(question.correctIndex);
+    setQExplanation(question.explanation);
+
+    if (question.skill === 'listening' && question.youtube) {
+      setYtUrl(question.youtube.url);
+      setYtTitle(question.youtube.title);
+      setYtChannel(question.youtube.channel);
+    } else {
+      setYtUrl('');
+      setYtTitle('');
+      setYtChannel('');
+    }
+
+    if (question.skill === 'reading' && question.passage) {
+      setPassageTitle(question.passage.title);
+      setPassageTopic(question.passage.topic);
+      setPassageText(question.passage.paragraphs.join('\n\n'));
+    } else {
+      setPassageTitle('');
+      setPassageTopic('');
+      setPassageText('');
+    }
+
+    setAuthorFeedback(null);
+    onChangeTab('author');
+  };
+
+  const handleCancelEdit = () => {
+    setEditingQuestionId(null);
+    resetAuthorForm();
+    setAuthorFeedback(null);
+  };
 
   const handlePublishAssignment = (event: React.FormEvent) => {
     event.preventDefault();
@@ -144,7 +311,7 @@ export function TeacherStudio({
     });
   };
 
-  const handleCreateQuestion = (event: React.FormEvent) => {
+  const handleSaveQuestion = (event: React.FormEvent) => {
     event.preventDefault();
     setAuthorFeedback(null);
 
@@ -159,18 +326,7 @@ export function TeacherStudio({
       return;
     }
 
-    const question: Question = {
-      id: `teacher-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      skill: qSkill,
-      difficulty: qDifficulty,
-      prompt: qPrompt.trim(),
-      options: [options[0], options[1], options[2], options[3]],
-      correctIndex: correctIdx,
-      explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
-      source: 'teacher',
-      createdAt: new Date().toISOString(),
-    };
-
+    let youtubePayload: Question['youtube'];
     if (qSkill === 'listening') {
       const parsed = parseYouTubeUrl(ytUrl);
       if (!parsed) {
@@ -180,7 +336,7 @@ export function TeacherStudio({
         });
         return;
       }
-      question.youtube = {
+      youtubePayload = {
         url: parsed.watchUrl,
         videoId: parsed.videoId,
         title: ytTitle.trim() || 'Teacher Listening Video',
@@ -188,6 +344,7 @@ export function TeacherStudio({
       };
     }
 
+    let readingPayload: { passageId: string; passage: NonNullable<Question['passage']> } | undefined;
     if (qSkill === 'reading') {
       const paragraphs = passageText
         .split(/\n\s*\n/)
@@ -200,33 +357,73 @@ export function TeacherStudio({
         });
         return;
       }
-      const pid = `teacher-pass-${Date.now()}`;
-      question.passageId = pid;
-      question.passage = {
-        id: pid,
-        title: passageTitle.trim() || 'Teacher Reading Passage',
-        topic: passageTopic.trim() || 'Classroom Reading',
-        paragraphs,
+      const existingEditing = editingQuestionId
+        ? state.bank.find((q) => q.id === editingQuestionId)
+        : undefined;
+      const pid = existingEditing?.passageId || `teacher-pass-${Date.now()}`;
+      readingPayload = {
+        passageId: pid,
+        passage: {
+          id: pid,
+          title: passageTitle.trim() || 'Teacher Reading Passage',
+          topic: passageTopic.trim() || 'Classroom Reading',
+          paragraphs,
+        },
       };
     }
 
+    if (editingQuestionId !== null) {
+      const existing = state.bank.find((q) => q.id === editingQuestionId);
+      if (!existing) {
+        setEditingQuestionId(null);
+        resetAuthorForm();
+        setAuthorFeedback({
+          ok: false,
+          text: 'The selected question could not be found in the bank.',
+        });
+        return;
+      }
+
+      const updated: Question = {
+        id: existing.id,
+        skill: qSkill,
+        difficulty: qDifficulty,
+        prompt: qPrompt.trim(),
+        options: [options[0], options[1], options[2], options[3]],
+        correctIndex: correctIdx,
+        explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
+        source: existing.source,
+        createdAt: existing.createdAt,
+        ...(youtubePayload ? { youtube: youtubePayload } : {}),
+        ...(readingPayload ? readingPayload : {}),
+      };
+
+      onUpdateQuestion(updated);
+      setEditingQuestionId(null);
+      resetAuthorForm();
+      setAuthorFeedback({
+        ok: true,
+        text: `Updated ${qSkill} (${qDifficulty}) question in the bank.`,
+      });
+      return;
+    }
+
+    const question: Question = {
+      id: `teacher-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      skill: qSkill,
+      difficulty: qDifficulty,
+      prompt: qPrompt.trim(),
+      options: [options[0], options[1], options[2], options[3]],
+      correctIndex: correctIdx,
+      explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
+      source: 'teacher',
+      createdAt: new Date().toISOString(),
+      ...(youtubePayload ? { youtube: youtubePayload } : {}),
+      ...(readingPayload ? readingPayload : {}),
+    };
+
     onAddQuestions([question]);
-    setQPrompt('');
-    setOptA('');
-    setOptB('');
-    setOptC('');
-    setOptD('');
-    setQExplanation('');
-    if (qSkill === 'listening') {
-      setYtUrl('');
-      setYtTitle('');
-      setYtChannel('');
-    }
-    if (qSkill === 'reading') {
-      setPassageTitle('');
-      setPassageTopic('');
-      setPassageText('');
-    }
+    resetAuthorForm();
     setAuthorFeedback({
       ok: true,
       text: `Added ${qSkill} (${qDifficulty}) question to the bank. It is ready for 3-section distribution.`,
@@ -294,7 +491,7 @@ export function TeacherStudio({
     else return;
     event.preventDefault();
     const nextTab = TEACHER_TABS[nextIdx];
-    setTeacherTab(nextTab);
+    onChangeTab(nextTab);
     document.getElementById(`t-tab-${nextTab}`)?.focus();
   };
 
@@ -310,23 +507,125 @@ export function TeacherStudio({
     URL.revokeObjectURL(url);
   };
 
+  const isEditing = editingQuestionId !== null;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <section className="panel-card">
-        <div className="section-header-row">
-          <div>
-            <h1>Teacher Classroom Studio</h1>
-            <p className="muted-copy">
-              {state.classroomName} · Class Code: <strong>{state.classroomCode}</strong> · Bank Size: <strong>{state.bank.length}</strong> unique questions
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span className="meta-label">Easy: {state.bank.filter((q) => q.difficulty === 'easy').length}</span>
-            <span className="meta-label">Medium: {state.bank.filter((q) => q.difficulty === 'medium').length}</span>
-            <span className="meta-label">Hard: {state.bank.filter((q) => q.difficulty === 'hard').length}</span>
-          </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className="page-header-row">
+        <div className="page-title-block">
+          <h1>Teacher Studio</h1>
+          <p className="page-subtitle">
+            {state.classroomName} ({session.classroomCode}) · {state.bank.length} bank questions
+          </p>
         </div>
 
+        <div className="page-filters" role="group" aria-label="Filter teacher studio">
+          <label className="filter-pill-wrap" htmlFor="teacher-filter-skill">
+            <span className="filter-pill-prefix">Skill:</span>
+            <select
+              id="teacher-filter-skill"
+              className="filter-pill-select"
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value as 'all' | ActiveSkill)}
+            >
+              <option value="all">All</option>
+              <option value="grammar">Grammar</option>
+              <option value="vocabulary">Vocabulary</option>
+              <option value="listening">Listening</option>
+              <option value="reading">Reading</option>
+            </select>
+          </label>
+
+          <label className="filter-pill-wrap" htmlFor="teacher-filter-difficulty">
+            <span className="filter-pill-prefix">Difficulty:</span>
+            <select
+              id="teacher-filter-difficulty"
+              className="filter-pill-select"
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
+            >
+              <option value="all">All</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+
+          <label className="filter-pill-wrap" htmlFor="teacher-filter-source">
+            <span className="filter-pill-prefix">Source:</span>
+            <select
+              id="teacher-filter-source"
+              className="filter-pill-select"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value as 'all' | 'seed' | 'teacher')}
+            >
+              <option value="all">All</option>
+              <option value="seed">Core Seed</option>
+              <option value="teacher">Teacher</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="filter-reset-btn"
+            aria-label="Reset teacher filters"
+            title="Reset filters"
+            onClick={resetFilters}
+          >
+            <ResetFiltersIcon size={17} />
+          </button>
+        </div>
+      </div>
+
+      <div className="bento-top-pair" aria-label="Classroom question bank summary">
+        <article className="bento-card">
+          <div className="bento-card-head">
+            <h2 className="bento-card-title">Bank Skill Distribution</h2>
+            <span className="status-tag status-tag-neutral">{state.bank.length} Qs</span>
+          </div>
+          <div className="responsive-two-col">
+            <div className="section-pill-row">
+              <span>Grammar</span>
+              <strong>{skillCounts.grammar}</strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Vocabulary</span>
+              <strong>{skillCounts.vocabulary}</strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Listening</span>
+              <strong>{skillCounts.listening}</strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Reading</span>
+              <strong>{skillCounts.reading}</strong>
+            </div>
+          </div>
+        </article>
+
+        <article className="bento-card">
+          <div className="bento-card-head">
+            <h2 className="bento-card-title">3-Section Pool Capacity</h2>
+            <span className="status-tag status-tag-passed">{state.assignments.length} Tests</span>
+          </div>
+          <ul className="section-breakdown-list">
+            <li className="section-pill-row">
+              <span>Section 1 (Easy)</span>
+              <strong>{difficultyCounts.easy} Qs</strong>
+            </li>
+            <li className="section-pill-row">
+              <span>Section 2 (Medium)</span>
+              <strong>{difficultyCounts.medium} Qs</strong>
+            </li>
+            <li className="section-pill-row">
+              <span>Section 3 (Hard)</span>
+              <strong>{difficultyCounts.hard} Qs</strong>
+            </li>
+          </ul>
+        </article>
+      </div>
+
+      <section className="panel-card" aria-label="Teacher Classroom Studio Workspace">
         <div className="tablist-bar" role="tablist" aria-label="Teacher Classroom Sections">
           <button
             type="button"
@@ -334,10 +633,10 @@ export function TeacherStudio({
             id="t-tab-distribute"
             aria-controls="t-panel-distribute"
             className="tab-btn"
-            aria-selected={teacherTab === 'distribute'}
-            tabIndex={teacherTab === 'distribute' ? 0 : -1}
+            aria-selected={activeTab === 'distribute'}
+            tabIndex={activeTab === 'distribute' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'distribute')}
-            onClick={() => setTeacherTab('distribute')}
+            onClick={() => onChangeTab('distribute')}
           >
             3-Section Distribution
           </button>
@@ -347,12 +646,12 @@ export function TeacherStudio({
             id="t-tab-author"
             aria-controls="t-panel-author"
             className="tab-btn"
-            aria-selected={teacherTab === 'author'}
-            tabIndex={teacherTab === 'author' ? 0 : -1}
+            aria-selected={activeTab === 'author'}
+            tabIndex={activeTab === 'author' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'author')}
-            onClick={() => setTeacherTab('author')}
+            onClick={() => onChangeTab('author')}
           >
-            Set Question
+            {isEditing ? 'Edit Question' : 'Set Question'}
           </button>
           <button
             type="button"
@@ -360,10 +659,10 @@ export function TeacherStudio({
             id="t-tab-upload"
             aria-controls="t-panel-upload"
             className="tab-btn"
-            aria-selected={teacherTab === 'upload'}
-            tabIndex={teacherTab === 'upload' ? 0 : -1}
+            aria-selected={activeTab === 'upload'}
+            tabIndex={activeTab === 'upload' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'upload')}
-            onClick={() => setTeacherTab('upload')}
+            onClick={() => onChangeTab('upload')}
           >
             Bulk Upload (CSV / JSON)
           </button>
@@ -373,21 +672,21 @@ export function TeacherStudio({
             id="t-tab-bank"
             aria-controls="t-panel-bank"
             className="tab-btn"
-            aria-selected={teacherTab === 'bank'}
-            tabIndex={teacherTab === 'bank' ? 0 : -1}
+            aria-selected={activeTab === 'bank'}
+            tabIndex={activeTab === 'bank' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'bank')}
-            onClick={() => setTeacherTab('bank')}
+            onClick={() => onChangeTab('bank')}
           >
             Question Bank ({state.bank.length})
           </button>
         </div>
 
-        {teacherTab === 'distribute' && (
+        {activeTab === 'distribute' && (
           <div id="t-panel-distribute" role="tabpanel" aria-labelledby="t-tab-distribute" className="teacher-grid">
             <form
               onSubmit={handlePublishAssignment}
               data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
             >
               <h2>Distribute Questions Across 3 Sections</h2>
               <p className="muted-copy">
@@ -419,11 +718,26 @@ export function TeacherStudio({
                 />
               </div>
 
-              <fieldset style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '0.85rem' }}>
-                <legend style={{ fontWeight: 700, padding: '0 0.35rem' }}>Skills Included</legend>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <fieldset
+                style={{
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-control)',
+                  padding: '14px',
+                }}
+              >
+                <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                   {ACTIVE_SKILLS.map((skill) => (
-                    <label key={skill} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', minBlockSize: '44px', cursor: 'pointer' }}>
+                    <label
+                      key={skill}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        minBlockSize: '44px',
+                        cursor: 'pointer',
+                      }}
+                    >
                       <input
                         type="checkbox"
                         checked={assignSkills.includes(skill)}
@@ -432,7 +746,7 @@ export function TeacherStudio({
                             prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
                           )
                         }
-                        style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--brand-primary)' }}
+                        style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
                       />
                       <span>{SKILL_META[skill].label}</span>
                     </label>
@@ -471,10 +785,10 @@ export function TeacherStudio({
                     key={sec.num}
                     className="responsive-two-col"
                     style={{
-                      padding: '0.85rem',
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--bg-elevated)',
-                      border: `1px solid ${overCap ? 'var(--accent-mistake)' : 'var(--border-subtle)'}`,
+                      padding: '14px',
+                      borderRadius: 'var(--radius-control)',
+                      background: 'var(--bg-card-hover)',
+                      border: `1px solid ${overCap ? 'var(--accent-orange)' : 'var(--border-subtle)'}`,
                     }}
                   >
                     <div className="field-group">
@@ -503,20 +817,37 @@ export function TeacherStudio({
                       />
                     </div>
                     {overCap && (
-                      <p style={{ gridColumn: '1 / -1', color: 'var(--accent-mistake-text)', fontSize: '0.82rem', fontWeight: 600 }}>
-                        Total {sec.diff} questions requested across sections ({combinedRequested}) exceeds the {maxAvail} matching {sec.diff} question(s) currently in the bank. Upload more questions later or lower the count.
+                      <p
+                        style={{
+                          gridColumn: '1 / -1',
+                          color: 'var(--accent-orange-text)',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Total {sec.diff} questions requested across sections ({combinedRequested}) exceeds the{' '}
+                        {maxAvail} matching {sec.diff} question(s) currently in the bank. Upload more questions later
+                        or lower the count.
                       </p>
                     )}
                   </div>
                 );
               })}
 
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', minBlockSize: '44px', cursor: 'pointer' }}>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  minBlockSize: '44px',
+                  cursor: 'pointer',
+                }}
+              >
                 <input
                   type="checkbox"
                   checked={preventRepeat}
                   onChange={(e) => setPreventRepeat(e.target.checked)}
-                  style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--brand-primary)' }}
+                  style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
                 />
                 <span>Enforce zero repetition across student attempts</span>
               </label>
@@ -524,10 +855,7 @@ export function TeacherStudio({
               {assignFeedback && (
                 <p
                   role="status"
-                  style={{
-                    fontWeight: 600,
-                    color: assignFeedback.ok ? 'var(--status-pass-text)' : 'var(--accent-mistake-text)',
-                  }}
+                  className={assignFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}
                 >
                   {assignFeedback.text}
                 </p>
@@ -540,69 +868,112 @@ export function TeacherStudio({
               </div>
             </form>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <h2>Active Classroom Assignments ({state.assignments.length})</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <h2>Active Classroom Assignments ({filteredAssignments.length})</h2>
               <p className="muted-copy">
                 Students see published assignments immediately on their Home screen.
               </p>
 
-              {state.assignments.map((a) => (
-                <article
-                  key={a.id}
-                  style={{
-                    padding: '1rem',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-elevated)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.55rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <strong>{a.title}</strong>
-                    <span className="meta-label">{a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}</span>
-                  </div>
-                  <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                    {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+              {filteredAssignments.length === 0 ? (
+                <div className="empty-state-box">
+                  <h3>No Assignments Match Current Filters</h3>
+                  <p className="muted-copy">
+                    Adjust your search query or header filter pills to view distributed assignments.
                   </p>
-                  {a.createdBy === 'teacher' && (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setDeleteTarget(a)}
-                      >
-                        Remove Assignment
-                      </button>
-                    </div>
+                  {hasActiveFilters && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                      Reset Filters
+                    </button>
                   )}
-                </article>
-              ))}
+                </div>
+              ) : (
+                filteredAssignments.map((a) => (
+                  <article
+                    key={a.id}
+                    style={{
+                      padding: '16px',
+                      borderRadius: 'var(--radius-tile)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-card-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                      }}
+                    >
+                      <strong>{a.title}</strong>
+                      <span className="meta-label">
+                        {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                      </span>
+                    </div>
+                    <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                      {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+                    </p>
+                    {a.createdBy === 'teacher' && (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setDeleteTarget(a)}
+                        >
+                          Remove Assignment
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))
+              )}
             </div>
           </div>
         )}
 
-        {teacherTab === 'author' && (
+        {activeTab === 'author' && (
           <div id="t-panel-author" role="tabpanel" aria-labelledby="t-tab-author">
             <form
-              onSubmit={handleCreateQuestion}
+              onSubmit={handleSaveQuestion}
               data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '760px' }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
             >
-              <h2>Add Individual Question to Bank</h2>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                }}
+              >
+                <h2>{isEditing ? 'Edit Bank Question' : 'Add Individual Question to Bank'}</h2>
+                {isEditing && (
+                  <span className="status-tag status-tag-neutral">Editing {editingQuestionId}</span>
+                )}
+              </div>
               <p className="muted-copy">
                 Questions route automatically into Section 1 (Easy), Section 2 (Medium), or Section 3 (Hard).
               </p>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '1rem' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+                  gap: '14px',
+                }}
+              >
                 <div className="field-group">
                   <label htmlFor="author-skill">Skill Module</label>
                   <select
                     id="author-skill"
                     className="field-control"
                     value={qSkill}
-                    onChange={(e) => setQSkill(e.target.value as ActiveSkill)}
+                    onChange={(e) => handleAuthorSkillChange(e.target.value as ActiveSkill)}
                   >
                     <option value="grammar">Grammar (MCQ)</option>
                     <option value="vocabulary">Vocabulary (MCQ)</option>
@@ -629,13 +1000,13 @@ export function TeacherStudio({
               {qSkill === 'listening' && (
                 <div
                   style={{
-                    padding: '1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    background: 'var(--bg-card-hover)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.85rem',
+                    gap: '14px',
                   }}
                 >
                   <h3>YouTube Video Source</h3>
@@ -677,7 +1048,7 @@ export function TeacherStudio({
                     </div>
                   </div>
                   {parsedPreviewYt && (
-                    <p className="muted-copy" style={{ color: 'var(--status-pass-text)', fontWeight: 600 }}>
+                    <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
                       Verified YouTube ID: {parsedPreviewYt.videoId}
                     </p>
                   )}
@@ -687,13 +1058,13 @@ export function TeacherStudio({
               {qSkill === 'reading' && (
                 <div
                   style={{
-                    padding: '1rem',
-                    borderRadius: 'var(--radius-md)',
-                    background: 'var(--bg-elevated)',
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    background: 'var(--bg-card-hover)',
                     border: '1px solid var(--border-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.85rem',
+                    gap: '14px',
                   }}
                 >
                   <h3>Reading Passage Paragraphs</h3>
@@ -735,9 +1106,9 @@ export function TeacherStudio({
               )}
 
               <div className="field-group">
-                <label htmlFor="author-prompt">Question Prompt</label>
+                <label htmlFor="author-question-prompt">Question Prompt</label>
                 <textarea
-                  id="author-prompt"
+                  id="author-question-prompt"
                   className="field-control"
                   style={{ minBlockSize: '84px' }}
                   value={qPrompt}
@@ -746,22 +1117,56 @@ export function TeacherStudio({
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '0.85rem' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))',
+                  gap: '14px',
+                }}
+              >
                 <div className="field-group">
                   <label htmlFor="author-opt-a">Option A</label>
-                  <input id="author-opt-a" type="text" className="field-control" value={optA} onChange={(e) => setOptA(e.target.value)} required />
+                  <input
+                    id="author-opt-a"
+                    type="text"
+                    className="field-control"
+                    value={optA}
+                    onChange={(e) => setOptA(e.target.value)}
+                    required
+                  />
                 </div>
                 <div className="field-group">
                   <label htmlFor="author-opt-b">Option B</label>
-                  <input id="author-opt-b" type="text" className="field-control" value={optB} onChange={(e) => setOptB(e.target.value)} required />
+                  <input
+                    id="author-opt-b"
+                    type="text"
+                    className="field-control"
+                    value={optB}
+                    onChange={(e) => setOptB(e.target.value)}
+                    required
+                  />
                 </div>
                 <div className="field-group">
                   <label htmlFor="author-opt-c">Option C</label>
-                  <input id="author-opt-c" type="text" className="field-control" value={optC} onChange={(e) => setOptC(e.target.value)} required />
+                  <input
+                    id="author-opt-c"
+                    type="text"
+                    className="field-control"
+                    value={optC}
+                    onChange={(e) => setOptC(e.target.value)}
+                    required
+                  />
                 </div>
                 <div className="field-group">
                   <label htmlFor="author-opt-d">Option D</label>
-                  <input id="author-opt-d" type="text" className="field-control" value={optD} onChange={(e) => setOptD(e.target.value)} required />
+                  <input
+                    id="author-opt-d"
+                    type="text"
+                    className="field-control"
+                    value={optD}
+                    onChange={(e) => setOptD(e.target.value)}
+                    required
+                  />
                 </div>
               </div>
 
@@ -796,32 +1201,44 @@ export function TeacherStudio({
               {authorFeedback && (
                 <p
                   role="status"
-                  style={{
-                    fontWeight: 600,
-                    color: authorFeedback.ok ? 'var(--status-pass-text)' : 'var(--accent-mistake-text)',
-                  }}
+                  className={authorFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}
                 >
                   {authorFeedback.text}
                 </p>
               )}
 
-              <div>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <button type="submit" className="btn btn-primary">
-                  Save Question to Bank
+                  {isEditing ? 'Save Question Changes' : 'Save Question to Bank'}
                 </button>
+                {isEditing && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleCancelEdit}
+                  >
+                    Cancel Edit
+                  </button>
+                )}
               </div>
             </form>
           </div>
         )}
 
-        {teacherTab === 'upload' && (
-          <div id="t-panel-upload" role="tabpanel" aria-labelledby="t-tab-upload" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        {activeTab === 'upload' && (
+          <div
+            id="t-panel-upload"
+            role="tabpanel"
+            aria-labelledby="t-tab-upload"
+            data-teacher-editor="true"
+            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+          >
             <h2>Bulk Upload Questions (CSV or JSON)</h2>
             <p className="muted-copy">
               Upload spreadsheet packs exported as CSV or JSON to expand your 3-section question bank at any time.
             </p>
 
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -858,12 +1275,7 @@ export function TeacherStudio({
             </div>
 
             {uploadLoading && (
-              <div
-                role="status"
-                aria-live="polite"
-                aria-busy="true"
-                className="empty-state-box"
-              >
+              <div role="status" aria-live="polite" aria-busy="true" className="empty-state-box">
                 <strong>Reading and validating {uploadFilename}...</strong>
                 <p className="muted-copy">
                   Parsing rows and verifying skills, difficulty tiers, options, and YouTube or reading payloads.
@@ -874,16 +1286,12 @@ export function TeacherStudio({
             {uploadError && (
               <div
                 role="alert"
+                className="alert-inline-error"
                 style={{
-                  padding: '0.9rem 1rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--accent-mistake-soft)',
-                  border: '1px solid var(--accent-mistake)',
-                  color: 'var(--accent-mistake-text)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: '0.75rem',
+                  gap: '12px',
                   flexWrap: 'wrap',
                 }}
               >
@@ -905,7 +1313,7 @@ export function TeacherStudio({
             )}
 
             {uploadDoneMsg && (
-              <p role="status" style={{ fontWeight: 700, color: 'var(--status-pass-text)' }}>
+              <p role="status" className="alert-inline-pass">
                 {uploadDoneMsg}
               </p>
             )}
@@ -922,25 +1330,36 @@ export function TeacherStudio({
             {uploadPreview && (
               <div
                 style={{
-                  padding: '1rem',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-elevated)',
+                  padding: '16px',
+                  borderRadius: 'var(--radius-tile)',
+                  background: 'var(--bg-card-hover)',
                   border: '1px solid var(--border-subtle)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.75rem',
+                  gap: '12px',
                 }}
               >
                 <h3>Import Validation Summary: {uploadFilename}</h3>
                 <p>
                   Valid questions ready: <strong>{uploadPreview.validQuestions.length}</strong> · Rows with errors:{' '}
-                  <strong style={{ color: uploadPreview.errors.length > 0 ? 'var(--accent-mistake-text)' : 'inherit' }}>
+                  <strong
+                    style={{
+                      color: uploadPreview.errors.length > 0 ? 'var(--accent-orange-text)' : 'inherit',
+                    }}
+                  >
                     {uploadPreview.errors.length}
                   </strong>
                 </p>
 
                 {uploadPreview.errors.length > 0 && (
-                  <ul style={{ margin: 0, paddingLeft: '1.2rem', color: 'var(--accent-mistake-text)', fontSize: '0.88rem' }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: '1.2rem',
+                      color: 'var(--accent-orange-text)',
+                      fontSize: '0.88rem',
+                    }}
+                  >
                     {uploadPreview.errors.map((err, i) => (
                       <li key={i}>
                         Row {err.rowNumber}: {err.reason}
@@ -950,70 +1369,68 @@ export function TeacherStudio({
                 )}
 
                 {uploadPreview.validQuestions.length > 0 && (
-                  <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn-primary" onClick={handleCommitUpload}>
-                      Import {uploadPreview.validQuestions.length} Valid Question(s)
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => {
-                        setUploadError(null);
-                        setUploadPreview(null);
-                        setUploadFilename('');
-                      }}
-                    >
-                      Clear
-                    </button>
-                  </div>
+                  <>
+                    <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Upload preview table">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Skill</th>
+                            <th scope="col">Difficulty</th>
+                            <th scope="col">Prompt</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {uploadPreview.validQuestions.slice(0, 5).map((q) => (
+                            <tr key={q.id}>
+                              <td>{SKILL_META[q.skill].label}</td>
+                              <td>{q.difficulty}</td>
+                              <td>{q.prompt}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-primary" onClick={handleCommitUpload}>
+                        Import {uploadPreview.validQuestions.length} Valid Question(s)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setUploadError(null);
+                          setUploadPreview(null);
+                          setUploadFilename('');
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
             )}
           </div>
         )}
 
-        {teacherTab === 'bank' && (
-          <div id="t-panel-bank" role="tabpanel" aria-labelledby="t-tab-bank" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div role="search">
-              <div className="filter-toolbar" style={{ marginBottom: 0 }}>
-                <div className="field-group">
-                  <label htmlFor="bank-skill-filter">Filter by Skill</label>
-                  <select
-                    id="bank-skill-filter"
-                    className="field-control"
-                    value={bankSkillFilter}
-                    onChange={(e) => setBankSkillFilter(e.target.value as 'all' | ActiveSkill)}
-                  >
-                    <option value="all">All Skills ({state.bank.length})</option>
-                    <option value="grammar">Grammar</option>
-                    <option value="vocabulary">Vocabulary</option>
-                    <option value="listening">Listening</option>
-                    <option value="reading">Reading</option>
-                  </select>
-                </div>
-                <div className="field-group">
-                  <label htmlFor="bank-diff-filter">Filter by Section Difficulty</label>
-                  <select
-                    id="bank-diff-filter"
-                    className="field-control"
-                    value={bankDiffFilter}
-                    onChange={(e) => setBankDiffFilter(e.target.value as 'all' | Difficulty)}
-                  >
-                    <option value="all">All Difficulties</option>
-                    <option value="easy">Easy (Section 1)</option>
-                    <option value="medium">Medium (Section 2)</option>
-                    <option value="hard">Hard (Section 3)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
+        {activeTab === 'bank' && (
+          <div
+            id="t-panel-bank"
+            role="tabpanel"
+            aria-labelledby="t-tab-bank"
+            style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+          >
             {filteredBank.length === 0 ? (
               <div className="empty-state-box">
                 <h3>No Questions Match Current Filters</h3>
                 <p className="muted-copy">
-                  Switch the skill or difficulty filter above, or add new questions in the Set Question or Bulk Upload tabs.
+                  Switch the search or header filters above, or add new questions in Set Question or Bulk Upload.
                 </p>
+                {hasActiveFilters && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                    Reset Filters
+                  </button>
+                )}
               </div>
             ) : (
               <div
@@ -1031,7 +1448,7 @@ export function TeacherStudio({
                       <th scope="col">Skill</th>
                       <th scope="col">Difficulty</th>
                       <th scope="col">Prompt &amp; Media</th>
-                      <th scope="col">Source</th>
+                      <th scope="col">Source &amp; Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1044,19 +1461,28 @@ export function TeacherStudio({
                         <td>
                           <div>{q.prompt}</div>
                           {q.youtube && (
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                               YouTube: {q.youtube.title}
                             </div>
                           )}
                           {q.passage && (
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '0.25rem' }}>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                               Passage: {q.passage.title} ({q.passage.paragraphs.length} paragraphs)
                             </div>
                           )}
                         </td>
                         <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                            <span>{q.source === 'teacher' ? 'Teacher' : 'Core Seed'}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span className="meta-label">
+                              {q.source === 'teacher' ? 'Teacher' : 'Core Seed'}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleStartEditQuestion(q)}
+                            >
+                              Edit
+                            </button>
                             {q.source === 'teacher' && (
                               <button
                                 type="button"

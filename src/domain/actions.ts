@@ -289,6 +289,47 @@ export function removeQuestionFromBank(state: LanguaLabState, questionId: string
   };
 }
 
+export function updateQuestionInBank(
+  state: LanguaLabState,
+  updatedQuestion: Question,
+): LanguaLabState {
+  const targetIndex = state.bank.findIndex((q) => q.id === updatedQuestion.id);
+  if (targetIndex === -1) return state;
+
+  const existing = state.bank[targetIndex];
+  const normalized: Question = {
+    id: existing.id,
+    skill: updatedQuestion.skill,
+    difficulty: updatedQuestion.difficulty,
+    prompt: updatedQuestion.prompt,
+    options: [...updatedQuestion.options],
+    correctIndex: updatedQuestion.correctIndex,
+    explanation: updatedQuestion.explanation,
+    source: existing.source,
+    createdAt: existing.createdAt,
+    ...(updatedQuestion.skill === 'listening' && updatedQuestion.youtube
+      ? { youtube: { ...updatedQuestion.youtube } }
+      : {}),
+    ...(updatedQuestion.skill === 'reading' && updatedQuestion.passageId
+      ? { passageId: updatedQuestion.passageId }
+      : {}),
+    ...(updatedQuestion.skill === 'reading' && updatedQuestion.passage
+      ? {
+          passage: {
+            ...updatedQuestion.passage,
+            paragraphs: [...updatedQuestion.passage.paragraphs],
+          },
+        }
+      : {}),
+  };
+
+  const nextBank = state.bank.map((q, idx) => (idx === targetIndex ? normalized : q));
+  return {
+    ...state,
+    bank: nextBank,
+  };
+}
+
 export function addAssignment(state: LanguaLabState, assignment: Assignment): LanguaLabState {
   return {
     ...state,

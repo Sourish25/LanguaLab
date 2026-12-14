@@ -12,6 +12,7 @@ import { MistakeIcon } from './Icons';
 interface MistakesViewProps {
   mistakes: MistakeRecord[];
   reminderSettings: ReminderSettings;
+  searchQuery?: string;
   onRetrySingleMistake: (mistakeId: string, chosenIndex: 0 | 1 | 2 | 3) => { cleared: boolean };
   onStartMistakeQuiz: (filteredMistakes: MistakeRecord[]) => void;
   onUpdateReminderSettings: (patch: Partial<ReminderSettings>) => void;
@@ -23,6 +24,7 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 export function MistakesView({
   mistakes,
   reminderSettings,
+  searchQuery = '',
   onRetrySingleMistake,
   onStartMistakeQuiz,
   onUpdateReminderSettings,
@@ -44,15 +46,20 @@ export function MistakesView({
   const unresolvedCount = mistakes.filter((m) => m.status === 'unresolved').length;
   const clearedCount = mistakes.filter((m) => m.status === 'cleared').length;
   const reminders = useMemo(() => buildMistakeReminders(mistakes), [mistakes]);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredMistakes = useMemo(() => {
     return mistakes.filter((m) => {
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (skillFilter !== 'all' && m.skill !== skillFilter) return false;
       if (sectionFilter !== 'all' && m.sectionNumber !== sectionFilter) return false;
+      if (normalizedQuery) {
+        const haystack = `${m.prompt} ${m.assignmentTitle} ${m.skill} ${m.difficulty} ${m.explanation}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
       return true;
     });
-  }, [mistakes, statusFilter, skillFilter, sectionFilter]);
+  }, [mistakes, statusFilter, skillFilter, sectionFilter, normalizedQuery]);
 
   const pendingFiltered = filteredMistakes.filter((m) => m.status === 'unresolved');
 
@@ -128,7 +135,7 @@ export function MistakesView({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="panel-card">
         <div className="section-header-row">
           <div>
@@ -160,13 +167,13 @@ export function MistakesView({
         >
           <div className="section-pill-row">
             <span>Pending to Clear</span>
-            <strong style={{ color: unresolvedCount > 0 ? 'var(--accent-mistake-text)' : 'var(--status-pass-text)' }}>
+            <strong style={{ color: unresolvedCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)' }}>
               {unresolvedCount}
             </strong>
           </div>
           <div className="section-pill-row">
             <span>Cleared History</span>
-            <strong style={{ color: 'var(--status-pass-text)' }}>{clearedCount}</strong>
+            <strong style={{ color: 'var(--accent-lime-text)' }}>{clearedCount}</strong>
           </div>
           <div className="section-pill-row">
             <span>Blocked Sections</span>
@@ -178,13 +185,8 @@ export function MistakesView({
       {lastClearBanner && (
         <div
           role="status"
+          className="alert-inline-pass"
           style={{
-            padding: '0.85rem 1rem',
-            borderRadius: 'var(--radius-md)',
-            background: 'var(--status-pass-soft)',
-            border: '1px solid var(--status-pass-text)',
-            color: 'var(--status-pass-text)',
-            fontWeight: 700,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -292,8 +294,8 @@ export function MistakesView({
                 key={rem.key}
                 className="section-pill-row"
                 style={{
-                  background: 'var(--accent-mistake-soft)',
-                  border: '1px solid var(--accent-mistake)',
+                  background: 'var(--accent-orange-soft)',
+                  border: '1px solid var(--accent-orange)',
                   padding: '0.65rem 0.85rem',
                 }}
               >
@@ -377,7 +379,7 @@ export function MistakesView({
           <p className="muted-copy">
             {mistakes.length === 0
               ? 'You have zero recorded mistakes so far. Complete an assessment to test your skills across all three sections.'
-              : 'Try switching the status or skill filter above to inspect other items.'}
+              : 'Try switching the status, skill filter, or search query to inspect other items.'}
           </p>
         </div>
       ) : (
@@ -448,13 +450,13 @@ export function MistakesView({
 
                 <div
                   style={{
-                    padding: '0.7rem 0.9rem',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-recessed)',
+                    padding: '0.75rem 0.95rem',
+                    borderRadius: 'var(--radius-control)',
+                    background: 'var(--bg-pill)',
                     fontSize: '0.88rem',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.25rem',
+                    gap: '0.3rem',
                   }}
                 >
                   <span>
@@ -510,7 +512,7 @@ export function MistakesView({
                         style={{
                           fontWeight: 700,
                           fontSize: '0.88rem',
-                          color: feedback.ok ? 'var(--status-pass-text)' : 'var(--accent-mistake-text)',
+                          color: feedback.ok ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
                         }}
                       >
                         {feedback.message}

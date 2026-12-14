@@ -99,9 +99,9 @@ export function ConfirmDialog({
         closeWithOutcome('cancel');
       }}
     >
-      <h1 id={titleId} style={{ fontSize: '1.35rem', marginBottom: '0.6rem' }}>
+      <h2 id={titleId} style={{ fontSize: '1.35rem', marginBottom: '0.65rem', textTransform: 'uppercase' }}>
         {title}
-      </h1>
+      </h2>
       <div>{children}</div>
       <div className="dialog-actions">
         {showCancel && (

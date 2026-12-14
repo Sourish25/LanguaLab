@@ -1,21 +1,26 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { buildMistakeReminders } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
 import type {
   ActiveSkill,
   Assignment,
   AssignmentStatusReport,
+  Difficulty,
   LanguaLabState,
   MistakeRecord,
   SkillLevelReport,
   StudentTab,
+  UserSession,
 } from '../types/domain';
-import { MistakeIcon, SkillIcon } from './Icons';
+import { BentoCharts } from './BentoCharts';
+import { MistakeIcon, ResetFiltersIcon, SkillIcon } from './Icons';
 
-interface HomeDashboardProps {
+export interface HomeDashboardProps {
   state: LanguaLabState;
+  session: UserSession;
   skillLevels: SkillLevelReport[];
   assignmentStatuses: Map<string, AssignmentStatusReport>;
+  searchQuery: string;
   onStartAssignment: (assignment: Assignment) => void;
   onQuickPracticeSkill: (skill: ActiveSkill) => void;
   onStartMistakeClearance: (filter?: { assignmentId?: string; sectionNumber?: 1 | 2 | 3 }) => void;
@@ -24,14 +29,19 @@ interface HomeDashboardProps {
 
 export function HomeDashboard({
   state,
+  session,
   skillLevels,
   assignmentStatuses,
+  searchQuery,
   onStartAssignment,
   onQuickPracticeSkill,
   onStartMistakeClearance,
   onNavigateTab,
 }: HomeDashboardProps) {
   const [homeRightTab, setHomeRightTab] = useState<'mistakes' | 'overview'>('mistakes');
+  const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
+  const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'blocked' | 'passed' | 'not-started'>('all');
 
   const handleHomeTabKeyDown = (event: React.KeyboardEvent, current: 'mistakes' | 'overview') => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -50,9 +60,45 @@ export function HomeDashboard({
     }
   };
 
+  const resetFilters = () => {
+    setSkillFilter('all');
+    setDifficultyFilter('all');
+    setStatusFilter('all');
+  };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const unresolvedMistakes = state.mistakes.filter((m) => m.status === 'unresolved');
   const clearedMistakes = state.mistakes.filter((m) => m.status === 'cleared');
   const reminders = buildMistakeReminders(state.mistakes);
+
+  const visibleSkillLevels = useMemo(
+    () => (skillFilter === 'all' ? skillLevels : skillLevels.filter((s) => s.skill === skillFilter)),
+    [skillLevels, skillFilter],
+  );
+
+  const visibleAssignments = useMemo(() => {
+    return state.assignments.filter((assignment) => {
+      if (skillFilter !== 'all' && !assignment.skills.includes(skillFilter)) {
+        return false;
+      }
+      if (
+        difficultyFilter !== 'all' &&
+        !assignment.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
+      ) {
+        return false;
+      }
+      if (statusFilter !== 'all') {
+        const status = assignmentStatuses.get(assignment.id)?.status ?? 'not-started';
+        if (status !== statusFilter) return false;
+      }
+      if (normalizedQuery) {
+        const haystack = `${assignment.title} ${assignment.description} ${assignment.skills.join(' ')}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [state.assignments, skillFilter, difficultyFilter, statusFilter, assignmentStatuses, normalizedQuery]);
 
   const unseenCounts = countAvailableByDifficulty(
     state.bank,
@@ -61,9 +107,79 @@ export function HomeDashboard({
     true,
   );
   const totalUnseen = unseenCounts.easy.unseen + unseenCounts.medium.unseen + unseenCounts.hard.unseen;
+  const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || statusFilter !== 'all';
 
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className="page-header-row">
+        <div className="page-title-block">
+          <h1>Skill Lab</h1>
+          <p className="page-subtitle">
+            {state.classroomName} ({session.classroomCode}) · Active modules rated out of 4
+          </p>
+        </div>
+
+        <div className="page-filters" role="group" aria-label="Filter dashboard">
+          <label className="filter-pill-wrap" htmlFor="home-filter-skill">
+            <span className="filter-pill-prefix">Skill:</span>
+            <select
+              id="home-filter-skill"
+              className="filter-pill-select"
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value as 'all' | ActiveSkill)}
+            >
+              <option value="all">All</option>
+              <option value="grammar">Grammar</option>
+              <option value="vocabulary">Vocabulary</option>
+              <option value="listening">Listening</option>
+              <option value="reading">Reading</option>
+            </select>
+          </label>
+
+          <label className="filter-pill-wrap" htmlFor="home-filter-difficulty">
+            <span className="filter-pill-prefix">Difficulty:</span>
+            <select
+              id="home-filter-difficulty"
+              className="filter-pill-select"
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
+            >
+              <option value="all">All</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+
+          <label className="filter-pill-wrap" htmlFor="home-filter-status">
+            <span className="filter-pill-prefix">Status:</span>
+            <select
+              id="home-filter-status"
+              className="filter-pill-select"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'all' | 'blocked' | 'passed' | 'not-started')
+              }
+            >
+              <option value="all">All</option>
+              <option value="blocked">Blocked</option>
+              <option value="passed">Passed</option>
+              <option value="not-started">Not Started</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="filter-reset-btn"
+            aria-label="Reset dashboard filters"
+            title="Reset filters"
+            onClick={resetFilters}
+          >
+            <ResetFiltersIcon size={17} />
+          </button>
+        </div>
+      </div>
+
       {unresolvedMistakes.length > 0 && (
         <section className="reminder-banner" aria-label="Pending mistake reminder">
           <div className="reminder-banner-text">
@@ -98,13 +214,22 @@ export function HomeDashboard({
         </section>
       )}
 
+      <BentoCharts
+        state={state}
+        skillLevels={skillLevels}
+        activeSkillFilter={skillFilter}
+        activeDifficultyFilter={difficultyFilter}
+        onOpenAssessments={() => onNavigateTab('assessments')}
+        onOpenMistakes={() => onNavigateTab('mistakes')}
+      />
+
       <div className="home-hero-grid">
         <section className="panel-card" aria-labelledby="skills-heading">
           <div className="section-header-row">
             <div>
-              <h1 id="skills-heading">Skill Proficiency Levels</h1>
+              <h2 id="skills-heading">Skill Proficiency Levels</h2>
               <p className="muted-copy">
-                {state.classroomName} ({state.classroomCode}) · Active modules rated out of 4
+                {state.classroomName} ({session.classroomCode}) · Active modules rated out of 4
               </p>
             </div>
             <button
@@ -117,7 +242,7 @@ export function HomeDashboard({
           </div>
 
           <div className="skills-grid">
-            {skillLevels.map((item) => (
+            {visibleSkillLevels.map((item) => (
               <article key={item.skill} className="skill-card">
                 <div className="skill-card-head">
                   <div className="skill-identity">
@@ -125,7 +250,7 @@ export function HomeDashboard({
                       <SkillIcon skill={item.skill} size={18} />
                     </div>
                     <div>
-                      <h2 style={{ fontSize: '1.08rem' }}>{item.label}</h2>
+                      <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
                       <span className="skill-format-tag">{item.formatLabel}</span>
                     </div>
                   </div>
@@ -266,20 +391,15 @@ export function HomeDashboard({
                   {reminders.map((rem) => (
                     <div
                       key={rem.key}
-                      style={{
-                        padding: '0.85rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--accent-mistake-soft)',
-                        border: '1px solid var(--accent-mistake)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.5rem',
-                      }}
+                      className="alert-inline-error"
+                      style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
                     >
-                      <strong style={{ color: 'var(--accent-mistake-text)', fontSize: '0.9rem' }}>
+                      <strong style={{ fontSize: '0.9rem' }}>
                         Section {rem.sectionNumber} ({rem.difficulty}) · {rem.assignmentTitle}
                       </strong>
-                      <span style={{ fontSize: '0.85rem' }}>{rem.message}</span>
+                      <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 400 }}>
+                        {rem.message}
+                      </span>
                       <div>
                         <button
                           type="button"
@@ -388,12 +508,24 @@ export function HomeDashboard({
           <div className="empty-state-box">
             <h3>No Assignments Published Yet</h3>
             <p className="muted-copy">
-              Switch to Teacher mode to create a 3-section test, or build a custom practice session.
+              Sign in as a Teacher to publish a 3-section test, or build a custom practice session.
             </p>
+          </div>
+        ) : visibleAssignments.length === 0 ? (
+          <div className="empty-state-box">
+            <h3>No Assessments Match Current Filters</h3>
+            <p className="muted-copy">
+              Adjust your search query or filter dropdowns to view available classroom assessments.
+            </p>
+            {hasActiveFilters && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="assignments-stack">
-            {state.assignments.map((assignment) => {
+            {visibleAssignments.map((assignment) => {
               const statusReport = assignmentStatuses.get(assignment.id);
               const totalCount = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
 
@@ -432,12 +564,12 @@ export function HomeDashboard({
                             <span>
                               <strong>{sec.questionCount} Qs</strong>
                               {secStat?.status === 'blocked' && (
-                                <span style={{ color: 'var(--accent-mistake-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
+                                <span style={{ color: 'var(--accent-orange-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
                                   ({secStat.blockingMistakes} to clear)
                                 </span>
                               )}
                               {secStat?.status === 'passed' && (
-                                <span style={{ color: 'var(--status-pass-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
+                                <span style={{ color: 'var(--accent-lime-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
                                   (Passed)
                                 </span>
                               )}

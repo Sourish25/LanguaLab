@@ -7,14 +7,8 @@ export interface CopyPasteGuardState {
   clearNotice: () => void;
 }
 
-function isTeacherEditableTarget(target: EventTarget | null, role: AppRole): boolean {
-  if (role !== 'teacher') return false;
-  if (!(target instanceof HTMLElement)) return false;
-  return Boolean(target.closest('[data-teacher-editor="true"]'));
-}
-
 export function useCopyPasteGuard(
-  role: AppRole,
+  role: AppRole | null,
   onBlockedAttempt?: () => void,
 ): CopyPasteGuardState {
   const [lastNotice, setLastNotice] = useState<string | null>(null);
@@ -46,8 +40,12 @@ export function useCopyPasteGuard(
   }, []);
 
   useEffect(() => {
+    if (role !== 'student') {
+      clearNotice();
+      return;
+    }
+
     const blockClipboardEvent = (event: ClipboardEvent, label: string) => {
-      if (isTeacherEditableTarget(event.target, role)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.type === 'copy' || event.type === 'cut') {
@@ -65,24 +63,20 @@ export function useCopyPasteGuard(
     const handlePaste = (e: ClipboardEvent) => blockClipboardEvent(e, 'Pasting');
 
     const handleContextMenu = (e: MouseEvent) => {
-      if (isTeacherEditableTarget(e.target, role)) return;
       e.preventDefault();
       triggerBlockNotice('Context menu copy/paste');
     };
 
     const handleDrop = (e: DragEvent) => {
-      if (isTeacherEditableTarget(e.target, role)) return;
       e.preventDefault();
       triggerBlockNotice('Drag-and-drop text entry');
     };
 
     const handleDragStart = (e: DragEvent) => {
-      if (isTeacherEditableTarget(e.target, role)) return;
       e.preventDefault();
     };
 
     const handleBeforeInput = (e: InputEvent) => {
-      if (isTeacherEditableTarget(e.target, role)) return;
       if (
         e.inputType === 'insertFromPaste' ||
         e.inputType === 'insertFromPasteAsQuotation' ||
@@ -96,8 +90,6 @@ export function useCopyPasteGuard(
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isTeacherEditableTarget(e.target, role)) return;
-
       const key = e.key.toLowerCase();
       const code = e.code;
       const isModifier = e.ctrlKey || e.metaKey;
@@ -143,9 +135,10 @@ export function useCopyPasteGuard(
       document.removeEventListener('keydown', handleKeyDown, true);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
-  }, [role, triggerBlockNotice]);
+  }, [role, clearNotice, triggerBlockNotice]);
 
   return {
     lastNotice,

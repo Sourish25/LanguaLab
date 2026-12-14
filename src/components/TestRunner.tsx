@@ -47,8 +47,17 @@ function QuestionMediaBlock({ question }: { question: Question }) {
     <>
       {question.passage && (
         <article className="reading-passage-box" aria-label={`Reading passage: ${question.passage.title}`}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
-            <h3>{question.passage.title}</h3>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+              gap: '0.5rem',
+              flexWrap: 'wrap',
+              marginBottom: '0.6rem',
+            }}
+          >
+            <h3 style={{ color: 'var(--text-primary)' }}>{question.passage.title}</h3>
             <span className="meta-label">{question.passage.topic}</span>
           </div>
           {question.passage.paragraphs.map((paragraph, idx) => (
@@ -62,9 +71,17 @@ function QuestionMediaBlock({ question }: { question: Question }) {
 
       {question.youtube && (
         <div className="youtube-box">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '0.75rem',
+              flexWrap: 'wrap',
+            }}
+          >
             <div>
-              <strong>{question.youtube.title}</strong>
+              <strong style={{ color: 'var(--text-primary)' }}>{question.youtube.title}</strong>
               <span className="muted-copy" style={{ display: 'block', fontSize: '0.84rem' }}>
                 Channel: {question.youtube.channel}
               </span>
@@ -92,8 +109,9 @@ function QuestionMediaBlock({ question }: { question: Question }) {
             </div>
           )}
           {question.youtube.cueNote && (
-            <p className="muted-copy" style={{ fontSize: '0.85rem' }}>
-              <strong>Listening focus:</strong> {question.youtube.cueNote}
+            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+              <strong style={{ color: 'var(--text-primary)' }}>Listening focus:</strong>{' '}
+              {question.youtube.cueNote}
             </p>
           )}
         </div>
@@ -160,6 +178,7 @@ function AssessmentSessionRunner({
   if (submittedResult) {
     const { attempt, newMistakes } = submittedResult;
     const totalPending = attempt.sectionSummaries.reduce((acc, s) => acc + s.blockingMistakeCount, 0);
+    const scorePercent = Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100);
 
     return (
       <section className="panel-card" aria-labelledby="result-heading">
@@ -180,35 +199,80 @@ function AssessmentSessionRunner({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
-            gap: '0.85rem',
-            marginBottom: '1.25rem',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))',
+            gap: '12px',
+            marginBottom: '20px',
           }}
         >
-          <div className="section-pill-row">
-            <span>Score</span>
-            <strong>
-              {attempt.correctCount} / {attempt.totalQuestions} (
-              {Math.round((attempt.correctCount / attempt.totalQuestions) * 100)}%)
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Score</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+                color: 'var(--text-primary)',
+                fontSize: '1.05rem',
+              }}
+            >
+              {attempt.correctCount} / {attempt.totalQuestions} ({scorePercent}%)
             </strong>
           </div>
-          <div className="section-pill-row">
-            <span>Saved to Mistakes Tab</span>
-            <strong style={{ color: attempt.wrongCount > 0 ? 'var(--accent-mistake-text)' : 'var(--status-pass-text)' }}>
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Saved to Mistakes Tab</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+                color: attempt.wrongCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)',
+                fontSize: '1.05rem',
+              }}
+            >
               {attempt.wrongCount}
             </strong>
           </div>
         </div>
 
-        <h2 style={{ fontSize: '1.15rem', marginBottom: '0.7rem' }}>3-Section Pass Gate Breakdown</h2>
-        <ul className="section-breakdown-list" style={{ marginBottom: '1.35rem' }}>
+        <h2 style={{ fontSize: '1.15rem', marginBottom: '12px', textTransform: 'uppercase' }}>
+          3-Section Pass Gate Breakdown
+        </h2>
+        <ul className="section-breakdown-list" style={{ marginBottom: '20px' }}>
           {attempt.sectionSummaries.map((sec) => (
-            <li key={sec.sectionNumber} className="section-pill-row" style={{ padding: '0.75rem 0.9rem' }}>
+            <li
+              key={sec.sectionNumber}
+              className="section-pill-row"
+              style={{
+                padding: '12px 14px',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-control)',
+              }}
+            >
               <span>
-                <strong>
+                <strong style={{ color: 'var(--text-primary)' }}>
                   Section {sec.sectionNumber} ({sec.difficulty})
                 </strong>{' '}
-                · {sec.correctCount}/{sec.totalQuestions} correct
+                <span
+                  style={{
+                    color: 'var(--text-muted)',
+                    fontFamily: 'var(--font-mono)',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  · {sec.correctCount}/{sec.totalQuestions} correct
+                </span>
               </span>
               <span className={`status-tag ${sec.passed ? 'status-tag-passed' : 'status-tag-blocked'}`}>
                 {sec.passed
@@ -222,23 +286,23 @@ function AssessmentSessionRunner({
         {newMistakes.length > 0 && (
           <div
             style={{
-              background: 'var(--accent-mistake-soft)',
-              border: '1px solid var(--accent-mistake)',
-              borderRadius: 'var(--radius-md)',
-              padding: '1rem',
-              marginBottom: '1.25rem',
+              background: 'var(--accent-orange-soft)',
+              border: '1px solid var(--accent-orange)',
+              borderRadius: 'var(--radius-tile)',
+              padding: '16px',
+              marginBottom: '20px',
             }}
           >
-            <strong style={{ color: 'var(--accent-mistake-text)' }}>
+            <strong style={{ color: 'var(--accent-orange-text)' }}>
               Action Required: {newMistakes.length} mistake(s) added to your Mistakes tab
             </strong>
-            <p style={{ fontSize: '0.9rem', marginTop: '0.25rem' }}>
+            <p style={{ fontSize: '0.9rem', marginTop: '6px', color: 'var(--text-primary)' }}>
               You will continue receiving reminders until these mistakes are retried and cleared.
             </p>
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
           {totalPending > 0 && (
             <button
               type="button"
@@ -267,11 +331,12 @@ function AssessmentSessionRunner({
         <div
           role="status"
           style={{
-            marginBottom: '1rem',
-            padding: '0.8rem 1rem',
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--brand-navy-soft)',
-            border: '1px solid var(--border-subtle)',
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: 'var(--radius-tile)',
+            background: 'var(--bg-card-hover)',
+            border: '1px solid var(--border-control)',
+            color: 'var(--text-primary)',
             fontSize: '0.88rem',
           }}
         >
@@ -282,10 +347,20 @@ function AssessmentSessionRunner({
 
       <div className="test-workspace">
         <aside className="section-nav-sidebar" aria-label="Assessment section navigation">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
-              <h2 style={{ fontSize: '1.05rem' }}>{assessment.assignmentTitle}</h2>
-              <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
+              <h2 style={{ fontSize: '1.1rem', textTransform: 'uppercase' }}>
+                {assessment.assignmentTitle}
+              </h2>
+              <p
+                className="muted-copy"
+                style={{
+                  fontSize: '0.82rem',
+                  marginTop: '4px',
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
                 {answeredCount} of {items.length} answered
               </p>
             </div>
@@ -296,7 +371,16 @@ function AssessmentSessionRunner({
             </div>
 
             <div>
-              <strong style={{ fontSize: '0.84rem', display: 'block', marginBottom: '0.45rem' }}>
+              <strong
+                style={{
+                  fontSize: '0.82rem',
+                  color: 'var(--text-muted)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  display: 'block',
+                  marginBottom: '8px',
+                }}
+              >
                 3-Section Distribution
               </strong>
               <ul className="section-breakdown-list">
@@ -309,7 +393,11 @@ function AssessmentSessionRunner({
                         className="section-pill-row"
                         style={{
                           width: '100%',
-                          border: isActive ? '2px solid var(--brand-navy)' : '1px solid var(--border-subtle)',
+                          background: isActive ? 'var(--accent-lime-soft)' : 'var(--bg-pill)',
+                          border: isActive
+                            ? '2px solid var(--accent-lime)'
+                            : '1px solid var(--border-subtle)',
+                          color: 'var(--text-primary)',
                           cursor: sec.questions.length > 0 ? 'pointer' : 'not-allowed',
                         }}
                         disabled={sec.questions.length === 0}
@@ -318,7 +406,15 @@ function AssessmentSessionRunner({
                         <span>
                           Sec {sec.sectionNumber}: {sec.difficulty}
                         </span>
-                        <strong>{sec.questions.length} Qs</strong>
+                        <strong
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontVariantNumeric: 'tabular-nums',
+                            color: isActive ? 'var(--accent-lime-text)' : 'var(--text-primary)',
+                          }}
+                        >
+                          {sec.questions.length} Qs
+                        </strong>
                       </button>
                     </li>
                   );
@@ -327,7 +423,7 @@ function AssessmentSessionRunner({
             </div>
 
             <details className="question-nav-details" open={navOpen}>
-              <summary>
+              <summary style={{ color: 'var(--text-primary)' }}>
                 Question Navigator ({items.length} questions)
               </summary>
               <div className="question-grid-dots">
@@ -349,7 +445,7 @@ function AssessmentSessionRunner({
               </div>
             </details>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
               <button type="button" className="btn btn-primary" onClick={handleRequestSubmit}>
                 Submit Assessment
               </button>
@@ -368,14 +464,27 @@ function AssessmentSessionRunner({
             <span className="meta-label">
               Skill: {SKILL_META[currentItem.question.skill].label}
             </span>
-            <span className="meta-label">
+            <span
+              className="meta-label"
+              style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+            >
               Question {currentIndex + 1} of {items.length}
             </span>
           </div>
 
           <QuestionMediaBlock question={currentItem.question} />
 
-          <h1 style={{ fontSize: 'clamp(1.15rem, 1rem + 0.6vw, 1.45rem)', lineHeight: 1.4 }}>
+          <h1
+            style={{
+              fontFamily: 'var(--font-sans)',
+              textTransform: 'none',
+              letterSpacing: 'normal',
+              fontWeight: 700,
+              fontSize: 'clamp(1.12rem, 1rem + 0.5vw, 1.38rem)',
+              lineHeight: 1.45,
+              color: 'var(--text-primary)',
+            }}
+          >
             {currentItem.question.prompt}
           </h1>
 
@@ -398,7 +507,8 @@ function AssessmentSessionRunner({
                     }
                   />
                   <span>
-                    <strong>{LETTERS[optIdx]}.</strong> {optionText}
+                    <strong style={{ fontFamily: 'var(--font-mono)' }}>{LETTERS[optIdx]}.</strong>{' '}
+                    {optionText}
                   </span>
                 </label>
               );
@@ -410,9 +520,9 @@ function AssessmentSessionRunner({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '0.75rem',
+              gap: '12px',
               flexWrap: 'wrap',
-              paddingTop: '0.5rem',
+              paddingTop: '12px',
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
@@ -550,7 +660,14 @@ function MistakeClearanceRunner({
           <span className="status-tag status-tag-blocked">
             <MistakeIcon size={14} /> Mistake Clearance Quiz
           </span>
-          <h1 id="clearance-heading" style={{ fontSize: '1.35rem', marginTop: '0.45rem' }}>
+          <h1
+            id="clearance-heading"
+            style={{
+              fontSize: '1.4rem',
+              marginTop: '8px',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
             Clearing Mistake {index + 1} of {queue.length} ({clearedCount} cleared this session)
           </h1>
         </div>
@@ -569,7 +686,19 @@ function MistakeClearanceRunner({
 
       <QuestionMediaBlock question={virtualQuestion} />
 
-      <h2 style={{ fontSize: '1.2rem', lineHeight: 1.45 }}>{current.prompt}</h2>
+      <h2
+        style={{
+          fontFamily: 'var(--font-sans)',
+          textTransform: 'none',
+          letterSpacing: 'normal',
+          fontWeight: 700,
+          fontSize: '1.18rem',
+          lineHeight: 1.45,
+          color: 'var(--text-primary)',
+        }}
+      >
+        {current.prompt}
+      </h2>
 
       <fieldset className="mcq-fieldset">
         <legend className="visually-hidden">Choose the corrected answer</legend>
@@ -584,32 +713,38 @@ function MistakeClearanceRunner({
               onChange={() => setSelected(optIdx)}
             />
             <span>
-              <strong>{LETTERS[optIdx]}.</strong> {optionText}
+              <strong style={{ fontFamily: 'var(--font-mono)' }}>{LETTERS[optIdx]}.</strong>{' '}
+              {optionText}
             </span>
           </label>
         ))}
       </fieldset>
 
+      {/* Explanation stays hidden until the student submits a retry attempt */}
       {feedback && (
         <div
           role="status"
           style={{
-            padding: '0.9rem 1rem',
-            borderRadius: 'var(--radius-sm)',
-            background: feedback.cleared ? 'var(--status-pass-soft)' : 'var(--accent-mistake-soft)',
-            border: `1px solid ${feedback.cleared ? 'var(--status-pass-text)' : 'var(--accent-mistake)'}`,
+            padding: '14px 16px',
+            borderRadius: 'var(--radius-tile)',
+            background: feedback.cleared ? 'var(--accent-lime-soft)' : 'var(--accent-orange-soft)',
+            border: `1px solid ${feedback.cleared ? 'var(--accent-lime)' : 'var(--accent-orange)'}`,
           }}
         >
-          <strong style={{ color: feedback.cleared ? 'var(--status-pass-text)' : 'var(--accent-mistake-text)' }}>
+          <strong
+            style={{
+              color: feedback.cleared ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
+            }}
+          >
             {feedback.message}
           </strong>
-          <p style={{ marginTop: '0.35rem', fontSize: '0.9rem' }}>
+          <p style={{ marginTop: '6px', fontSize: '0.92rem', color: 'var(--text-primary)' }}>
             <strong>Explanation:</strong> {current.explanation}
           </p>
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
         {!feedback?.cleared && (
           <button
             type="button"

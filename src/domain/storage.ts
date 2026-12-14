@@ -1,8 +1,57 @@
 import { createInitialState } from '../data/seedBank';
-import type { LanguaLabState } from '../types/domain';
+import type { LanguaLabState, UserSession } from '../types/domain';
 
 const STORAGE_KEY = 'langualab:workspace:v1';
 const CHANNEL_NAME = 'langualab:sync:v1';
+export const SESSION_STORAGE_KEY = 'langualab:session:v1';
+
+export function loadSession(): UserSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserSession>;
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    if (parsed.role !== 'student' && parsed.role !== 'teacher') return null;
+    if (typeof parsed.displayName !== 'string' || parsed.displayName.trim().length === 0) {
+      return null;
+    }
+    if (typeof parsed.handle !== 'string' || parsed.handle.trim().length === 0) {
+      return null;
+    }
+
+    const classroomCode =
+      typeof parsed.classroomCode === 'string' && parsed.classroomCode.trim().length > 0
+        ? parsed.classroomCode.trim()
+        : 'LL-ENG-204';
+    const signedInAt =
+      typeof parsed.signedInAt === 'string' && parsed.signedInAt.trim().length > 0
+        ? parsed.signedInAt
+        : new Date().toISOString();
+
+    return {
+      role: parsed.role,
+      displayName: parsed.displayName.trim(),
+      handle: parsed.handle.trim(),
+      classroomCode,
+      signedInAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(session: UserSession | null): string | null {
+  try {
+    if (session === null) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
+    return null;
+  } catch {
+    return 'Unable to persist sign-in session to browser storage (quota or privacy restriction).';
+  }
+}
 
 export interface LoadStateResult {
   state: LanguaLabState;

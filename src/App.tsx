@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
+import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
-import { AssessmentsView } from './components/AssessmentsView';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
+import { WorkspaceRail } from './components/WorkspaceRail';
 import {
   addAssignment,
   addQuestionsToBank,
@@ -14,6 +16,7 @@ import {
   removeAssignment,
   removeQuestionFromBank,
   resetSeenHistory,
+  updateQuestionInBank,
   updateReminderSettings,
 } from './domain/actions';
 import {
@@ -25,14 +28,14 @@ import { buildThreeSectionAssessment, type BuiltAssessment } from './domain/pick
 import {
   broadcastWorkspaceUpdate,
   createSyncChannel,
+  loadSession,
   loadWorkspaceState,
+  saveSession,
   saveWorkspaceState,
 } from './domain/storage';
 import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
-import { useTheme } from './hooks/useTheme';
 import type {
   ActiveSkill,
-  AppRole,
   Assignment,
   LanguaLabState,
   MistakeRecord,
@@ -40,6 +43,8 @@ import type {
   ReminderSettings,
   SectionNumber,
   StudentTab,
+  TeacherTab,
+  UserSession,
 } from './types/domain';
 
 type ActiveRunner =
@@ -52,14 +57,21 @@ interface ClearanceRequest {
   sectionNumber?: SectionNumber;
 }
 
+type PendingExitAction = 'exit-test' | 'sign-out' | null;
+
 export function App() {
   const [{ state, storageWarning }, setWorkspace] = useState(() => loadWorkspaceState());
   const stateRef = useRef(state);
   stateRef.current = state;
   const runnerSeqRef = useRef(1);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [role, setRole] = useState<AppRole>('student');
-  const [activeTab, setActiveTab] = useState<StudentTab>('home');
+  const [session, setSession] = useState<UserSession | null>(() => loadSession());
+  const sessionRoleRef = useRef(session?.role ?? null);
+  sessionRoleRef.current = session?.role ?? null;
+
+  const [studentTab, setStudentTab] = useState<StudentTab>('home');
+  const [teacherTab, setTeacherTab] = useState<TeacherTab>('distribute');
+  const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [activeReminderToast, setActiveReminderToast] = useState<string | null>(null);
@@ -67,8 +79,7 @@ export function App() {
     open: boolean;
     filter?: ClearanceRequest;
   }>({ open: false });
-
-  const { preference: themePreference, setPreference: setThemePreference } = useTheme();
+  const [pendingExitAction, setPendingExitAction] = useState<PendingExitAction>(null);
 
   const commitState = useCallback((nextState: LanguaLabState) => {
     stateRef.current = nextState;
@@ -104,7 +115,7 @@ export function App() {
     });
   }, []);
 
-  const copyGuard = useCopyPasteGuard(role, handleBlockedIntegrityAttempt);
+  const copyGuard = useCopyPasteGuard(session?.role ?? null, handleBlockedIntegrityAttempt);
 
   useEffect(() => {
     return createSyncChannel(() => {
@@ -124,6 +135,7 @@ export function App() {
   const reminders = useMemo(() => buildMistakeReminders(state.mistakes), [state.mistakes]);
 
   const emitReminderNudge = useCallback(() => {
+    if (sessionRoleRef.current !== 'student') return;
     const current = stateRef.current;
     const pending = current.mistakes.filter((m) => m.status === 'unresolved');
     if (pending.length === 0) return;
@@ -144,6 +156,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (session?.role !== 'student') {
+      setActiveReminderToast(null);
+      setRemindersOpen(false);
+      setPendingClearancePrompt({ open: false });
+      return;
+    }
     if (unresolvedMistakes.length === 0) {
       setActiveReminderToast(null);
       return;
@@ -162,6 +180,7 @@ export function App() {
     const timer = window.setInterval(emitReminderNudge, ms);
     return () => window.clearInterval(timer);
   }, [
+    session?.role,
     state.reminderSettings.enabled,
     state.reminderSettings.cadenceMinutes,
     state.reminderSettings.browserNotifications,
@@ -171,30 +190,110 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (runner) {
+    if (!session) {
+      document.title = 'Sign In | LanguaLab';
+    } else if (runner) {
       document.title =
         runner.kind === 'clearance'
           ? 'Mistake Clearance | LanguaLab'
           : `${runner.built.assignmentTitle} | LanguaLab`;
-    } else if (role === 'teacher') {
-      document.title = 'Teacher Classroom | LanguaLab';
-    } else if (activeTab === 'mistakes') {
+    } else if (session.role === 'teacher') {
+      document.title = 'Teacher Studio | LanguaLab';
+    } else if (studentTab === 'mistakes') {
       document.title = `Mistakes (${unresolvedMistakes.length}) | LanguaLab`;
-    } else if (activeTab === 'assessments') {
+    } else if (studentTab === 'assessments') {
       document.title = 'Assessments | LanguaLab';
     } else {
       document.title = 'LanguaLab | Language Mastery & Mistake Clearance Studio';
     }
-  }, [runner, role, activeTab, unresolvedMistakes.length]);
+  }, [session, runner, studentTab, unresolvedMistakes.length]);
 
   const isAssessmentInProgress =
     runner?.kind === 'assessment' && !runner.submitted && runner.built.allQuestions.length > 0;
 
+  const handleSignIn = (nextSession: UserSession) => {
+    const err = saveSession(nextSession);
+    setSaveError(err);
+    setSession(nextSession);
+    setSearchQuery('');
+    setRunner(null);
+    setStudentTab('home');
+    setTeacherTab('distribute');
+    setRemindersOpen(false);
+    setActiveReminderToast(null);
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+  };
+
+  const performSignOut = () => {
+    const err = saveSession(null);
+    setSaveError(err);
+    setSession(null);
+    setSearchQuery('');
+    setRunner(null);
+    setStudentTab('home');
+    setTeacherTab('distribute');
+    setRemindersOpen(false);
+    setActiveReminderToast(null);
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+  };
+
+  const handleRequestSignOut = () => {
+    if (isAssessmentInProgress) {
+      setPendingExitAction('sign-out');
+      return;
+    }
+    performSignOut();
+  };
+
+  const handleRequestExitTest = () => {
+    if (isAssessmentInProgress) {
+      setPendingExitAction('exit-test');
+      return;
+    }
+    setPendingClearancePrompt({ open: false });
+    setRunner(null);
+  };
+
+  const handleSelectStudentTab = (tab: StudentTab) => {
+    setPendingClearancePrompt({ open: false });
+    setRunner(null);
+    setStudentTab(tab);
+  };
+
+  const handleSelectTeacherTab = (tab: TeacherTab) => {
+    setPendingClearancePrompt({ open: false });
+    setRunner(null);
+    setTeacherTab(tab);
+  };
+
+  const handleQuickAction = () => {
+    if (!session || runner !== null) return;
+    if (session.role === 'student') {
+      setPendingClearancePrompt({ open: false });
+      setStudentTab('assessments');
+      window.requestAnimationFrame(() => {
+        document.getElementById('custom-builder-heading')?.focus();
+      });
+    } else {
+      setTeacherTab('author');
+      window.requestAnimationFrame(() => {
+        document.getElementById('author-question-prompt')?.focus();
+      });
+    }
+  };
+
   const handleStartAssignment = (assignment: Assignment) => {
-    const built = buildThreeSectionAssessment(stateRef.current.bank, assignment, stateRef.current.seenQuestionIds);
+    if (session?.role !== 'student') return;
+    const built = buildThreeSectionAssessment(
+      stateRef.current.bank,
+      assignment,
+      stateRef.current.seenQuestionIds,
+    );
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
-    setRole('student');
+    setPendingExitAction(null);
     setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
   };
 
@@ -217,6 +316,7 @@ export function App() {
   };
 
   const launchMistakeClearance = (filter?: ClearanceRequest) => {
+    if (sessionRoleRef.current !== 'student') return;
     const matching = stateRef.current.mistakes.filter((m) => {
       if (m.status !== 'unresolved') return false;
       if (filter?.assignmentId && m.assignmentId !== filter.assignmentId) return false;
@@ -224,17 +324,18 @@ export function App() {
       return true;
     });
     setActiveReminderToast(null);
+    setPendingExitAction(null);
     if (matching.length === 0) {
       setRunner(null);
-      setActiveTab('mistakes');
+      setStudentTab('mistakes');
       return;
     }
     const sessionKey = ++runnerSeqRef.current;
-    setRole('student');
     setRunner({ kind: 'clearance', sessionKey, mistakes: matching });
   };
 
   const handleStartMistakeClearance = (filter?: ClearanceRequest) => {
+    if (session?.role !== 'student') return;
     if (isAssessmentInProgress) {
       setPendingClearancePrompt({ open: true, filter });
       return;
@@ -255,6 +356,7 @@ export function App() {
     });
     commitState(res.nextState);
     setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
     setRunner((prev) =>
       prev && prev.kind === 'assessment' && prev.sessionKey === runner.sessionKey
         ? { ...prev, submitted: true }
@@ -271,6 +373,10 @@ export function App() {
 
   const handleAddQuestions = (questions: Question[]) => {
     updateState((prev) => addQuestionsToBank(prev, questions));
+  };
+
+  const handleUpdateQuestion = (question: Question) => {
+    updateState((prev) => updateQuestionInBank(prev, question));
   };
 
   const handleDeleteQuestion = (questionId: string) => {
@@ -293,135 +399,156 @@ export function App() {
     updateState((prev) => updateReminderSettings(prev, patch));
   };
 
+  if (session === null) {
+    return <LoginScreen state={state} onSignIn={handleSignIn} />;
+  }
+
   return (
-    <div className={`app-shell ${role === 'student' ? 'student-protected' : ''}`}>
+    <div className={`app-shell ${session.role === 'student' ? 'student-protected' : ''}`}>
       <HeaderNav
-        role={role}
-        activeTab={activeTab}
+        session={session}
+        studentTab={studentTab}
+        teacherTab={teacherTab}
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={reminders.length}
+        teacherBankCount={state.bank.length}
         isTesting={runner !== null}
-        themePreference={themePreference}
-        onChangeRole={(nextRole) => {
-          setPendingClearancePrompt({ open: false });
-          setRunner(null);
-          setRole(nextRole);
-        }}
-        onSelectTab={(tab) => {
-          setPendingClearancePrompt({ open: false });
-          setRunner(null);
-          setActiveTab(tab);
-        }}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onSelectStudentTab={handleSelectStudentTab}
+        onSelectTeacherTab={handleSelectTeacherTab}
         onOpenReminders={() => setRemindersOpen(true)}
-        onChangeTheme={setThemePreference}
+        onExitTest={handleRequestExitTest}
+        onSignOut={handleRequestSignOut}
       />
 
-      <main id="main-content" className="main-container" tabIndex={-1}>
-        {(storageWarning || saveError) && (
-          <div
-            role="alert"
-            style={{
-              marginBottom: '1rem',
-              padding: '0.8rem 1rem',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--accent-mistake-soft)',
-              border: '1px solid var(--accent-mistake)',
-              color: 'var(--accent-mistake-text)',
-              fontWeight: 600,
-            }}
-          >
-            {saveError ?? storageWarning}
-          </div>
-        )}
+      <div className="shell-workspace-body">
+        <WorkspaceRail
+          role={session.role}
+          studentTab={studentTab}
+          teacherTab={teacherTab}
+          isTesting={runner !== null}
+          onSelectStudentTab={handleSelectStudentTab}
+          onSelectTeacherTab={handleSelectTeacherTab}
+          onOpenReminders={() => setRemindersOpen(true)}
+          onQuickAction={handleQuickAction}
+        />
 
-        {runner ? (
-          runner.kind === 'assessment' ? (
-            <TestRunner
-              key={runner.sessionKey}
-              mode="assessment"
-              assessment={runner.built}
-              onSubmitAssessment={handleSubmitAssessment}
-              onExit={() => {
-                setPendingClearancePrompt({ open: false });
-                setRunner(null);
-              }}
-              onGoToClearMistakes={(assignmentId) => {
-                const pending = stateRef.current.mistakes.filter(
-                  (m) => m.status === 'unresolved' && m.assignmentId === assignmentId,
-                );
-                if (pending.length > 0) {
-                  setRunner({ kind: 'clearance', sessionKey: ++runnerSeqRef.current, mistakes: pending });
-                } else {
+        <main id="main-content" className="main-container" tabIndex={-1}>
+          {(storageWarning || saveError) && (
+            <div role="alert" className="alert-inline-error">
+              {saveError ?? storageWarning}
+            </div>
+          )}
+
+          {session.role === 'teacher' ? (
+            <TeacherStudio
+              state={state}
+              session={session}
+              activeTab={teacherTab}
+              searchQuery={searchQuery}
+              onChangeTab={handleSelectTeacherTab}
+              onAddQuestions={handleAddQuestions}
+              onUpdateQuestion={handleUpdateQuestion}
+              onDeleteQuestion={handleDeleteQuestion}
+              onPublishAssignment={handlePublishAssignment}
+              onDeleteAssignment={handleDeleteAssignment}
+            />
+          ) : runner ? (
+            runner.kind === 'assessment' ? (
+              <TestRunner
+                key={runner.sessionKey}
+                mode="assessment"
+                assessment={runner.built}
+                onSubmitAssessment={handleSubmitAssessment}
+                onExit={() => {
+                  setPendingClearancePrompt({ open: false });
+                  setPendingExitAction(null);
                   setRunner(null);
-                  setActiveTab('mistakes');
-                }
-              }}
+                }}
+                onGoToClearMistakes={(assignmentId) => {
+                  const pending = stateRef.current.mistakes.filter(
+                    (m) => m.status === 'unresolved' && m.assignmentId === assignmentId,
+                  );
+                  if (pending.length > 0) {
+                    setRunner({
+                      kind: 'clearance',
+                      sessionKey: ++runnerSeqRef.current,
+                      mistakes: pending,
+                    });
+                  } else {
+                    setRunner(null);
+                    setStudentTab('mistakes');
+                  }
+                }}
+              />
+            ) : (
+              <TestRunner
+                key={runner.sessionKey}
+                mode="clearance"
+                mistakes={runner.mistakes}
+                onRetryMistake={handleRetrySingleMistake}
+                onExit={() => {
+                  setPendingExitAction(null);
+                  setRunner(null);
+                  setStudentTab('mistakes');
+                }}
+              />
+            )
+          ) : studentTab === 'home' ? (
+            <HomeDashboard
+              state={state}
+              session={session}
+              skillLevels={skillLevels}
+              assignmentStatuses={assignmentStatuses}
+              searchQuery={searchQuery}
+              onStartAssignment={handleStartAssignment}
+              onQuickPracticeSkill={handleQuickPracticeSkill}
+              onStartMistakeClearance={handleStartMistakeClearance}
+              onNavigateTab={setStudentTab}
+            />
+          ) : studentTab === 'mistakes' ? (
+            <MistakesView
+              mistakes={state.mistakes}
+              reminderSettings={state.reminderSettings}
+              searchQuery={searchQuery}
+              onRetrySingleMistake={handleRetrySingleMistake}
+              onStartMistakeQuiz={(filtered) =>
+                setRunner({
+                  kind: 'clearance',
+                  sessionKey: ++runnerSeqRef.current,
+                  mistakes: filtered,
+                })
+              }
+              onUpdateReminderSettings={handleUpdateReminderSettings}
+              onTriggerReminderNow={emitReminderNudge}
             />
           ) : (
-            <TestRunner
-              key={runner.sessionKey}
-              mode="clearance"
-              mistakes={runner.mistakes}
-              onRetryMistake={handleRetrySingleMistake}
-              onExit={() => {
-                setRunner(null);
-                setActiveTab('mistakes');
-              }}
+            <AssessmentsView
+              state={state}
+              assignmentStatuses={assignmentStatuses}
+              searchQuery={searchQuery}
+              onStartAssignment={handleStartAssignment}
+              onStartMistakeClearance={(assignmentId) =>
+                handleStartMistakeClearance({ assignmentId })
+              }
+              onResetSeenCycle={handleResetSeenCycle}
             />
-          )
-        ) : role === 'teacher' ? (
-          <TeacherStudio
-            state={state}
-            onAddQuestions={handleAddQuestions}
-            onDeleteQuestion={handleDeleteQuestion}
-            onPublishAssignment={handlePublishAssignment}
-            onDeleteAssignment={handleDeleteAssignment}
-          />
-        ) : activeTab === 'home' ? (
-          <HomeDashboard
-            state={state}
-            skillLevels={skillLevels}
-            assignmentStatuses={assignmentStatuses}
-            onStartAssignment={handleStartAssignment}
-            onQuickPracticeSkill={handleQuickPracticeSkill}
-            onStartMistakeClearance={handleStartMistakeClearance}
-            onNavigateTab={setActiveTab}
-          />
-        ) : activeTab === 'mistakes' ? (
-          <MistakesView
-            mistakes={state.mistakes}
-            reminderSettings={state.reminderSettings}
-            onRetrySingleMistake={handleRetrySingleMistake}
-            onStartMistakeQuiz={(filtered) =>
-              setRunner({ kind: 'clearance', sessionKey: ++runnerSeqRef.current, mistakes: filtered })
-            }
-            onUpdateReminderSettings={handleUpdateReminderSettings}
-            onTriggerReminderNow={emitReminderNudge}
-          />
-        ) : (
-          <AssessmentsView
-            state={state}
-            assignmentStatuses={assignmentStatuses}
-            onStartAssignment={handleStartAssignment}
-            onStartMistakeClearance={(assignmentId) =>
-              handleStartMistakeClearance({ assignmentId })
-            }
-            onResetSeenCycle={handleResetSeenCycle}
-          />
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
-      {(copyGuard.lastNotice || activeReminderToast) && (
+      {session.role === 'student' && (copyGuard.lastNotice || activeReminderToast) && (
         <div className="toast-stack" aria-live="polite">
           {activeReminderToast && (
             <div className="reminder-toast" role="status">
               <div>
-                <div className="integrity-toast-title" style={{ color: 'var(--brand-navy-text)' }}>
+                <div className="integrity-toast-title" style={{ color: 'var(--accent-lime-text)' }}>
                   Mistake Clearance Reminder
                 </div>
                 <div className="integrity-toast-body">{activeReminderToast}</div>
               </div>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-mistake btn-sm"
@@ -459,72 +586,96 @@ export function App() {
         </div>
       )}
 
-      <ConfirmDialog
-        open={remindersOpen}
-        title="Mistake Clearance Reminders"
-        confirmLabel={unresolvedMistakes.length > 0 ? 'Clear Pending Mistakes' : 'Close'}
-        cancelLabel="Close"
-        showCancel={unresolvedMistakes.length > 0}
-        confirmTone={unresolvedMistakes.length > 0 ? 'mistake' : 'primary'}
-        onConfirm={() => {
-          setRemindersOpen(false);
-          if (unresolvedMistakes.length > 0) {
-            handleStartMistakeClearance();
-          }
-        }}
-        onCancel={() => setRemindersOpen(false)}
-      >
-        {reminders.length === 0 ? (
-          <p className="muted-copy">
-            No active section blockers. You have zero pending mistakes across all sections and tests.
-          </p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-            {isAssessmentInProgress && (
-              <p
-                role="note"
-                style={{
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--accent-mistake-soft)',
-                  border: '1px solid var(--accent-mistake)',
-                  color: 'var(--accent-mistake-text)',
-                  fontSize: '0.88rem',
-                  fontWeight: 600,
-                }}
-              >
-                Assessment in progress: submit your current attempt first, or confirm abandoning unsaved answers before switching to Mistake Clearance.
+      {session.role === 'student' && (
+        <>
+          <ConfirmDialog
+            open={remindersOpen}
+            title="Mistake Clearance Reminders"
+            confirmLabel={unresolvedMistakes.length > 0 ? 'Clear Pending Mistakes' : 'Close'}
+            cancelLabel="Close"
+            showCancel={unresolvedMistakes.length > 0}
+            confirmTone={unresolvedMistakes.length > 0 ? 'mistake' : 'primary'}
+            onConfirm={() => {
+              setRemindersOpen(false);
+              if (unresolvedMistakes.length > 0) {
+                handleStartMistakeClearance();
+              }
+            }}
+            onCancel={() => setRemindersOpen(false)}
+          >
+            {reminders.length === 0 ? (
+              <p className="muted-copy">
+                No active section blockers. You have zero pending mistakes across all sections and tests.
               </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {isAssessmentInProgress && (
+                  <p role="note" className="alert-inline-error">
+                    Assessment in progress: submit your current attempt first, or confirm abandoning unsaved answers before switching to Mistake Clearance.
+                  </p>
+                )}
+                <p className="muted-copy">
+                  To earn a Passed status on blocked sections, clear each pending mistake in the Mistakes tab:
+                </p>
+                <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {reminders.map((rem) => (
+                    <li key={rem.key} style={{ fontSize: '0.9rem' }}>
+                      {rem.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
+          </ConfirmDialog>
+
+          <ConfirmDialog
+            open={pendingClearancePrompt.open}
+            title="Leave active assessment to clear mistakes?"
+            confirmLabel="Discard Answers & Clear Mistakes"
+            cancelLabel="Return to Assessment"
+            confirmTone="mistake"
+            onConfirm={() => {
+              const filter = pendingClearancePrompt.filter;
+              setPendingClearancePrompt({ open: false });
+              launchMistakeClearance(filter);
+            }}
+            onCancel={() => setPendingClearancePrompt({ open: false })}
+          >
             <p className="muted-copy">
-              To earn a Passed status on blocked sections, clear each pending mistake in the Mistakes tab:
+              Your current assessment answers have not been submitted yet. Switching to Mistake Clearance now will discard your in-progress answers.
             </p>
-            <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-              {reminders.map((rem) => (
-                <li key={rem.key} style={{ fontSize: '0.9rem' }}>
-                  {rem.message}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </ConfirmDialog>
+          </ConfirmDialog>
+        </>
+      )}
 
       <ConfirmDialog
-        open={pendingClearancePrompt.open}
-        title="Leave active assessment to clear mistakes?"
-        confirmLabel="Discard Answers & Clear Mistakes"
+        open={pendingExitAction !== null}
+        title={
+          pendingExitAction === 'sign-out'
+            ? 'Leave active assessment and sign out?'
+            : 'Leave active assessment?'
+        }
+        confirmLabel={
+          pendingExitAction === 'sign-out'
+            ? 'Discard Answers & Sign Out'
+            : 'Discard Answers & Exit'
+        }
         cancelLabel="Return to Assessment"
         confirmTone="mistake"
         onConfirm={() => {
-          const filter = pendingClearancePrompt.filter;
-          setPendingClearancePrompt({ open: false });
-          launchMistakeClearance(filter);
+          const action = pendingExitAction;
+          setPendingExitAction(null);
+          if (action === 'sign-out') {
+            performSignOut();
+          } else {
+            setPendingClearancePrompt({ open: false });
+            setRunner(null);
+          }
         }}
-        onCancel={() => setPendingClearancePrompt({ open: false })}
+        onCancel={() => setPendingExitAction(null)}
       >
         <p className="muted-copy">
-          Your current assessment answers have not been submitted yet. Switching to Mistake Clearance now will discard your in-progress answers.
+          Your current assessment answers have not been submitted yet. Leaving now will discard your in-progress answers.
         </p>
       </ConfirmDialog>
     </div>

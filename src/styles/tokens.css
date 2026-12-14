@@ -1,68 +1,92 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-display: 'Barlow Condensed', 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --bg-canvas: light-dark(#f7f5f0, #0f141b);
-  --bg-surface: light-dark(#ffffff, #171e28);
-  --bg-recessed: light-dark(#ece8df, #202937);
-  --bg-elevated: light-dark(#fcfbf8, #1d2634);
+  --bg-outer: #000000;
+  --bg-shell: #000000;
+  --bg-card: #161616;
+  --bg-card-hover: #1E1E1E;
+  --bg-pill: #222222;
+  --bg-pill-active: #242424;
 
-  --text-primary: light-dark(#17202a, #f1f4f8);
-  --text-muted: light-dark(#47525e, #b4bfcd);
-  --text-on-accent: #ffffff;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-control: rgba(255, 255, 255, 0.18);
 
-  --brand-primary: light-dark(#0e5a51, #197c70);
-  --brand-primary-text: light-dark(#0e5a51, #4fd1c1);
-  --brand-primary-soft: light-dark(#e6f3f1, #143330);
+  --text-primary: #FFFFFF;
+  --text-muted: #A3A3A3;
+  --text-on-accent: #000000;
 
-  --brand-navy: light-dark(#1d3557, #27446e);
-  --brand-navy-text: light-dark(#1d3557, #8eb4e6);
-  --brand-navy-soft: light-dark(#e9eff7, #17253a);
+  --accent-lime: #B8F25A;
+  --accent-lime-hover: #A6E84E;
+  --accent-lime-text: #B8F25A;
+  --accent-lime-soft: rgba(184, 242, 90, 0.14);
 
-  --accent-mistake: light-dark(#b9380c, #c2410c);
-  --accent-mistake-text: light-dark(#9a2d08, #f59e7b);
-  --accent-mistake-soft: light-dark(#fff2ed, #381c14);
+  --accent-orange: #FF8A1E;
+  --accent-orange-hover: #F58220;
+  --accent-orange-text: #FF9E44;
+  --accent-orange-soft: rgba(255, 138, 30, 0.14);
 
-  --status-pass-text: light-dark(#0c5a37, #6ee7b7);
-  --status-pass-soft: light-dark(#e8f6ef, #123124);
+  --accent-white-pill: #FFFFFF;
+  --focus-ring: #B8F25A;
 
-  --border-subtle: light-dark(#d8d2c6, #2d3748);
-  --border-control: light-dark(#736e65, #7d899b);
-  --focus-ring: light-dark(#0e5a51, #63e6d6);
+  --radius-shell: 0px;
+  --radius-shell-mobile: 0px;
+  --radius-card: 22px;
+  --radius-tile: 14px;
+  --radius-control: 12px;
+  --radius-pill: 9999px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --shadow-shell: none;
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.85);
+  --shadow-alert: 0 14px 34px rgba(0, 0, 0, 0.72);
 
-  --shadow-modal: light-dark(
-    0 20px 44px rgba(23, 32, 42, 0.18),
-    0 24px 52px rgba(0, 0, 0, 0.55)
-  );
-  --shadow-alert: light-dark(
-    0 10px 24px rgba(154, 45, 8, 0.14),
-    0 12px 28px rgba(0, 0, 0, 0.45)
-  );
-}
+  /* Legacy semantic aliases mapped 1:1 to dark-bento values */
+  --bg-canvas: var(--bg-shell);
+  --bg-surface: var(--bg-card);
+  --bg-elevated: var(--bg-card-hover);
+  --bg-recessed: var(--bg-pill);
 
-:root:has(> head > meta[name='color-scheme'][content='dark']) {
-  color-scheme: dark;
-}
+  --brand-primary: var(--accent-lime);
+  --brand-primary-text: var(--accent-lime-text);
+  --brand-primary-soft: var(--accent-lime-soft);
 
-:root:has(> head > meta[name='color-scheme'][content='light']) {
-  color-scheme: light;
+  --brand-navy: var(--accent-white-pill);
+  --brand-navy-text: var(--text-primary);
+  --brand-navy-soft: rgba(255, 255, 255, 0.1);
+
+  --accent-mistake: var(--accent-orange);
+  --accent-mistake-text: var(--accent-orange-text);
+  --accent-mistake-soft: var(--accent-orange-soft);
+
+  --status-pass-text: var(--accent-lime-text);
+  --status-pass-soft: var(--accent-lime-soft);
+
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-tile);
+  --radius-lg: var(--radius-card);
 }
 
 @media (forced-colors: active) {
   :root {
+    --bg-outer: Canvas;
+    --bg-shell: Canvas;
+    --bg-card: Canvas;
+    --bg-card-hover: Canvas;
+    --bg-pill: Canvas;
     --bg-canvas: Canvas;
     --bg-surface: Canvas;
-    --bg-recessed: Canvas;
     --bg-elevated: Canvas;
+    --bg-recessed: Canvas;
     --text-primary: CanvasText;
     --text-muted: GrayText;
+    --text-on-accent: HighlightText;
+    --accent-lime: Highlight;
+    --accent-lime-text: Highlight;
+    --accent-orange: Highlight;
+    --accent-orange-text: Highlight;
     --brand-primary: Highlight;
     --brand-primary-text: Highlight;
     --accent-mistake: Highlight;

@@ -1,137 +1,317 @@
-import type { AppRole, StudentTab, ThemePreference } from '../types/domain';
-import { BellIcon, BrandSealIcon, ClassroomIcon, MistakeIcon, ShieldIcon } from './Icons';
+import { useEffect, useRef, useState } from 'react';
+import type { StudentTab, TeacherTab, UserSession } from '../types/domain';
+import {
+  AssessmentsIcon,
+  BankIcon,
+  BrandSealIcon,
+  ClassroomIcon,
+  DistributeIcon,
+  EditIcon,
+  HomeIcon,
+  MistakeIcon,
+  SearchIcon,
+  ShieldIcon,
+  SignOutIcon,
+  UploadIcon,
+} from './Icons';
 
-interface HeaderNavProps {
-  role: AppRole;
-  activeTab: StudentTab;
+export interface HeaderNavProps {
+  session: UserSession;
+  studentTab: StudentTab;
+  teacherTab: TeacherTab;
   unresolvedMistakeCount: number;
   reminderCount: number;
+  teacherBankCount: number;
   isTesting: boolean;
-  themePreference: ThemePreference;
-  onChangeRole: (role: AppRole) => void;
-  onSelectTab: (tab: StudentTab) => void;
+  searchQuery: string;
+  onSearchChange: (query: string) => void;
+  onSelectStudentTab: (tab: StudentTab) => void;
+  onSelectTeacherTab: (tab: TeacherTab) => void;
   onOpenReminders: () => void;
-  onChangeTheme: (next: ThemePreference) => void;
+  onExitTest: () => void;
+  onSignOut: () => void;
+}
+
+function getInitials(displayName: string): string {
+  const parts = displayName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'LL';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function HeaderNav({
-  role,
-  activeTab,
+  session,
+  studentTab,
+  teacherTab,
   unresolvedMistakeCount,
   reminderCount,
+  teacherBankCount,
   isTesting,
-  themePreference,
-  onChangeRole,
-  onSelectTab,
+  searchQuery,
+  onSearchChange,
+  onSelectStudentTab,
+  onSelectTeacherTab,
   onOpenReminders,
-  onChangeTheme,
+  onExitTest,
+  onSignOut,
 }: HeaderNavProps) {
+  const [searchOpen, setSearchOpen] = useState(Boolean(searchQuery));
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (searchOpen && !isTesting) {
+      searchInputRef.current?.focus();
+    }
+  }, [searchOpen, isTesting]);
+
+  const handleBrandClick = () => {
+    if (isTesting) {
+      onExitTest();
+      return;
+    }
+    if (session.role === 'student') {
+      onSelectStudentTab('home');
+    } else {
+      onSelectTeacherTab('distribute');
+    }
+  };
+
+  const initials = getInitials(session.displayName);
+
   return (
     <header className="top-header">
       <a href="#main-content" className="skip-link visually-hidden">
         Skip to main content
       </a>
+
       <div className="header-inner">
-        <div className="brand-lockup">
-          <div className="brand-mark">
-            <BrandSealIcon size={20} />
-          </div>
-          <div>
-            <span className="brand-title">LanguaLab</span>
-            <span className="brand-sub">Proficiency &amp; Mistake Clearance</span>
-          </div>
-        </div>
+        <div className="header-left-cluster">
+          <button
+            type="button"
+            className="brand-disc"
+            onClick={handleBrandClick}
+            aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to LanguaLab home'}
+          >
+            <BrandSealIcon size={22} />
+          </button>
 
-        {role === 'student' && !isTesting && (
-          <nav className="nav-tabs" aria-label="Student workspace">
-            <button
-              type="button"
-              className="nav-tab-btn"
-              aria-current={activeTab === 'home' ? 'page' : undefined}
-              onClick={() => onSelectTab('home')}
-            >
-              Home
-            </button>
-            <button
-              type="button"
-              className="nav-tab-btn"
-              aria-current={activeTab === 'mistakes' ? 'page' : undefined}
-              onClick={() => onSelectTab('mistakes')}
-            >
-              <MistakeIcon size={16} />
-              <span>Mistakes</span>
-              <span
-                className={`count-chip ${unresolvedMistakeCount === 0 ? 'count-chip-clear' : ''}`}
-                aria-label={`${unresolvedMistakeCount} pending mistakes`}
-              >
-                {unresolvedMistakeCount}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="nav-tab-btn"
-              aria-current={activeTab === 'assessments' ? 'page' : undefined}
-              onClick={() => onSelectTab('assessments')}
-            >
-              Assessments
-            </button>
-          </nav>
-        )}
-
-        <div className="header-controls">
-          <span className="shield-note" title="Copy and paste actions are blocked during student sessions">
-            <ShieldIcon size={15} />
-            <span>{role === 'student' ? 'Copy-Paste Blocked' : 'Teacher Mode'}</span>
-          </span>
-
-          {role === 'student' && (
-            <button
-              type="button"
-              className="icon-action-btn"
-              onClick={onOpenReminders}
-              aria-label={`Open mistake reminders (${reminderCount} active)`}
-            >
-              <BellIcon size={17} />
-              <span>Reminders</span>
-              {reminderCount > 0 && <span className="count-chip">{reminderCount}</span>}
-            </button>
-          )}
-
-          {!isTesting && (
-            <div className="role-switch" role="group" aria-label="Workspace mode">
+          {isTesting ? (
+            <div className="testing-session-pill" role="status">
+              <span>Assessment Session Active</span>
               <button
                 type="button"
-                className="role-switch-btn"
-                aria-pressed={role === 'student'}
-                onClick={() => onChangeRole('student')}
+                className="btn btn-secondary btn-sm"
+                onClick={onExitTest}
               >
-                Student
-              </button>
-              <button
-                type="button"
-                className="role-switch-btn"
-                aria-pressed={role === 'teacher'}
-                onClick={() => onChangeRole('teacher')}
-              >
-                <ClassroomIcon size={14} /> Teacher
+                Exit Test
               </button>
             </div>
+          ) : (
+            <>
+              {session.role === 'student' ? (
+                <nav className="nav-tabs" aria-label="Student workspace">
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'home' ? 'page' : undefined}
+                    onClick={() => onSelectStudentTab('home')}
+                  >
+                    <HomeIcon size={16} />
+                    <span>Home</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'mistakes' ? 'page' : undefined}
+                    onClick={() => onSelectStudentTab('mistakes')}
+                  >
+                    <MistakeIcon size={16} />
+                    <span>Mistakes</span>
+                    <span
+                      className={`count-chip ${unresolvedMistakeCount === 0 ? 'count-chip-clear' : ''}`}
+                      aria-label={`${unresolvedMistakeCount} pending mistakes`}
+                    >
+                      {unresolvedMistakeCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'assessments' ? 'page' : undefined}
+                    onClick={() => onSelectStudentTab('assessments')}
+                  >
+                    <AssessmentsIcon size={16} />
+                    <span>Assessments</span>
+                  </button>
+                </nav>
+              ) : (
+                <nav className="nav-tabs" aria-label="Teacher workspace">
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'distribute' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('distribute')}
+                  >
+                    <DistributeIcon size={16} />
+                    <span>Distribute</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'author' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('author')}
+                  >
+                    <EditIcon size={16} />
+                    <span>Set Question</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'upload' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('upload')}
+                  >
+                    <UploadIcon size={16} />
+                    <span>Bulk Upload</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'bank' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('bank')}
+                  >
+                    <BankIcon size={16} />
+                    <span>Bank</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${teacherBankCount} bank questions`}
+                    >
+                      {teacherBankCount}
+                    </span>
+                  </button>
+                </nav>
+              )}
+
+              <div className={`search-pill-wrap ${searchOpen ? 'is-open' : ''}`}>
+                <button
+                  ref={searchToggleRef}
+                  type="button"
+                  className="search-pill-btn"
+                  aria-expanded={searchOpen}
+                  aria-label={searchOpen ? 'Close workspace search' : 'Search workspace'}
+                  onClick={() => {
+                    if (searchOpen && !searchQuery) {
+                      setSearchOpen(false);
+                    } else if (searchOpen) {
+                      searchInputRef.current?.focus();
+                    } else {
+                      setSearchOpen(true);
+                    }
+                  }}
+                >
+                  <SearchIcon size={17} />
+                </button>
+                {searchOpen && (
+                  <>
+                    <label className="visually-hidden" htmlFor="workspace-search-input">
+                      {session.role === 'student'
+                        ? 'Filter assessments and mistakes'
+                        : 'Filter question bank and assignments'}
+                    </label>
+                    <input
+                      ref={searchInputRef}
+                      id="workspace-search-input"
+                      type="search"
+                      className="search-pill-input"
+                      value={searchQuery}
+                      placeholder={
+                        session.role === 'student'
+                          ? 'Filter tests or mistakes...'
+                          : 'Filter bank or assignments...'
+                      }
+                      onChange={(e) => onSearchChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          if (searchQuery) {
+                            onSearchChange('');
+                          } else {
+                            setSearchOpen(false);
+                            searchToggleRef.current?.focus();
+                          }
+                        }
+                      }}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        className="search-clear-btn"
+                        aria-label="Clear search filter"
+                        onClick={() => {
+                          onSearchChange('');
+                          searchInputRef.current?.focus();
+                        }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="header-controls">
+          {session.role === 'student' ? (
+            <span className="shield-note" title="Copy and paste actions are blocked during student sessions">
+              <ShieldIcon size={15} />
+              <span>Copy-Paste Blocked</span>
+            </span>
+          ) : (
+            <span className="classroom-pill">
+              <ClassroomIcon size={15} />
+              <span>Classroom {session.classroomCode}</span>
+            </span>
           )}
 
-          <label className="visually-hidden" htmlFor="theme-select">
-            Color theme
-          </label>
-          <select
-            id="theme-select"
-            className="field-control"
-            style={{ paddingBlock: '0.35rem', fontSize: '0.85rem' }}
-            value={themePreference}
-            onChange={(e) => onChangeTheme(e.target.value as ThemePreference)}
-          >
-            <option value="system">Theme: System</option>
-            <option value="light">Theme: Light</option>
-            <option value="dark">Theme: Dark</option>
-          </select>
+          <div className="profile-chip">
+            <div className="profile-meta">
+              <span className="profile-name">{session.displayName}</span>
+              <span className="profile-handle">{session.handle}</span>
+            </div>
+
+            {session.role === 'student' ? (
+              <button
+                type="button"
+                className="avatar-badge-btn"
+                onClick={onOpenReminders}
+                aria-label={`Open mistake reminders (${reminderCount} active)`}
+              >
+                <span aria-hidden="true">{initials}</span>
+                <span className={`notif-badge ${reminderCount === 0 ? 'is-zero' : ''}`}>
+                  {reminderCount}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="avatar-badge-btn"
+                onClick={() => onSelectTeacherTab('bank')}
+                aria-label={`Open question bank (${teacherBankCount} questions)`}
+              >
+                <span aria-hidden="true">{initials}</span>
+                <span className={`notif-badge ${teacherBankCount === 0 ? 'is-zero' : ''}`}>
+                  {teacherBankCount}
+                </span>
+              </button>
+            )}
+          </div>
+
+          <button type="button" className="signout-btn" onClick={onSignOut}>
+            <SignOutIcon size={16} />
+            <span>Sign Out</span>
+          </button>
         </div>
       </div>
     </header>
