@@ -1,0 +1,332 @@
+import { DIFFICULTY_WEIGHT } from './levels';
+import type {
+  ActiveSkill,
+  Assignment,
+  LanguaLabState,
+  MistakeRecord,
+  Question,
+  ReminderSettings,
+  SectionNumber,
+  SectionResultSummary,
+  TestAttempt,
+} from '../types/domain';
+
+export interface SubmittedAssessmentPayload {
+  assignmentId: string;
+  assignmentTitle: string;
+  startedAt: string;
+  items: Array<{ sectionNumber: SectionNumber; question: Question }>;
+  answers: Record<string, number>;
+}
+
+export function recordAssessmentSubmission(
+  state: LanguaLabState,
+  payload: SubmittedAssessmentPayload,
+): { nextState: LanguaLabState; attempt: TestAttempt; newMistakes: MistakeRecord[] } {
+  const now = new Date().toISOString();
+  const nextSeen = new Set(state.seenQuestionIds);
+  const nextMistakes = state.mistakes.map((m) => ({ ...m }));
+
+  const nextSkillStats: LanguaLabState['skillStats'] = {
+    grammar: {
+      answeredIds: [...state.skillStats.grammar.answeredIds],
+      correctIds: [...state.skillStats.grammar.correctIds],
+      weightedPointsEarned: state.skillStats.grammar.weightedPointsEarned,
+      weightedPointsPossible: state.skillStats.grammar.weightedPointsPossible,
+    },
+    vocabulary: {
+      answeredIds: [...state.skillStats.vocabulary.answeredIds],
+      correctIds: [...state.skillStats.vocabulary.correctIds],
+      weightedPointsEarned: state.skillStats.vocabulary.weightedPointsEarned,
+      weightedPointsPossible: state.skillStats.vocabulary.weightedPointsPossible,
+    },
+    listening: {
+      answeredIds: [...state.skillStats.listening.answeredIds],
+      correctIds: [...state.skillStats.listening.correctIds],
+      weightedPointsEarned: state.skillStats.listening.weightedPointsEarned,
+      weightedPointsPossible: state.skillStats.listening.weightedPointsPossible,
+    },
+    reading: {
+      answeredIds: [...state.skillStats.reading.answeredIds],
+      correctIds: [...state.skillStats.reading.correctIds],
+      weightedPointsEarned: state.skillStats.reading.weightedPointsEarned,
+      weightedPointsPossible: state.skillStats.reading.weightedPointsPossible,
+    },
+  };
+
+  let totalCorrect = 0;
+  let totalWrong = 0;
+  const wrongQuestionIds: string[] = [];
+  const newMistakes: MistakeRecord[] = [];
+  const sectionBuckets = new Map<
+    SectionNumber,
+    { difficulty: Question['difficulty']; total: number; correct: number; wrong: number }
+  >();
+
+  for (const { sectionNumber, question } of payload.items) {
+    nextSeen.add(question.id);
+    const chosen = payload.answers[question.id];
+    const isCorrect = chosen === question.correctIndex;
+    const normalizedWrong: -1 | 0 | 1 | 2 | 3 =
+      chosen === 0 || chosen === 1 || chosen === 2 || chosen === 3 ? chosen : -1;
+
+    const bucket = sectionBuckets.get(sectionNumber) ?? {
+      difficulty: question.difficulty,
+      total: 0,
+      correct: 0,
+      wrong: 0,
+    };
+    bucket.total += 1;
+
+    const stat = nextSkillStats[question.skill];
+    const weight = DIFFICULTY_WEIGHT[question.difficulty];
+    if (!stat.answeredIds.includes(question.id)) {
+      stat.answeredIds.push(question.id);
+      stat.weightedPointsPossible += weight;
+    }
+
+    if (isCorrect) {
+      totalCorrect += 1;
+      bucket.correct += 1;
+      if (!stat.correctIds.includes(question.id)) {
+        stat.correctIds.push(question.id);
+        stat.weightedPointsEarned += weight;
+      }
+
+      for (const existing of nextMistakes) {
+        if (existing.questionId === question.id && existing.status === 'unresolved') {
+          existing.status = 'cleared';
+          existing.clearedAt = now;
+          existing.updatedAt = now;
+        }
+      }
+    } else {
+      totalWrong += 1;
+      bucket.wrong += 1;
+      wrongQuestionIds.push(question.id);
+
+      const existing = nextMistakes.find(
+        (m) =>
+          m.questionId === question.id &&
+          m.assignmentId === payload.assignmentId &&
+          m.sectionNumber === sectionNumber &&
+          m.status === 'unresolved',
+      );
+
+      if (existing) {
+        existing.attemptCount += 1;
+        existing.lastWrongIndex = normalizedWrong;
+        existing.updatedAt = now;
+      } else {
+        const created: MistakeRecord = {
+          id: `mistake-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          questionId: question.id,
+          skill: question.skill,
+          difficulty: question.difficulty,
+          sectionNumber,
+          assignmentId: payload.assignmentId,
+          assignmentTitle: payload.assignmentTitle,
+          prompt: question.prompt,
+          options: [...question.options],
+          correctIndex: question.correctIndex,
+          lastWrongIndex: normalizedWrong,
+          explanation: question.explanation,
+          youtube: question.youtube,
+          passage: question.passage,
+          attemptCount: 1,
+          status: 'unresolved',
+          createdAt: now,
+          updatedAt: now,
+        };
+        nextMistakes.unshift(created);
+        newMistakes.push(created);
+      }
+    }
+
+    sectionBuckets.set(sectionNumber, bucket);
+  }
+
+  const sectionSummaries: SectionResultSummary[] = ([1, 2, 3] as SectionNumber[])
+    .filter((secNum) => sectionBuckets.has(secNum))
+    .map((secNum) => {
+      const b = sectionBuckets.get(secNum)!;
+      const blocking = nextMistakes.filter(
+        (m) =>
+          m.assignmentId === payload.assignmentId &&
+          m.sectionNumber === secNum &&
+          m.status === 'unresolved',
+      ).length;
+      return {
+        sectionNumber: secNum,
+        difficulty: b.difficulty,
+        totalQuestions: b.total,
+        correctCount: b.correct,
+        wrongCount: b.wrong,
+        blockingMistakeCount: blocking,
+        passed: blocking === 0,
+      };
+    });
+
+  const attempt: TestAttempt = {
+    id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    assignmentId: payload.assignmentId,
+    assignmentTitle: payload.assignmentTitle,
+    startedAt: payload.startedAt,
+    completedAt: now,
+    totalQuestions: payload.items.length,
+    correctCount: totalCorrect,
+    wrongCount: totalWrong,
+    questionIds: payload.items.map((i) => i.question.id),
+    wrongQuestionIds,
+    sectionSummaries,
+  };
+
+  return {
+    nextState: {
+      ...state,
+      seenQuestionIds: Array.from(nextSeen),
+      mistakes: nextMistakes,
+      attempts: [...state.attempts, attempt],
+      skillStats: nextSkillStats,
+    },
+    attempt,
+    newMistakes,
+  };
+}
+
+export function recordMistakeRetry(
+  state: LanguaLabState,
+  mistakeId: string,
+  chosenIndex: 0 | 1 | 2 | 3,
+): { nextState: LanguaLabState; cleared: boolean } {
+  const now = new Date().toISOString();
+  const target = state.mistakes.find((m) => m.id === mistakeId);
+  if (!target) {
+    return { nextState: state, cleared: false };
+  }
+
+  const isCorrect = chosenIndex === target.correctIndex;
+  const nextMistakes = state.mistakes.map((m) => {
+    if (m.id !== mistakeId) return m;
+    if (isCorrect) {
+      return {
+        ...m,
+        attemptCount: m.attemptCount + 1,
+        status: 'cleared' as const,
+        clearedAt: now,
+        updatedAt: now,
+      };
+    }
+    return {
+      ...m,
+      attemptCount: m.attemptCount + 1,
+      lastWrongIndex: chosenIndex,
+      updatedAt: now,
+    };
+  });
+
+  if (!isCorrect) {
+    return {
+      nextState: {
+        ...state,
+        mistakes: nextMistakes,
+      },
+      cleared: false,
+    };
+  }
+
+  const questionInBank = state.bank.find((q) => q.id === target.questionId);
+  const weight = DIFFICULTY_WEIGHT[target.difficulty];
+  const prevSkill = state.skillStats[target.skill];
+  const nextAnswered = prevSkill.answeredIds.includes(target.questionId)
+    ? prevSkill.answeredIds
+    : [...prevSkill.answeredIds, target.questionId];
+  const nextCorrect = prevSkill.correctIds.includes(target.questionId)
+    ? prevSkill.correctIds
+    : [...prevSkill.correctIds, target.questionId];
+
+  const earnedBoost = prevSkill.correctIds.includes(target.questionId) ? 0 : weight;
+  const possibleBoost = prevSkill.answeredIds.includes(target.questionId)
+    ? 0
+    : DIFFICULTY_WEIGHT[questionInBank?.difficulty ?? target.difficulty];
+
+  return {
+    nextState: {
+      ...state,
+      mistakes: nextMistakes,
+      skillStats: {
+        ...state.skillStats,
+        [target.skill]: {
+          answeredIds: nextAnswered,
+          correctIds: nextCorrect,
+          weightedPointsEarned: prevSkill.weightedPointsEarned + earnedBoost,
+          weightedPointsPossible: prevSkill.weightedPointsPossible + possibleBoost,
+        },
+      },
+    },
+    cleared: true,
+  };
+}
+
+export function addQuestionsToBank(
+  state: LanguaLabState,
+  newQuestions: readonly Question[],
+): LanguaLabState {
+  const existingIds = new Set(state.bank.map((q) => q.id));
+  const uniqueAdditions = newQuestions.filter((q) => !existingIds.has(q.id));
+  return {
+    ...state,
+    bank: [...uniqueAdditions, ...state.bank],
+  };
+}
+
+export function removeQuestionFromBank(state: LanguaLabState, questionId: string): LanguaLabState {
+  const target = state.bank.find((q) => q.id === questionId);
+  if (!target || target.source !== 'teacher') return state;
+  return {
+    ...state,
+    bank: state.bank.filter((q) => q.id !== questionId),
+  };
+}
+
+export function addAssignment(state: LanguaLabState, assignment: Assignment): LanguaLabState {
+  return {
+    ...state,
+    assignments: [assignment, ...state.assignments],
+  };
+}
+
+export function removeAssignment(state: LanguaLabState, assignmentId: string): LanguaLabState {
+  return {
+    ...state,
+    assignments: state.assignments.filter((a) => a.id !== assignmentId),
+  };
+}
+
+export function resetSeenHistory(
+  state: LanguaLabState,
+  skills?: readonly ActiveSkill[],
+): LanguaLabState {
+  if (!skills || skills.length === 0) {
+    return { ...state, seenQuestionIds: [] };
+  }
+  const skillSet = new Set(skills);
+  const idsToClear = new Set(state.bank.filter((q) => skillSet.has(q.skill)).map((q) => q.id));
+  return {
+    ...state,
+    seenQuestionIds: state.seenQuestionIds.filter((id) => !idsToClear.has(id)),
+  };
+}
+
+export function updateReminderSettings(
+  state: LanguaLabState,
+  patch: Partial<ReminderSettings>,
+): LanguaLabState {
+  return {
+    ...state,
+    reminderSettings: {
+      ...state.reminderSettings,
+      ...patch,
+    },
+  };
+}

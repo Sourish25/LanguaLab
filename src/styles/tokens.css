@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --bg-canvas: light-dark(#f7f5f0, #0f141b);
+  --bg-surface: light-dark(#ffffff, #171e28);
+  --bg-recessed: light-dark(#ece8df, #202937);
+  --bg-elevated: light-dark(#fcfbf8, #1d2634);
+
+  --text-primary: light-dark(#17202a, #f1f4f8);
+  --text-muted: light-dark(#47525e, #b4bfcd);
+  --text-on-accent: #ffffff;
+
+  --brand-primary: light-dark(#0e5a51, #197c70);
+  --brand-primary-text: light-dark(#0e5a51, #4fd1c1);
+  --brand-primary-soft: light-dark(#e6f3f1, #143330);
+
+  --brand-navy: light-dark(#1d3557, #27446e);
+  --brand-navy-text: light-dark(#1d3557, #8eb4e6);
+  --brand-navy-soft: light-dark(#e9eff7, #17253a);
+
+  --accent-mistake: light-dark(#b9380c, #c2410c);
+  --accent-mistake-text: light-dark(#9a2d08, #f59e7b);
+  --accent-mistake-soft: light-dark(#fff2ed, #381c14);
+
+  --status-pass-text: light-dark(#0c5a37, #6ee7b7);
+  --status-pass-soft: light-dark(#e8f6ef, #123124);
+
+  --border-subtle: light-dark(#d8d2c6, #2d3748);
+  --border-control: light-dark(#736e65, #7d899b);
+  --focus-ring: light-dark(#0e5a51, #63e6d6);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-modal: light-dark(
+    0 20px 44px rgba(23, 32, 42, 0.18),
+    0 24px 52px rgba(0, 0, 0, 0.55)
+  );
+  --shadow-alert: light-dark(
+    0 10px 24px rgba(154, 45, 8, 0.14),
+    0 12px 28px rgba(0, 0, 0, 0.45)
+  );
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --bg-canvas: Canvas;
+    --bg-surface: Canvas;
+    --bg-recessed: Canvas;
+    --bg-elevated: Canvas;
+    --text-primary: CanvasText;
+    --text-muted: GrayText;
+    --brand-primary: Highlight;
+    --brand-primary-text: Highlight;
+    --accent-mistake: Highlight;
+    --border-subtle: CanvasText;
+    --border-control: ButtonText;
+    --focus-ring: Highlight;
+  }
+}
