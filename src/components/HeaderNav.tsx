@@ -4,7 +4,6 @@ import {
   AssessmentsIcon,
   BankIcon,
   BrandSealIcon,
-  ClassroomIcon,
   DistributeIcon,
   EditIcon,
   HomeIcon,
@@ -263,15 +262,10 @@ export function HeaderNav({
         </div>
 
         <div className="header-controls">
-          {session.role === 'student' ? (
+          {session.role === 'student' && (
             <span className="shield-note" title="Copy and paste actions are blocked during student sessions">
               <ShieldIcon size={15} />
               <span>Copy-Paste Blocked</span>
-            </span>
-          ) : (
-            <span className="classroom-pill">
-              <ClassroomIcon size={15} />
-              <span>Classroom {session.classroomCode}</span>
             </span>
           )}
 
@@ -279,6 +273,11 @@ export function HeaderNav({
             <div className="profile-meta">
               <span className="profile-name">{session.displayName}</span>
               <span className="profile-handle">{session.handle}</span>
+              {session.accessId && (
+                <span className="profile-handle" style={{ fontSize: '0.68rem', opacity: 0.85 }}>
+                  {session.accessId}
+                </span>
+              )}
             </div>
 
             {session.role === 'student' ? (

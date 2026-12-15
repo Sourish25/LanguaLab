@@ -1,4 +1,5 @@
-import type { ActiveSkill, Difficulty, Question } from '../types/domain';
+import type { ActiveSkill, Difficulty, Question, StudyLink } from '../types/domain';
+import { dedupeStudyLinks, normalizeTopicName, validateStudyUrl } from './topics';
 import { parseYouTubeUrl } from './youtube';
 
 export interface ImportRowError {
@@ -99,6 +100,12 @@ function normalizeRecordToQuestion(
   const skillRaw = String(rawSkillVal ?? '').trim().toLowerCase() as ActiveSkill;
   const difficultyRaw = String(rawDiffVal ?? '').trim().toLowerCase() as Difficulty;
   const prompt = String(getNormalizedField(fields, 'prompt') ?? '').trim();
+  const topic = normalizeTopicName(
+    String(getNormalizedField(fields, 'topic', 'questionTopic') ?? ''),
+  );
+  const studyNote = normalizeTopicName(
+    String(getNormalizedField(fields, 'studyNote', 'studyMaterial', 'materialNote', 'notes') ?? ''),
+  );
   const explanation =
     String(getNormalizedField(fields, 'explanation') ?? '').trim() ||
     'Review the highlighted rule in this module.';
@@ -152,13 +159,85 @@ function normalizeRecordToQuestion(
     id: `teacher-${Date.now()}-${rowNumber}-${Math.random().toString(36).slice(2, 7)}`,
     skill: skillRaw,
     difficulty: difficultyRaw,
+    ...(topic ? { topic } : {}),
     prompt,
     options: [optionsRaw[0], optionsRaw[1], optionsRaw[2], optionsRaw[3]],
     correctIndex: correctIndex as 0 | 1 | 2 | 3,
     explanation,
+    ...(studyNote ? { studyNote } : {}),
     source: 'teacher',
     createdAt: new Date().toISOString(),
   };
+
+  const rawTopicLinks = getNormalizedField(fields, 'topicLinks', 'studyLinks', 'links');
+  const parsedTopicLinks: StudyLink[] = [];
+  if (Array.isArray(rawTopicLinks)) {
+    for (const item of rawTopicLinks) {
+      if (typeof item === 'object' && item !== null) {
+        const lm = buildNormalizedFieldMap(item as Record<string, unknown>);
+        const url = String(getNormalizedField(lm, 'url', 'link') ?? '').trim();
+        const checked = validateStudyUrl(url);
+        if (checked.valid) {
+          parsedTopicLinks.push({
+            title: String(getNormalizedField(lm, 'title', 'label') ?? '').trim() || (checked.kind === 'youtube' ? 'YouTube Video' : 'Study Material'),
+            url: checked.normalizedUrl,
+            kind: checked.kind,
+            ...(String(getNormalizedField(lm, 'channelOrSource', 'channel', 'source') ?? '').trim()
+              ? { channelOrSource: String(getNormalizedField(lm, 'channelOrSource', 'channel', 'source') ?? '').trim() }
+              : {}),
+          });
+        }
+      } else if (typeof item === 'string') {
+        const checked = validateStudyUrl(item);
+        if (checked.valid) {
+          parsedTopicLinks.push({
+            title: checked.kind === 'youtube' ? 'YouTube Video' : 'Study Material',
+            url: checked.normalizedUrl,
+            kind: checked.kind,
+          });
+        }
+      }
+    }
+  }
+  const singleStudyLink = String(
+    getNormalizedField(fields, 'studyLink', 'materialUrl', 'referenceUrl', 'topicYoutubeUrl', 'studyYoutubeUrl') ?? '',
+  ).trim();
+  if (singleStudyLink) {
+    const checked = validateStudyUrl(singleStudyLink);
+    if (!checked.valid) {
+      return { error: { rowNumber, reason: `Invalid studyLink "${singleStudyLink}": ${checked.reason}` } };
+    }
+    parsedTopicLinks.push({
+      title:
+        String(getNormalizedField(fields, 'studyLinkTitle', 'materialTitle', 'videoTitle') ?? '').trim() ||
+        (checked.kind === 'youtube' ? 'Topic YouTube Lesson' : 'Topic Study Material'),
+      url: checked.normalizedUrl,
+      kind: checked.kind,
+    });
+  }
+  if (skillRaw !== 'listening') {
+    const extraYt = String(getNormalizedField(fields, 'youtubeUrl', 'videoUrl') ?? '').trim();
+    if (extraYt) {
+      const ytCheck = parseYouTubeUrl(extraYt);
+      if (!ytCheck) {
+        return { error: { rowNumber, reason: `Invalid YouTube URL "${extraYt}" in youtubeUrl/videoUrl.` } };
+      }
+      parsedTopicLinks.push({
+        title:
+          String(getNormalizedField(fields, 'videoTitle', 'youtubeTitle', 'title') ?? '').trim() ||
+          'Related YouTube Lesson',
+        url: ytCheck.watchUrl,
+        kind: 'youtube',
+        ...(String(getNormalizedField(fields, 'videoChannel', 'youtubeChannel', 'channel') ?? '').trim()
+          ? { channelOrSource: String(getNormalizedField(fields, 'videoChannel', 'youtubeChannel', 'channel') ?? '').trim() }
+          : {}),
+      });
+    }
+  }
+  const dedupedLinks = dedupeStudyLinks(parsedTopicLinks);
+  if (dedupedLinks.length > 0) {
+    baseQuestion.topicLinks = dedupedLinks;
+  }
 
   if (skillRaw === 'listening') {
     const ytRaw = getNormalizedField(fields, 'youtube');
@@ -237,9 +316,12 @@ function normalizeRecordToQuestion(
     baseQuestion.passage = {
       id: `passage-${rowNumber}-${Math.random().toString(36).slice(2, 7)}`,
       title: passageTitle,
-      topic: passageTopic,
+      topic: topic || passageTopic,
       paragraphs: rawParagraphs,
     };
+    if (!baseQuestion.topic) {
+      baseQuestion.topic = baseQuestion.passage.topic;
+    }
     baseQuestion.passageId = baseQuestion.passage.id;
   }
 
@@ -328,11 +410,11 @@ export function parseTeacherUpload(filename: string, content: string): ImportPar
 }
 
 export const SAMPLE_CSV_TEMPLATE = [
-  'skill,difficulty,prompt,optionA,optionB,optionC,optionD,correctOption,explanation,youtubeUrl,videoTitle,passageTitle,passageText',
-  'grammar,easy,"Neither the coach nor the players ___ ready for the rain.","was","were","is","has been",B,"With neither/nor, the verb agrees with the closer subject (players).",,,,',
-  'vocabulary,medium,"Choose the best synonym for ""pragmatic"" in project planning.","idealistic","practical","indifferent","hesitant",B,"Pragmatic means focused on practical, realistic outcomes.",,,,',
-  'listening,medium,"According to the TED-Ed pronoun lesson, when is ""myself"" grammatically appropriate?","Whenever you want to sound polite","Only as a reflexive or intensive pronoun paired with I","At the end of any email greeting","Whenever two speakers are mentioned",B,"Myself acts reflexively or intensively only when I is the subject.",https://www.youtube.com/watch?v=XakoA2D0Okw,"When to use me, myself and I (TED-Ed)",,',
-  'reading,hard,"What central point do the paragraphs make about urban tree canopies?","They reduce street parking","They lower peak neighborhood heat and storm runoff","They replace public transit","They require zero maintenance",B,"Both paragraphs emphasize cooling shade and stormwater absorption.",,,Urban Canopy Cooling,"Neighborhoods with dense street trees stay measurably cooler during summer afternoons because leaves provide shade and release moisture.||In addition, tree roots slow down heavy rainwater before it overwhelms city drains."',
+  'skill,difficulty,topic,prompt,optionA,optionB,optionC,optionD,correctOption,explanation,studyNote,studyLink,studyLinkTitle,youtubeUrl,videoTitle,passageTitle,passageText',
+  'grammar,easy,"Subject-Verb Agreement","Neither the coach nor the players ___ ready for the rain.","was","were","is","has been",B,"With neither/nor, the verb agrees with the closer subject (players).","Match neither/nor verbs to the nearer noun.",https://owl.purdue.edu/owl/general_writing/grammar/subject_verb_agreement.html,"Purdue OWL: Subject-Verb Agreement",,,,',
+  'vocabulary,medium,"Context Clues & Synonyms","Choose the best synonym for ""pragmatic"" in project planning.","idealistic","practical","indifferent","hesitant",B,"Pragmatic means focused on practical, realistic outcomes.",,,,,',
+  'listening,medium,"Pronouns & Case","According to the TED-Ed pronoun lesson, when is ""myself"" grammatically appropriate?","Whenever you want to sound polite","Only as a reflexive or intensive pronoun paired with I","At the end of any email greeting","Whenever two speakers are mentioned",B,"Myself acts reflexively or intensively only when I is the subject.",,,,https://www.youtube.com/watch?v=XakoA2D0Okw,"When to use me, myself and I (TED-Ed)",,' ,
+  'reading,hard,"Urban Ecology","What central point do the paragraphs make about urban tree canopies?","They reduce street parking","They lower peak neighborhood heat and storm runoff","They replace public transit","They require zero maintenance",B,"Both paragraphs emphasize cooling shade and stormwater absorption.",,,,,,Urban Canopy Cooling,"Neighborhoods with dense street trees stay measurably cooler during summer afternoons because leaves provide shade and release moisture.||In addition, tree roots slow down heavy rainwater before it overwhelms city drains."',
 ].join('\n');
 
 export function exportQuestionsToJson(questions: readonly Question[]): string {

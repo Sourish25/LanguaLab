@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../data/seedBank';
 import {
+  buildAccessCredential,
+  DEMO_STUDENT_ID,
+  DEMO_TEACHER_ID,
+  resolveAccessCredential,
+} from '../domain/accessIds';
+import {
+  addAccessCredential,
   addQuestionsToBank,
   recordAssessmentSubmission,
+  removeAccessCredential,
   updateQuestionInBank,
 } from '../domain/actions';
 import { loadSession, saveSession, SESSION_STORAGE_KEY } from '../domain/storage';
@@ -123,7 +131,6 @@ describe('Question Bank Edit Action & Session Storage', () => {
       role: 'student',
       displayName: 'Demo Student',
       handle: '@student',
-      classroomCode: 'LL-ENG-204',
       signedInAt: '2026-03-01T12:00:00.000Z',
     };
     expect(saveSession(studentSession)).toBeNull();
@@ -133,7 +140,6 @@ describe('Question Bank Edit Action & Session Storage', () => {
       role: 'teacher',
       displayName: 'Demo Teacher',
       handle: '@teacher',
-      classroomCode: 'LL-ENG-204',
       signedInAt: '2026-03-01T12:05:00.000Z',
     };
     expect(saveSession(teacherSession)).toBeNull();
@@ -175,11 +181,39 @@ describe('Question Bank Edit Action & Session Storage', () => {
       role: 'student',
       displayName: 'Demo Student',
       handle: '@student',
-      classroomCode: 'LL-ENG-204',
       signedInAt: '2026-03-01T12:00:00.000Z',
     });
 
     expect(err).toContain('Unable to persist sign-in session');
     setItemSpy.mockRestore();
+  });
+
+  it('resolves demo Student and Teacher IDs, issues unique role-prefixed IDs, and protects demo IDs from revocation', () => {
+    const base = createInitialState();
+
+    const demoStudent = resolveAccessCredential(base.accessIds, `  ${DEMO_STUDENT_ID.toLowerCase()}  `);
+    const demoTeacher = resolveAccessCredential(base.accessIds, DEMO_TEACHER_ID);
+    expect(demoStudent?.role).toBe('student');
+    expect(demoTeacher?.role).toBe('teacher');
+    expect(resolveAccessCredential(base.accessIds, 'UNKNOWN-1')).toBeNull();
+
+    const badPrefix = buildAccessCredential(base.accessIds, 'teacher', { customId: 'STU-9999' });
+    expect('error' in badPrefix).toBe(true);
+
+    const created = buildAccessCredential(base.accessIds, 'teacher', {
+      customId: 'TCH-2025',
+      label: 'Prof. Kim',
+    });
+    expect('credential' in created).toBe(true);
+    if ('credential' in created) {
+      const added = addAccessCredential(base, created.credential);
+      expect(resolveAccessCredential(added.accessIds, 'tch-2025')?.role).toBe('teacher');
+
+      const protectedDemo = removeAccessCredential(added, DEMO_TEACHER_ID);
+      expect(protectedDemo.accessIds).toHaveLength(added.accessIds.length);
+
+      const revoked = removeAccessCredential(added, 'TCH-2025');
+      expect(resolveAccessCredential(revoked.accessIds, 'TCH-2025')).toBeNull();
+    }
   });
 });

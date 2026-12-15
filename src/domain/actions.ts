@@ -1,5 +1,7 @@
 import { DIFFICULTY_WEIGHT } from './levels';
+import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
+  AccessCredential,
   ActiveSkill,
   Assignment,
   LanguaLabState,
@@ -9,6 +11,7 @@ import type {
   SectionNumber,
   SectionResultSummary,
   TestAttempt,
+  TopicMaterial,
 } from '../types/domain';
 
 export interface SubmittedAssessmentPayload {
@@ -116,6 +119,11 @@ export function recordAssessmentSubmission(
       if (existing) {
         existing.attemptCount += 1;
         existing.lastWrongIndex = normalizedWrong;
+        existing.topic = existing.topic || getQuestionTopic(question);
+        if (question.studyNote && !existing.studyNote) existing.studyNote = question.studyNote;
+        if (question.topicLinks && question.topicLinks.length > 0 && !existing.topicLinks) {
+          existing.topicLinks = question.topicLinks.map((l) => ({ ...l }));
+        }
         existing.updatedAt = now;
       } else {
         const created: MistakeRecord = {
@@ -123,6 +131,7 @@ export function recordAssessmentSubmission(
           questionId: question.id,
           skill: question.skill,
           difficulty: question.difficulty,
+          topic: getQuestionTopic(question),
           sectionNumber,
           assignmentId: payload.assignmentId,
           assignmentTitle: payload.assignmentTitle,
@@ -131,6 +140,10 @@ export function recordAssessmentSubmission(
           correctIndex: question.correctIndex,
           lastWrongIndex: normalizedWrong,
           explanation: question.explanation,
+          ...(question.studyNote ? { studyNote: question.studyNote } : {}),
+          ...(question.topicLinks && question.topicLinks.length > 0
+            ? { topicLinks: question.topicLinks.map((l) => ({ ...l })) }
+            : {}),
           youtube: question.youtube,
           passage: question.passage,
           attemptCount: 1,
@@ -297,14 +310,22 @@ export function updateQuestionInBank(
   if (targetIndex === -1) return state;
 
   const existing = state.bank[targetIndex];
+  const cleanTopic = normalizeTopicName(updatedQuestion.topic);
+  const cleanStudyNote = normalizeTopicName(updatedQuestion.studyNote);
+  const cleanTopicLinks = updatedQuestion.topicLinks
+    ? dedupeStudyLinks(updatedQuestion.topicLinks)
+    : [];
   const normalized: Question = {
     id: existing.id,
     skill: updatedQuestion.skill,
     difficulty: updatedQuestion.difficulty,
+    ...(cleanTopic ? { topic: cleanTopic } : {}),
     prompt: updatedQuestion.prompt,
     options: [...updatedQuestion.options],
     correctIndex: updatedQuestion.correctIndex,
     explanation: updatedQuestion.explanation,
+    ...(cleanStudyNote ? { studyNote: cleanStudyNote } : {}),
+    ...(cleanTopicLinks.length > 0 ? { topicLinks: cleanTopicLinks } : {}),
     source: existing.source,
     createdAt: existing.createdAt,
     ...(updatedQuestion.skill === 'listening' && updatedQuestion.youtube
@@ -370,4 +391,74 @@ export function updateReminderSettings(
       ...patch,
     },
   };
+}
+
+export function addAccessCredential(
+  state: LanguaLabState,
+  credential: AccessCredential,
+): LanguaLabState {
+  if (state.accessIds.some((c) => c.id.toUpperCase() === credential.id.toUpperCase())) {
+    return state;
+  }
+  return {
+    ...state,
+    accessIds: [...state.accessIds, credential],
+  };
+}
+
+export function removeAccessCredential(state: LanguaLabState, credentialId: string): LanguaLabState {
+  const target = state.accessIds.find((c) => c.id === credentialId);
+  if (!target || target.isDemo) return state;
+  return {
+    ...state,
+    accessIds: state.accessIds.filter((c) => c.id !== credentialId),
+  };
+}
+
+export function upsertTopicMaterial(
+  state: LanguaLabState,
+  material: TopicMaterial,
+): LanguaLabState {
+  const cleanTopic = normalizeTopicName(material.topic);
+  if (!cleanTopic) return state;
+  const key = topicKey(cleanTopic);
+  const normalizedLinks = dedupeStudyLinks(material.links);
+  const existingIdx = state.topicMaterials.findIndex((m) => topicKey(m.topic) === key);
+
+  const normalizedMaterial: TopicMaterial = {
+    topic: cleanTopic,
+    summary: normalizeTopicName(material.summary),
+    ...(normalizeTopicName(material.studyNotes) ? { studyNotes: normalizeTopicName(material.studyNotes) } : {}),
+    links: normalizedLinks,
+    updatedAt: material.updatedAt || new Date().toISOString(),
+  };
+
+  if (existingIdx === -1) {
+    return {
+      ...state,
+      topicMaterials: [normalizedMaterial, ...state.topicMaterials],
+    };
+  }
+
+  const nextMaterials = state.topicMaterials.map((m, idx) =>
+    idx === existingIdx ? normalizedMaterial : m,
+  );
+  return {
+    ...state,
+    topicMaterials: nextMaterials,
+  };
+}
+
+export function addTopicQuestionSet(
+  state: LanguaLabState,
+  payload: { material?: TopicMaterial; questions: readonly Question[] },
+): LanguaLabState {
+  let nextState = state;
+  if (payload.material) {
+    nextState = upsertTopicMaterial(nextState, payload.material);
+  }
+  if (payload.questions.length > 0) {
+    nextState = addQuestionsToBank(nextState, payload.questions);
+  }
+  return nextState;
 }

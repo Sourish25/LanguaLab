@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { buildMistakeReminders } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
+import { getMistakeTopic } from '../domain/topics';
 import type {
   ActiveSkill,
   Assignment,
@@ -10,14 +11,12 @@ import type {
   MistakeRecord,
   SkillLevelReport,
   StudentTab,
-  UserSession,
 } from '../types/domain';
 import { BentoCharts } from './BentoCharts';
 import { MistakeIcon, ResetFiltersIcon, SkillIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
-  session: UserSession;
   skillLevels: SkillLevelReport[];
   assignmentStatuses: Map<string, AssignmentStatusReport>;
   searchQuery: string;
@@ -29,7 +28,6 @@ export interface HomeDashboardProps {
 
 export function HomeDashboard({
   state,
-  session,
   skillLevels,
   assignmentStatuses,
   searchQuery,
@@ -115,7 +113,7 @@ export function HomeDashboard({
         <div className="page-title-block">
           <h1>Skill Lab</h1>
           <p className="page-subtitle">
-            {state.classroomName} ({session.classroomCode}) · Active modules rated out of 4
+            {state.classroomName} · Active modules rated out of 4
           </p>
         </div>
 
@@ -229,7 +227,7 @@ export function HomeDashboard({
             <div>
               <h2 id="skills-heading">Skill Proficiency Levels</h2>
               <p className="muted-copy">
-                {state.classroomName} ({session.classroomCode}) · Active modules rated out of 4
+                {state.classroomName} · Active modules rated out of 4
               </p>
             </div>
             <button
@@ -422,8 +420,8 @@ export function HomeDashboard({
                     <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.86rem' }}>
                       {unresolvedMistakes.slice(0, 3).map((m: MistakeRecord) => (
                         <li key={m.id}>
-                          <strong>[{m.skill}]</strong> {m.prompt.slice(0, 78)}
-                          {m.prompt.length > 78 ? '...' : ''}
+                          <strong>[{m.skill} · {getMistakeTopic(m)}]</strong> {m.prompt.slice(0, 72)}
+                          {m.prompt.length > 72 ? '...' : ''}
                         </li>
                       ))}
                     </ul>
@@ -508,7 +506,7 @@ export function HomeDashboard({
           <div className="empty-state-box">
             <h3>No Assignments Published Yet</h3>
             <p className="muted-copy">
-              Sign in as a Teacher to publish a 3-section test, or build a custom practice session.
+              Sign in with a Teacher ID to publish a 3-section test, or build a custom practice session.
             </p>
           </div>
         ) : visibleAssignments.length === 0 ? (

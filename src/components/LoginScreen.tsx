@@ -1,6 +1,12 @@
 import { useState } from 'react';
+import {
+  DEMO_STUDENT_ID,
+  DEMO_TEACHER_ID,
+  normalizeAccessId,
+  resolveAccessCredential,
+} from '../domain/accessIds';
 import { ACTIVE_SKILLS, SKILL_META } from '../domain/levels';
-import type { AppRole, LanguaLabState, UserSession } from '../types/domain';
+import type { LanguaLabState, UserSession } from '../types/domain';
 import { BrandSealIcon, ClassroomIcon, ShieldIcon, SkillIcon } from './Icons';
 
 export interface LoginScreenProps {
@@ -14,52 +20,65 @@ export function normalizeHandle(raw: string): string {
 }
 
 export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
-  const [selectedRole, setSelectedRole] = useState<AppRole>('student');
+  const [accessIdInput, setAccessIdInput] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [handleInput, setHandleInput] = useState('');
-  const [classroomCode, setClassroomCode] = useState(state.classroomCode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const easyCount = state.bank.filter((q) => q.difficulty === 'easy').length;
   const mediumCount = state.bank.filter((q) => q.difficulty === 'medium').length;
   const hardCount = state.bank.filter((q) => q.difficulty === 'hard').length;
 
-  const handleQuickDemo = (role: AppRole) => {
+  const studentIdCount = state.accessIds.filter((c) => c.role === 'student').length;
+  const teacherIdCount = state.accessIds.filter((c) => c.role === 'teacher').length;
+
+  const handleQuickDemo = (demoId: string) => {
+    const credential = resolveAccessCredential(state.accessIds, demoId);
+    if (!credential) {
+      setErrorMsg(`Demo ID "${demoId}" is unavailable right now.`);
+      return;
+    }
     setErrorMsg(null);
     onSignIn({
-      role,
-      displayName: role === 'student' ? 'Demo Student' : 'Demo Teacher',
-      handle: role === 'student' ? '@student' : '@teacher',
-      classroomCode: state.classroomCode,
+      role: credential.role,
+      accessId: credential.id,
+      displayName: credential.label,
+      handle: credential.defaultHandle,
       signedInAt: new Date().toISOString(),
     });
   };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
+    const normalizedId = normalizeAccessId(accessIdInput);
     const trimmedName = displayName.trim();
+    const rawHandle = handleInput.trim();
     const normalizedHandle = normalizeHandle(handleInput);
-    const trimmedCode = classroomCode.trim().toUpperCase();
 
-    if (!trimmedName) {
-      setErrorMsg('Enter a display name before signing in.');
+    if (!normalizedId) {
+      setErrorMsg('Enter your Student or Teacher ID before signing in.');
       return;
     }
-    if (!normalizedHandle) {
-      setErrorMsg('Enter a handle (letters or numbers, such as @student).');
+
+    const credential = resolveAccessCredential(state.accessIds, normalizedId);
+    if (!credential) {
+      setErrorMsg(
+        `Invalid or unrecognized ID "${normalizedId}". Enter an assigned Student ID (e.g., ${DEMO_STUDENT_ID}) or Teacher ID (e.g., ${DEMO_TEACHER_ID}).`,
+      );
       return;
     }
-    if (!trimmedCode) {
-      setErrorMsg('Enter a classroom code to join your workspace.');
+
+    if (rawHandle && !normalizedHandle) {
+      setErrorMsg('Enter a valid handle (letters or numbers, such as @student).');
       return;
     }
 
     setErrorMsg(null);
     onSignIn({
-      role: selectedRole,
-      displayName: trimmedName,
-      handle: normalizedHandle,
-      classroomCode: trimmedCode,
+      role: credential.role,
+      accessId: credential.id,
+      displayName: trimmedName || credential.label,
+      handle: normalizedHandle || credential.defaultHandle,
       signedInAt: new Date().toISOString(),
     });
   };
@@ -76,11 +95,6 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
             <span className="brand-sub">English Proficiency &amp; Mistake Clearance Studio</span>
           </div>
         </div>
-
-        <span className="classroom-pill">
-          <ClassroomIcon size={15} />
-          <span>Classroom {state.classroomCode}</span>
-        </span>
       </header>
 
       <main id="main-content" className="login-hero-grid" tabIndex={-1}>
@@ -88,111 +102,95 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
           <div>
             <h1 id="login-heading">Sign In to LanguaLab</h1>
             <p className="page-subtitle" style={{ marginTop: '6px' }}>
-              Choose your workspace role. Student and Teacher sessions are strictly isolated.
+              Enter your assigned Student ID or Teacher ID. Your workspace opens automatically from your ID.
             </p>
           </div>
 
-          <div className="role-selector-grid" role="group" aria-label="Workspace role">
-            <button
-              type="button"
-              className="role-choice-card"
-              aria-pressed={selectedRole === 'student'}
-              onClick={() => {
-                setSelectedRole('student');
-                setErrorMsg(null);
-              }}
-            >
-              <span className="role-choice-title">
-                <ShieldIcon size={18} />
-                <span>Student</span>
+          <div
+            style={{
+              padding: '14px 16px',
+              borderRadius: 'var(--radius-tile)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-card-hover)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="field-hint" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                Demo Working IDs (Click to sign in or type below):
               </span>
-              <span className="role-choice-desc">
-                4 active skills, 3-section assessments, Mistake Vault clearance, copy-paste protection.
+              <span className="field-hint">
+                {studentIdCount} Student IDs · {teacherIdCount} Teacher IDs active
               </span>
-            </button>
+            </div>
 
-            <button
-              type="button"
-              className="role-choice-card"
-              aria-pressed={selectedRole === 'teacher'}
-              onClick={() => {
-                setSelectedRole('teacher');
-                setErrorMsg(null);
-              }}
-            >
-              <span className="role-choice-title">
-                <ClassroomIcon size={18} />
-                <span>Teacher</span>
-              </span>
-              <span className="role-choice-desc">
-                Question authoring, editing, CSV/JSON upload, and 3-section classroom distribution.
-              </span>
-            </button>
-          </div>
-
-          <div>
-            <p className="field-hint" style={{ marginBottom: '8px' }}>
-              Quick demo sign-in:
-            </p>
             <div className="demo-chips-row">
               <button
                 type="button"
                 className="demo-chip-btn"
-                onClick={() => handleQuickDemo('student')}
+                onClick={() => handleQuickDemo(DEMO_STUDENT_ID)}
               >
+                <ShieldIcon size={15} />
                 <span>Demo Student</span>
-                <span className="profile-handle">@student</span>
+                <span className="profile-handle">{DEMO_STUDENT_ID}</span>
               </button>
               <button
                 type="button"
                 className="demo-chip-btn"
-                onClick={() => handleQuickDemo('teacher')}
+                onClick={() => handleQuickDemo(DEMO_TEACHER_ID)}
               >
+                <ClassroomIcon size={15} />
                 <span>Demo Teacher</span>
-                <span className="profile-handle">@teacher</span>
+                <span className="profile-handle">{DEMO_TEACHER_ID}</span>
               </button>
             </div>
           </div>
 
           <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="field-group">
+              <label htmlFor="login-access-id">Student or Teacher ID</label>
+              <input
+                id="login-access-id"
+                type="text"
+                className="field-control"
+                value={accessIdInput}
+                onChange={(e) => setAccessIdInput(e.target.value)}
+                placeholder={`e.g., ${DEMO_STUDENT_ID} or ${DEMO_TEACHER_ID}`}
+                autoComplete="username"
+              />
+              <span className="field-hint">
+                Use a Student ID (STU-...) or Teacher ID (TCH-...). Teachers can issue and manage IDs inside Teacher Studio.
+              </span>
+            </div>
+
             <div className="responsive-two-col">
               <div className="field-group">
-                <label htmlFor="login-display-name">Display Name</label>
+                <label htmlFor="login-display-name">Display Name (Optional)</label>
                 <input
                   id="login-display-name"
                   type="text"
                   className="field-control"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={selectedRole === 'student' ? 'e.g., Maya Patel' : 'e.g., Prof. Alvarez'}
+                  placeholder="e.g., Maya Patel"
                   autoComplete="name"
                 />
               </div>
 
               <div className="field-group">
-                <label htmlFor="login-handle">Handle</label>
+                <label htmlFor="login-handle">Handle (Optional)</label>
                 <input
                   id="login-handle"
                   type="text"
                   className="field-control"
                   value={handleInput}
                   onChange={(e) => setHandleInput(e.target.value)}
-                  placeholder={selectedRole === 'student' ? '@student' : '@teacher'}
-                  autoComplete="username"
+                  placeholder="e.g., @maya"
+                  autoComplete="off"
                 />
               </div>
-            </div>
-
-            <div className="field-group">
-              <label htmlFor="login-classroom-code">Classroom Code</label>
-              <input
-                id="login-classroom-code"
-                type="text"
-                className="field-control"
-                value={classroomCode}
-                onChange={(e) => setClassroomCode(e.target.value)}
-                placeholder="LL-ENG-204"
-              />
             </div>
 
             {errorMsg && (
@@ -202,7 +200,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
             )}
 
             <button type="submit" className="btn btn-primary">
-              Sign In as {selectedRole === 'student' ? 'Student' : 'Teacher'}
+              Sign In
             </button>
           </form>
         </section>
@@ -212,7 +210,6 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
             <h2 id="readiness-heading" className="bento-card-title">
               Classroom Bank Readiness
             </h2>
-            <span className="status-tag status-tag-passed">{state.classroomCode}</span>
           </div>
 
           <p className="muted-copy">

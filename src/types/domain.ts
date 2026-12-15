@@ -14,12 +14,36 @@ export type HomeFocusTab = 'overview' | 'mistakes';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export interface AccessCredential {
+  id: string;
+  role: AppRole;
+  label: string;
+  defaultHandle: string;
+  isDemo?: boolean;
+  createdAt: string;
+}
+
 export interface UserSession {
   role: AppRole;
+  accessId?: string;
   displayName: string;
   handle: string;
-  classroomCode: string;
   signedInAt: string;
+}
+
+export interface StudyLink {
+  title: string;
+  url: string;
+  kind: 'youtube' | 'article';
+  channelOrSource?: string;
+}
+
+export interface TopicMaterial {
+  topic: string;
+  summary: string;
+  studyNotes?: string;
+  links: StudyLink[];
+  updatedAt: string;
 }
 
 export interface WorkspaceFilters {
@@ -49,10 +73,13 @@ export interface Question {
   id: string;
   skill: ActiveSkill;
   difficulty: Difficulty;
+  topic?: string;
   prompt: string;
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
+  studyNote?: string;
+  topicLinks?: StudyLink[];
   source: 'seed' | 'teacher';
   createdAt: string;
   youtube?: YouTubeListeningSource;
@@ -83,6 +110,7 @@ export interface MistakeRecord {
   questionId: string;
   skill: ActiveSkill;
   difficulty: Difficulty;
+  topic?: string;
   sectionNumber: SectionNumber;
   assignmentId: string;
   assignmentTitle: string;
@@ -91,6 +119,8 @@ export interface MistakeRecord {
   correctIndex: 0 | 1 | 2 | 3;
   lastWrongIndex: -1 | 0 | 1 | 2 | 3;
   explanation: string;
+  studyNote?: string;
+  topicLinks?: StudyLink[];
   youtube?: YouTubeListeningSource;
   passage?: ReadingPassage;
   attemptCount: number;
@@ -140,9 +170,10 @@ export interface ReminderSettings {
 
 export interface LanguaLabState {
   schemaVersion: number;
-  classroomCode: string;
   classroomName: string;
+  accessIds: AccessCredential[];
   bank: Question[];
+  topicMaterials: TopicMaterial[];
   assignments: Assignment[];
   mistakes: MistakeRecord[];
   attempts: TestAttempt[];

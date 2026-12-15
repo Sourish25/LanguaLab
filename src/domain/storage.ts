@@ -1,4 +1,4 @@
-import { createInitialState } from '../data/seedBank';
+import { createInitialState, SEED_QUESTIONS } from '../data/seedBank';
 import type { LanguaLabState, UserSession } from '../types/domain';
 
 const STORAGE_KEY = 'langualab:workspace:v1';
@@ -19,20 +19,21 @@ export function loadSession(): UserSession | null {
       return null;
     }
 
-    const classroomCode =
-      typeof parsed.classroomCode === 'string' && parsed.classroomCode.trim().length > 0
-        ? parsed.classroomCode.trim()
-        : 'LL-ENG-204';
     const signedInAt =
       typeof parsed.signedInAt === 'string' && parsed.signedInAt.trim().length > 0
         ? parsed.signedInAt
         : new Date().toISOString();
 
+    const accessId =
+      typeof parsed.accessId === 'string' && parsed.accessId.trim().length > 0
+        ? parsed.accessId.trim().toUpperCase()
+        : undefined;
+
     return {
       role: parsed.role,
+      ...(accessId ? { accessId } : {}),
       displayName: parsed.displayName.trim(),
       handle: parsed.handle.trim(),
-      classroomCode,
       signedInAt,
     };
   } catch {
@@ -81,10 +82,33 @@ export function loadWorkspaceState(): LoadStateResult {
     }
 
     const fallback = createInitialState();
+    const seedTopicById = new Map(SEED_QUESTIONS.map((q) => [q.id, q.topic]));
+    const hydratedBank = parsed.bank.map((q) => {
+      if (q.topic && q.topic.trim().length > 0) return q;
+      const fallbackTopic = seedTopicById.get(q.id) ?? q.passage?.topic;
+      return fallbackTopic ? { ...q, topic: fallbackTopic } : q;
+    });
+    const hydratedMistakes = parsed.mistakes.map((m) => {
+      if (m.topic && m.topic.trim().length > 0) return m;
+      const fallbackTopic = seedTopicById.get(m.questionId) ?? m.passage?.topic;
+      return fallbackTopic ? { ...m, topic: fallbackTopic } : m;
+    });
+    const loadedTopicMaterials =
+      Array.isArray(parsed.topicMaterials) && parsed.topicMaterials.length > 0
+        ? parsed.topicMaterials
+        : fallback.topicMaterials;
+    const loadedAccessIds =
+      Array.isArray(parsed.accessIds) && parsed.accessIds.length > 0
+        ? parsed.accessIds
+        : fallback.accessIds;
     return {
       state: {
         ...fallback,
         ...parsed,
+        bank: hydratedBank,
+        mistakes: hydratedMistakes,
+        topicMaterials: loadedTopicMaterials,
+        accessIds: loadedAccessIds,
         skillStats: {
           grammar: parsed.skillStats.grammar ?? fallback.skillStats.grammar,
           vocabulary: parsed.skillStats.vocabulary ?? fallback.skillStats.vocabulary,

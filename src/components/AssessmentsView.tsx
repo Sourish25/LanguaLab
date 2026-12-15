@@ -185,7 +185,7 @@ export function AssessmentsView({
         <div className="page-title-block">
           <h1>3-Section Tests</h1>
           <p className="page-subtitle">
-            {state.classroomName} ({state.classroomCode}) · Custom builder, classroom assignments, and pass history
+            {state.classroomName} · Custom builder, classroom assignments, and pass history
           </p>
         </div>
 
@@ -465,7 +465,7 @@ export function AssessmentsView({
           <div className="empty-state-box">
             <h3>No Assignments Published Yet</h3>
             <p className="muted-copy">
-              Sign in as a Teacher to publish a 3-section test, or launch a custom practice session above.
+              Sign in with a Teacher ID to publish a 3-section test, or launch a custom practice session above.
             </p>
           </div>
         ) : visibleAssignments.length === 0 ? (

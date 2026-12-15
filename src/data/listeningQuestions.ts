@@ -53,6 +53,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-01',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Everyday Conversation',
     youtube: VIDEOS.childhood,
     prompt: 'In the BBC Real Easy English conversation about childhood, what tense pattern do presenters rely on to describe repeated childhood habits?',
     options: [
@@ -70,6 +71,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-02',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Everyday Conversation',
     youtube: VIDEOS.childhood,
     prompt: 'Who is this "Real Easy English" YouTube episode specifically paced for?',
     options: [
@@ -87,6 +89,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-03',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Everyday Conversation',
     youtube: VIDEOS.childhood,
     prompt: 'Which follow-up question fits the childhood discussion style modeled in the video?',
     options: [
@@ -104,6 +107,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-04',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Everyday Conversation',
     youtube: VIDEOS.childhood,
     prompt: 'What helps you understand spoken memories best when watching this BBC conversation?',
     options: [
@@ -121,6 +125,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-05',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Grammar Foundations',
     youtube: VIDEOS.grammar5min,
     prompt: 'In "What is Grammar (in 5 minutes)", what core purpose does grammar serve in communication?',
     options: [
@@ -138,6 +143,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-06',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Grammar Foundations',
     youtube: VIDEOS.grammar5min,
     prompt: 'According to the short lesson, why does word order matter in English?',
     options: [
@@ -155,6 +161,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-07',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Grammar Foundations',
     youtube: VIDEOS.grammar5min,
     prompt: 'How long is the overview promised by the video lesson title?',
     options: ['Around 5 minutes', 'Three full hours', 'Forty-five seconds', 'Sixty minutes'],
@@ -167,6 +174,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-e-08',
     skill: 'listening',
     difficulty: 'easy',
+    topic: 'Grammar Foundations',
     youtube: VIDEOS.grammar5min,
     prompt: 'Which example demonstrates grammar creating clear meaning rather than a random word list?',
     options: [
@@ -186,6 +194,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-01',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.pronouns,
     prompt: 'In Emma Bryce\'s TED-Ed lesson, why is "Please send the report to Jack or myself" incorrect?',
     options: [
@@ -203,6 +212,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-02',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.pronouns,
     prompt: 'What quick trick does the TED-Ed narrator suggest for choosing between "I" and "me" in compound phrases like "John and [I/me] went to the store"?',
     options: [
@@ -220,6 +230,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-03',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.pronouns,
     prompt: 'Which sentence correctly uses "myself" as an intensive pronoun for emphasis, as described in the lesson?',
     options: [
@@ -237,6 +248,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-04',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.pronouns,
     prompt: 'In Emma Bryce\'s framework, what grammatical role does "me" fulfill?',
     options: [
@@ -254,6 +266,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-05',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Speaking Fluency & Mindset',
     youtube: VIDEOS.anxiety,
     prompt: 'What core challenge does the BBC "6 Minute English" episode "Scared to speak English?" examine?',
     options: [
@@ -271,6 +284,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-06',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Speaking Fluency & Mindset',
     youtube: VIDEOS.anxiety,
     prompt: 'How do presenters in "6 Minute English" typically structure each 6-minute listening episode?',
     options: [
@@ -288,6 +302,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-07',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Speaking Fluency & Mindset',
     youtube: VIDEOS.anxiety,
     prompt: 'According to language-anxiety guidance echoed in this BBC episode, how should learners view mistakes?',
     options: [
@@ -305,6 +320,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-m-08',
     skill: 'listening',
     difficulty: 'medium',
+    topic: 'Speaking Fluency & Mindset',
     youtube: VIDEOS.anxiety,
     prompt: 'Why is practicing low-pressure listening and vocabulary familiarity helpful for nervous speakers?',
     options: [
@@ -324,6 +340,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-01',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Verb Tenses & Aspect',
     youtube: VIDEOS.tenses,
     prompt: 'In Anna Ananichuk\'s TED-Ed lesson, how are the 12 standard English verb tenses constructed?',
     options: [
@@ -341,6 +358,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-02',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Verb Tenses & Aspect',
     youtube: VIDEOS.tenses,
     prompt: 'What does "grammatical aspect" express in the TED-Ed explanation?',
     options: [
@@ -358,6 +376,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-03',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Verb Tenses & Aspect',
     youtube: VIDEOS.tenses,
     prompt: 'Why do some structural linguists argue English strictly has only TWO morphological tenses?',
     options: [
@@ -375,6 +394,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-04',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Verb Tenses & Aspect',
     youtube: VIDEOS.tenses,
     prompt: 'Which sentence illustrates the Future Perfect Continuous tense from the 12-tense grid?',
     options: [
@@ -392,6 +412,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-05',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.singularThey,
     prompt: 'In Arika Okrent\'s TED-Ed lesson, what historical pronoun shift parallels the debate over singular "they"?',
     options: [
@@ -409,6 +430,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-06',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.singularThey,
     prompt: 'Where did many rigid eighteenth-century English rules (like never ending a sentence with a preposition) originate according to the talk?',
     options: [
@@ -426,6 +448,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-07',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.singularThey,
     prompt: 'What does classic literature show about singular "they" for unknown antecedents (like "Somebody left their keys")?',
     options: [
@@ -443,6 +466,7 @@ export const LISTENING_QUESTIONS: Question[] = [
     id: 'list-h-08',
     skill: 'listening',
     difficulty: 'hard',
+    topic: 'Pronouns & Case',
     youtube: VIDEOS.singularThey,
     prompt: 'What central conclusion does Arika Okrent draw about how grammar works?',
     options: [

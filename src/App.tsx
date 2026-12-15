@@ -9,22 +9,30 @@ import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
 import {
+  addAccessCredential,
   addAssignment,
   addQuestionsToBank,
+  addTopicQuestionSet,
   recordAssessmentSubmission,
   recordMistakeRetry,
+  removeAccessCredential,
   removeAssignment,
   removeQuestionFromBank,
   resetSeenHistory,
   updateQuestionInBank,
   updateReminderSettings,
+  upsertTopicMaterial,
 } from './domain/actions';
 import {
   buildMistakeReminders,
   computeAssignmentStatuses,
   computeSkillLevels,
 } from './domain/levels';
-import { buildThreeSectionAssessment, type BuiltAssessment } from './domain/picker';
+import {
+  buildThreeSectionAssessment,
+  buildTopicPracticeAssessment,
+  type BuiltAssessment,
+} from './domain/picker';
 import {
   broadcastWorkspaceUpdate,
   createSyncChannel,
@@ -35,6 +43,7 @@ import {
 } from './domain/storage';
 import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
 import type {
+  AccessCredential,
   ActiveSkill,
   Assignment,
   LanguaLabState,
@@ -44,6 +53,7 @@ import type {
   SectionNumber,
   StudentTab,
   TeacherTab,
+  TopicMaterial,
   UserSession,
 } from './types/domain';
 
@@ -399,6 +409,38 @@ export function App() {
     updateState((prev) => updateReminderSettings(prev, patch));
   };
 
+  const handleAddAccessId = (credential: AccessCredential) => {
+    updateState((prev) => addAccessCredential(prev, credential));
+  };
+
+  const handleRemoveAccessId = (credentialId: string) => {
+    updateState((prev) => removeAccessCredential(prev, credentialId));
+  };
+
+  const handleUpsertTopicMaterial = (material: TopicMaterial) => {
+    updateState((prev) => upsertTopicMaterial(prev, material));
+  };
+
+  const handleAddTopicQuestionSet = (payload: {
+    material?: TopicMaterial;
+    questions: Question[];
+  }) => {
+    updateState((prev) => addTopicQuestionSet(prev, payload));
+  };
+
+  const handlePracticeTopic = (topicName: string) => {
+    if (session?.role !== 'student') return;
+    const built = buildTopicPracticeAssessment(
+      stateRef.current.bank,
+      topicName,
+      stateRef.current.seenQuestionIds,
+    );
+    const sessionKey = ++runnerSeqRef.current;
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+    setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
+  };
+
   if (session === null) {
     return <LoginScreen state={state} onSignIn={handleSignIn} />;
   }
@@ -451,8 +493,12 @@ export function App() {
               onAddQuestions={handleAddQuestions}
               onUpdateQuestion={handleUpdateQuestion}
               onDeleteQuestion={handleDeleteQuestion}
+              onUpsertTopicMaterial={handleUpsertTopicMaterial}
+              onAddTopicQuestionSet={handleAddTopicQuestionSet}
               onPublishAssignment={handlePublishAssignment}
               onDeleteAssignment={handleDeleteAssignment}
+              onAddAccessId={handleAddAccessId}
+              onRemoveAccessId={handleRemoveAccessId}
             />
           ) : runner ? (
             runner.kind === 'assessment' ? (
@@ -460,6 +506,8 @@ export function App() {
                 key={runner.sessionKey}
                 mode="assessment"
                 assessment={runner.built}
+                bank={state.bank}
+                topicMaterials={state.topicMaterials}
                 onSubmitAssessment={handleSubmitAssessment}
                 onExit={() => {
                   setPendingClearancePrompt({ open: false });
@@ -487,6 +535,8 @@ export function App() {
                 key={runner.sessionKey}
                 mode="clearance"
                 mistakes={runner.mistakes}
+                bank={state.bank}
+                topicMaterials={state.topicMaterials}
                 onRetryMistake={handleRetrySingleMistake}
                 onExit={() => {
                   setPendingExitAction(null);
@@ -498,7 +548,6 @@ export function App() {
           ) : studentTab === 'home' ? (
             <HomeDashboard
               state={state}
-              session={session}
               skillLevels={skillLevels}
               assignmentStatuses={assignmentStatuses}
               searchQuery={searchQuery}
@@ -510,6 +559,8 @@ export function App() {
           ) : studentTab === 'mistakes' ? (
             <MistakesView
               mistakes={state.mistakes}
+              bank={state.bank}
+              topicMaterials={state.topicMaterials}
               reminderSettings={state.reminderSettings}
               searchQuery={searchQuery}
               onRetrySingleMistake={handleRetrySingleMistake}
@@ -520,6 +571,7 @@ export function App() {
                   mistakes: filtered,
                 })
               }
+              onPracticeTopic={handlePracticeTopic}
               onUpdateReminderSettings={handleUpdateReminderSettings}
               onTriggerReminderNow={emitReminderNudge}
             />

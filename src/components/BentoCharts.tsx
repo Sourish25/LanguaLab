@@ -3,7 +3,6 @@ import type {
   ActiveSkill,
   Difficulty,
   LanguaLabState,
-  SectionNumber,
   SkillLevelReport,
 } from '../types/domain';
 import { SkillIcon } from './Icons';
@@ -190,21 +189,6 @@ export function BentoCharts({
     });
   });
 
-  const sectionTimelineMeta: Array<{
-    sectionNumber: SectionNumber;
-    label: string;
-    difficulty: Difficulty;
-  }> = [
-    { sectionNumber: 1, label: 'Sec 1 · Easy', difficulty: 'easy' },
-    { sectionNumber: 2, label: 'Sec 2 · Med', difficulty: 'medium' },
-    { sectionNumber: 3, label: 'Sec 3 · Hard', difficulty: 'hard' },
-  ];
-
-  const visibleSections =
-    activeDifficultyFilter === 'all'
-      ? sectionTimelineMeta
-      : sectionTimelineMeta.filter((sec) => sec.difficulty === activeDifficultyFilter);
-
   interface TimelineRow {
     key: string;
     label: string;
@@ -212,58 +196,40 @@ export function BentoCharts({
     maxValue: number;
     tone: 'lime' | 'orange' | 'white';
     badgeText: string;
-    skill?: ActiveSkill;
-    sectionNum?: SectionNumber;
+    skill: ActiveSkill;
+    easyCount: number;
+    mediumCount: number;
+    hardCount: number;
   }
 
-  const timelineRows: TimelineRow[] = [
-    ...visibleSections.map((sec) => {
-      const pool = filteredBank.filter((q) => q.difficulty === sec.difficulty);
-      const pendingInSec = unresolvedMistakes.filter(
-        (m) => m.sectionNumber === sec.sectionNumber,
-      ).length;
-      const poolIdSet = new Set(pool.map((q) => q.id));
-      const attemptedInSec = state.attempts.some(
-        (a) =>
-          a.sectionSummaries.some((s) => s.sectionNumber === sec.sectionNumber && s.totalQuestions > 0) &&
-          (activeSkillFilter === 'all' || a.questionIds.some((qid) => poolIdSet.has(qid))),
-      );
-      const tone: 'lime' | 'orange' | 'white' =
-        pendingInSec > 0 ? 'orange' : attemptedInSec ? 'lime' : 'white';
+  const timelineRows: TimelineRow[] = visibleSkills.map((skill) => {
+    const report = skillLevels.find((s) => s.skill === skill);
+    const pool = filteredBank.filter((q) => q.skill === skill);
+    const easyCount = pool.filter((q) => q.difficulty === 'easy').length;
+    const mediumCount = pool.filter((q) => q.difficulty === 'medium').length;
+    const hardCount = pool.filter((q) => q.difficulty === 'hard').length;
+    const pending = unresolvedMistakes.filter((m) => m.skill === skill).length;
+    const answeredIdSet = new Set(state.skillStats[skill].answeredIds);
+    const answered =
+      activeDifficultyFilter === 'all'
+        ? (report?.answeredCount ?? 0)
+        : pool.filter((q) => answeredIdSet.has(q.id)).length;
+    const tone: 'lime' | 'orange' | 'white' =
+      pending > 0 ? 'orange' : answered > 0 ? 'lime' : 'white';
 
-      return {
-        key: `sec-${sec.sectionNumber}`,
-        label: sec.label,
-        value: pool.length,
-        maxValue: pool.length,
-        tone,
-        badgeText: `${pool.length}`,
-        sectionNum: sec.sectionNumber,
-      };
-    }),
-    ...visibleSkills.map((skill) => {
-      const report = skillLevels.find((s) => s.skill === skill);
-      const pool = filteredBank.filter((q) => q.skill === skill);
-      const pending = unresolvedMistakes.filter((m) => m.skill === skill).length;
-      const answeredIdSet = new Set(state.skillStats[skill].answeredIds);
-      const answered =
-        activeDifficultyFilter === 'all'
-          ? (report?.answeredCount ?? 0)
-          : pool.filter((q) => answeredIdSet.has(q.id)).length;
-      const tone: 'lime' | 'orange' | 'white' =
-        pending > 0 ? 'orange' : answered > 0 ? 'lime' : 'white';
-
-      return {
-        key: `skill-${skill}`,
-        label: SKILL_META[skill].label,
-        value: pool.length,
-        maxValue: pool.length,
-        tone,
-        badgeText: `${pool.length}`,
-        skill,
-      };
-    }),
-  ];
+    return {
+      key: `skill-${skill}`,
+      label: SKILL_META[skill].label,
+      value: pool.length,
+      maxValue: pool.length,
+      tone,
+      badgeText: `${pool.length}`,
+      skill,
+      easyCount,
+      mediumCount,
+      hardCount,
+    };
+  });
 
   const maxCount = Math.max(1, ...timelineRows.map((r) => r.maxValue));
   const axisTicks = [
@@ -515,18 +481,24 @@ export function BentoCharts({
               const pct = Math.max(18, Math.min(100, Math.round((row.value / maxCount) * 100)));
               return (
                 <div key={row.key} className="timeline-row">
-                  <span className="timeline-row-label">{row.label}</span>
+                  <div className="timeline-row-label">
+                    <span>{row.label}</span>
+                    {activeDifficultyFilter === 'all' && (
+                      <span
+                        className="timeline-diff-meta"
+                        title={`${row.label} includes all 3 difficulties: ${row.easyCount} Easy, ${row.mediumCount} Medium, ${row.hardCount} Hard`}
+                      >
+                        {row.easyCount}E · {row.mediumCount}M · {row.hardCount}H
+                      </span>
+                    )}
+                  </div>
                   <div className="timeline-bar-track">
                     <div
                       className={`timeline-capsule capsule-${row.tone}`}
                       style={{ width: `${pct}%` }}
                     >
                       <span className="timeline-icon-chip" aria-hidden="true">
-                        {row.skill ? (
-                          <SkillIcon skill={row.skill} size={13} />
-                        ) : (
-                          <span>{row.sectionNum}</span>
-                        )}
+                        <SkillIcon skill={row.skill} size={13} />
                       </span>
                       <span>{row.badgeText}</span>
                     </div>

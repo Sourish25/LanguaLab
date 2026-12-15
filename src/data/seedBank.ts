@@ -1,7 +1,9 @@
+import { DEFAULT_ACCESS_IDS } from '../domain/accessIds';
 import type { Assignment, LanguaLabState, Question } from '../types/domain';
 import { GRAMMAR_QUESTIONS } from './grammarQuestions';
 import { LISTENING_QUESTIONS } from './listeningQuestions';
 import { READING_QUESTIONS } from './readingQuestions';
+import { SEED_TOPIC_MATERIALS } from './topicMaterials';
 import { VOCAB_QUESTIONS } from './vocabQuestions';
 
 export const SEED_QUESTIONS: Question[] = [
@@ -62,9 +64,13 @@ export const SEED_ASSIGNMENTS: Assignment[] = [
 export function createInitialState(): LanguaLabState {
   return {
     schemaVersion: 1,
-    classroomCode: 'LL-ENG-204',
     classroomName: 'English Proficiency Lab (Cohort A)',
+    accessIds: DEFAULT_ACCESS_IDS.map((c) => ({ ...c })),
     bank: [...SEED_QUESTIONS],
+    topicMaterials: SEED_TOPIC_MATERIALS.map((m) => ({
+      ...m,
+      links: m.links.map((l) => ({ ...l })),
+    })),
     assignments: [...SEED_ASSIGNMENTS],
     mistakes: [],
     attempts: [],

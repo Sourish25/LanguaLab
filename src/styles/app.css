@@ -122,18 +122,24 @@ select option {
 /* Full-bleed dark bento shell */
 .app-shell {
   width: 100%;
+  height: 100dvh;
   min-block-size: 100dvh;
   margin: 0;
-  padding: 20px 28px 28px;
+  padding: 20px 28px 0;
   background-color: var(--bg-shell);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
+  overflow: hidden;
 }
 
 /* Top navigation bar */
 .top-header {
   width: 100%;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 30;
+  background-color: var(--bg-shell);
 }
 
 .header-inner {
@@ -369,8 +375,7 @@ select option {
   flex-wrap: wrap;
 }
 
-.shield-note,
-.classroom-pill {
+.shield-note {
   min-block-size: 38px;
   font-size: 0.78rem;
   font-weight: 600;
@@ -493,8 +498,10 @@ select option {
   grid-template-columns: 56px minmax(0, 1fr);
   gap: 20px;
   align-items: stretch;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .workspace-rail {
@@ -503,7 +510,9 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-top: 4px;
+  padding: 4px 2px 24px;
+  height: 100%;
+  overflow: visible;
 }
 
 .rail-stack {
@@ -562,10 +571,15 @@ select option {
 
 .main-container {
   width: 100%;
+  height: 100%;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 20px;
+  padding: 6px 8px 28px 6px;
 }
 
 /* Page header with condensed uppercase title + right pill filter dropdowns */
@@ -955,11 +969,24 @@ select option {
 
 .timeline-row-label {
   font-family: var(--font-mono);
-  font-size: 0.74rem;
-  color: var(--text-muted);
+  font-size: 0.76rem;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.timeline-row-label > span:first-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.timeline-diff-meta {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .timeline-bar-track {
@@ -1080,17 +1107,22 @@ select option {
 /* Login Screen */
 .login-shell {
   width: 100%;
+  height: 100dvh;
   min-block-size: 100dvh;
   margin: 0;
-  padding: 24px 32px 32px;
+  padding: 24px 32px 0;
   background: var(--bg-shell);
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 20px;
+  overflow: hidden;
 }
 
 .login-topbar {
   width: 100%;
+  flex-shrink: 0;
+  background: var(--bg-shell);
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1101,7 +1133,11 @@ select option {
 .login-hero-grid {
   width: 100%;
   max-width: 1280px;
-  margin: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 auto;
+  padding: 6px 8px 28px 6px;
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
   gap: 20px;
@@ -1633,6 +1669,55 @@ button.section-pill-row {
   border-color: var(--accent-orange);
 }
 
+.topic-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+}
+
+.topic-study-card {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-tile);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topic-notes-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.study-links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.study-link-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+.question-set-card {
+  padding: 16px;
+  border-radius: var(--radius-tile);
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .mistake-meta-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1777,7 +1862,7 @@ textarea.field-control {
   border-radius: var(--radius-card);
   padding: 18px;
   position: sticky;
-  top: 20px;
+  top: 0;
   min-width: 0;
 }
 
@@ -2037,23 +2122,26 @@ dialog.modal-dialog::backdrop {
 
   .app-shell,
   .login-shell {
+    height: 100dvh;
     min-block-size: 100dvh;
-    padding: 14px;
+    padding: 14px 14px 0;
     border-radius: 0;
-    gap: 16px;
+    gap: 12px;
+    overflow: hidden;
   }
 
   .shell-workspace-body {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
   }
 
   .workspace-rail {
+    height: auto;
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: space-between;
-    padding-top: 0;
-    padding-bottom: 4px;
+    padding: 0 0 8px;
     border-bottom: 1px solid var(--border-subtle);
   }
 

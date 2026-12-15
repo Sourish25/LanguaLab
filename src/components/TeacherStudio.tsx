@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildAccessCredential, generateNextAccessId } from '../domain/accessIds';
 import {
   exportQuestionsToJson,
   parseTeacherUpload,
@@ -7,14 +8,26 @@ import {
 } from '../domain/importer';
 import { ACTIVE_SKILLS, SKILL_META } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
+import {
+  dedupeStudyLinks,
+  getQuestionTopic,
+  listKnownTopics,
+  normalizeTopicName,
+  resolveTopicResources,
+  validateStudyUrl,
+} from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
+  AccessCredential,
   ActiveSkill,
+  AppRole,
   Assignment,
   Difficulty,
   LanguaLabState,
   Question,
+  StudyLink,
   TeacherTab,
+  TopicMaterial,
   UserSession,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -29,8 +42,44 @@ export interface TeacherStudioProps {
   onAddQuestions: (questions: Question[]) => void;
   onUpdateQuestion: (question: Question) => void;
   onDeleteQuestion: (questionId: string) => void;
+  onUpsertTopicMaterial: (material: TopicMaterial) => void;
+  onAddTopicQuestionSet: (payload: { material?: TopicMaterial; questions: Question[] }) => void;
   onPublishAssignment: (assignment: Assignment) => void;
   onDeleteAssignment: (assignmentId: string) => void;
+  onAddAccessId: (credential: AccessCredential) => void;
+  onRemoveAccessId: (credentialId: string) => void;
+}
+
+interface DraftSetQuestion {
+  key: string;
+  skill: ActiveSkill;
+  difficulty: Difficulty;
+  prompt: string;
+  optA: string;
+  optB: string;
+  optC: string;
+  optD: string;
+  correctIndex: 0 | 1 | 2 | 3;
+  explanation: string;
+  passageTitle: string;
+  passageText: string;
+}
+
+function createEmptySetQuestion(): DraftSetQuestion {
+  return {
+    key: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    skill: 'listening',
+    difficulty: 'medium',
+    prompt: '',
+    optA: '',
+    optB: '',
+    optC: '',
+    optD: '',
+    correctIndex: 0,
+    explanation: '',
+    passageTitle: '',
+    passageText: '',
+  };
 }
 
 const TEACHER_TABS: readonly TeacherTab[] = ['distribute', 'author', 'upload', 'bank'];
@@ -44,8 +93,12 @@ export function TeacherStudio({
   onAddQuestions,
   onUpdateQuestion,
   onDeleteQuestion,
+  onUpsertTopicMaterial,
+  onAddTopicQuestionSet,
   onPublishAssignment,
   onDeleteAssignment,
+  onAddAccessId,
+  onRemoveAccessId,
 }: TeacherStudioProps) {
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
@@ -67,8 +120,16 @@ export function TeacherStudio({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
+  const [authorMode, setAuthorMode] = useState<'single' | 'topic-set'>('single');
   const [qSkill, setQSkill] = useState<ActiveSkill>('grammar');
   const [qDifficulty, setQDifficulty] = useState<Difficulty>('easy');
+  const [qTopic, setQTopic] = useState('');
+  const [qStudyNote, setQStudyNote] = useState('');
+  const [qTopicYtUrl, setQTopicYtUrl] = useState('');
+  const [qTopicYtTitle, setQTopicYtTitle] = useState('');
+  const [qStudyLinkUrl, setQStudyLinkUrl] = useState('');
+  const [qStudyLinkTitle, setQStudyLinkTitle] = useState('');
+  const [qExtraTopicLinks, setQExtraTopicLinks] = useState<StudyLink[]>([]);
   const [qPrompt, setQPrompt] = useState('');
   const [optA, setOptA] = useState('');
   const [optB, setOptB] = useState('');
@@ -79,10 +140,23 @@ export function TeacherStudio({
   const [ytUrl, setYtUrl] = useState('');
   const [ytTitle, setYtTitle] = useState('');
   const [ytChannel, setYtChannel] = useState('');
+  const [qYtCueNote, setQYtCueNote] = useState('');
   const [passageTitle, setPassageTitle] = useState('');
   const [passageTopic, setPassageTopic] = useState('');
   const [passageText, setPassageText] = useState('');
   const [authorFeedback, setAuthorFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [setTopicName, setSetTopicName] = useState('');
+  const [setStudyNotes, setSetStudyNotes] = useState('');
+  const [setLinks, setSetLinks] = useState<StudyLink[]>([]);
+  const [loadedTopicKey, setLoadedTopicKey] = useState<string | null>(null);
+  const [topicSetYtUrl, setTopicSetYtUrl] = useState('');
+  const [topicSetYtTitle, setTopicSetYtTitle] = useState('');
+  const [topicSetYtChannel, setTopicSetYtChannel] = useState('');
+  const [setArticleUrl, setSetArticleUrl] = useState('');
+  const [setArticleTitle, setSetArticleTitle] = useState('');
+  const [setQuestions, setSetQuestions] = useState<DraftSetQuestion[]>(() => [createEmptySetQuestion()]);
+  const [setFeedback, setSetFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [uploadFilename, setUploadFilename] = useState('');
   const [uploadLoading, setUploadLoading] = useState(false);
@@ -92,9 +166,22 @@ export function TeacherStudio({
   const uploadRequestSeqRef = useRef(0);
   const prevTabRef = useRef<TeacherTab>(activeTab);
 
+  const [newIdRole, setNewIdRole] = useState<AppRole>('student');
+  const [newIdLabel, setNewIdLabel] = useState('');
+  const [newIdCustom, setNewIdCustom] = useState('');
+  const [idFeedback, setIdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const resetAuthorForm = () => {
     setQSkill('grammar');
     setQDifficulty('easy');
+    setQTopic('');
+    setQStudyNote('');
+    setQTopicYtUrl('');
+    setQTopicYtTitle('');
+    setQStudyLinkUrl('');
+    setQStudyLinkTitle('');
+    setQExtraTopicLinks([]);
     setQPrompt('');
     setOptA('');
     setOptB('');
@@ -105,9 +192,23 @@ export function TeacherStudio({
     setYtUrl('');
     setYtTitle('');
     setYtChannel('');
+    setQYtCueNote('');
     setPassageTitle('');
     setPassageTopic('');
     setPassageText('');
+  };
+
+  const resetTopicSetForm = () => {
+    setSetTopicName('');
+    setSetStudyNotes('');
+    setSetLinks([]);
+    setLoadedTopicKey(null);
+    setTopicSetYtUrl('');
+    setTopicSetYtTitle('');
+    setTopicSetYtChannel('');
+    setSetArticleUrl('');
+    setSetArticleTitle('');
+    setSetQuestions([createEmptySetQuestion()]);
   };
 
   useEffect(() => {
@@ -115,7 +216,9 @@ export function TeacherStudio({
     if (prevTabRef.current === 'author' && activeTab !== 'author') {
       setEditingQuestionId(null);
       resetAuthorForm();
+      resetTopicSetForm();
       setAuthorFeedback(null);
+      setSetFeedback(null);
     }
     prevTabRef.current = activeTab;
   }, [activeTab]);
@@ -123,8 +226,10 @@ export function TeacherStudio({
   useEffect(() => {
     setEditingQuestionId(null);
     resetAuthorForm();
+    resetTopicSetForm();
     setAuthorFeedback(null);
-  }, [session.role, session.handle, session.classroomCode, session.signedInAt]);
+    setSetFeedback(null);
+  }, [session.role, session.handle, session.signedInAt]);
 
   const resetFilters = () => {
     setSkillFilter('all');
@@ -167,6 +272,17 @@ export function TeacherStudio({
     return totals;
   }, [sec1Diff, sec2Diff, sec3Diff, sec1Count, sec2Count, sec3Count]);
 
+  const knownTopics = useMemo(
+    () => listKnownTopics({ topicMaterials: state.topicMaterials, bank: state.bank }),
+    [state.topicMaterials, state.bank],
+  );
+
+  const matchedSetTopicMaterial = useMemo(() => {
+    const clean = normalizeTopicName(setTopicName).toLowerCase();
+    if (!clean) return undefined;
+    return state.topicMaterials.find((m) => m.topic.toLowerCase() === clean);
+  }, [setTopicName, state.topicMaterials]);
+
   const filteredBank = useMemo(() => {
     return state.bank.filter((q) => {
       if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
@@ -177,6 +293,8 @@ export function TeacherStudio({
           q.prompt,
           q.skill,
           q.difficulty,
+          getQuestionTopic(q),
+          q.studyNote ?? '',
           q.source,
           q.explanation,
           q.youtube?.title ?? '',
@@ -220,6 +338,7 @@ export function TeacherStudio({
       setYtUrl('');
       setYtTitle('');
       setYtChannel('');
+      setQYtCueNote('');
     }
     if (nextSkill !== 'reading') {
       setPassageTitle('');
@@ -229,9 +348,22 @@ export function TeacherStudio({
   };
 
   const handleStartEditQuestion = (question: Question) => {
+    setAuthorMode('single');
     setEditingQuestionId(question.id);
     setQSkill(question.skill);
     setQDifficulty(question.difficulty);
+    setQTopic(question.topic ?? question.passage?.topic ?? '');
+    setQStudyNote(question.studyNote ?? '');
+    const firstYtLink = question.topicLinks?.find((l) => l.kind === 'youtube');
+    const firstArtLink = question.topicLinks?.find((l) => l.kind === 'article');
+    const remainingLinks = (question.topicLinks ?? []).filter(
+      (l) => l !== firstYtLink && l !== firstArtLink,
+    );
+    setQTopicYtUrl(firstYtLink?.url ?? '');
+    setQTopicYtTitle(firstYtLink?.title ?? '');
+    setQStudyLinkUrl(firstArtLink?.url ?? '');
+    setQStudyLinkTitle(firstArtLink?.title ?? '');
+    setQExtraTopicLinks(remainingLinks.map((l) => ({ ...l })));
     setQPrompt(question.prompt);
     setOptA(question.options[0]);
     setOptB(question.options[1]);
@@ -244,10 +376,12 @@ export function TeacherStudio({
       setYtUrl(question.youtube.url);
       setYtTitle(question.youtube.title);
       setYtChannel(question.youtube.channel);
+      setQYtCueNote(question.youtube.cueNote ?? '');
     } else {
       setYtUrl('');
       setYtTitle('');
       setYtChannel('');
+      setQYtCueNote('');
     }
 
     if (question.skill === 'reading' && question.passage) {
@@ -341,6 +475,7 @@ export function TeacherStudio({
         videoId: parsed.videoId,
         title: ytTitle.trim() || 'Teacher Listening Video',
         channel: ytChannel.trim() || 'YouTube Lesson',
+        ...(qYtCueNote.trim() ? { cueNote: qYtCueNote.trim() } : {}),
       };
     }
 
@@ -366,11 +501,80 @@ export function TeacherStudio({
         passage: {
           id: pid,
           title: passageTitle.trim() || 'Teacher Reading Passage',
-          topic: passageTopic.trim() || 'Classroom Reading',
+          topic: normalizeTopicName(qTopic) || passageTopic.trim() || 'Classroom Reading',
           paragraphs,
         },
       };
     }
+
+    const extraLinks: StudyLink[] = [...qExtraTopicLinks.map((l) => ({ ...l }))];
+    if (qTopicYtUrl.trim()) {
+      const parsedExtraYt = parseYouTubeUrl(qTopicYtUrl);
+      if (!parsedExtraYt) {
+        setAuthorFeedback({
+          ok: false,
+          text: 'Related Topic YouTube Link must be a valid youtube.com or youtu.be URL.',
+        });
+        return;
+      }
+      extraLinks.push({
+        title: qTopicYtTitle.trim() || 'Topic YouTube Lesson',
+        url: parsedExtraYt.watchUrl,
+        kind: 'youtube',
+      });
+    }
+    if (qStudyLinkUrl.trim()) {
+      const checkedLink = validateStudyUrl(qStudyLinkUrl);
+      if (!checkedLink.valid) {
+        setAuthorFeedback({ ok: false, text: checkedLink.reason });
+        return;
+      }
+      extraLinks.push({
+        title: qStudyLinkTitle.trim() || (checkedLink.kind === 'youtube' ? 'Topic Video' : 'Topic Study Material'),
+        url: checkedLink.normalizedUrl,
+        kind: checkedLink.kind,
+      });
+    }
+
+    const cleanTopic =
+      normalizeTopicName(qTopic) ||
+      (qSkill === 'reading' ? normalizeTopicName(passageTopic) : '') ||
+      SKILL_META[qSkill].label;
+    const cleanStudyNote = normalizeTopicName(qStudyNote);
+    const dedupedExtraLinks = dedupeStudyLinks(extraLinks);
+
+    const syncTopicMaterialIfNeeded = () => {
+      const combinedLinks = dedupeStudyLinks([
+        ...dedupedExtraLinks,
+        ...(youtubePayload
+          ? [
+              {
+                title: youtubePayload.title,
+                url: youtubePayload.url,
+                kind: 'youtube' as const,
+                channelOrSource: youtubePayload.channel,
+              },
+            ]
+          : []),
+      ]);
+      if (cleanStudyNote || combinedLinks.length > 0) {
+        const existingMat = resolveTopicResources(cleanTopic, {
+          bank: state.bank,
+          topicMaterials: state.topicMaterials,
+        });
+        const mergedLinks = dedupeStudyLinks([...combinedLinks, ...existingMat.links]);
+        const existingMatRecord = state.topicMaterials.find(
+          (m) => m.topic.toLowerCase() === cleanTopic.toLowerCase(),
+        );
+        onUpsertTopicMaterial({
+          topic: cleanTopic,
+          summary: existingMatRecord?.summary || `Study material and practice links for ${cleanTopic}.`,
+          studyNotes: cleanStudyNote || existingMatRecord?.studyNotes,
+          links: mergedLinks,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    };
 
     if (editingQuestionId !== null) {
       const existing = state.bank.find((q) => q.id === editingQuestionId);
@@ -388,10 +592,13 @@ export function TeacherStudio({
         id: existing.id,
         skill: qSkill,
         difficulty: qDifficulty,
+        topic: cleanTopic,
         prompt: qPrompt.trim(),
         options: [options[0], options[1], options[2], options[3]],
         correctIndex: correctIdx,
         explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
+        ...(cleanStudyNote ? { studyNote: cleanStudyNote } : {}),
+        ...(dedupedExtraLinks.length > 0 ? { topicLinks: dedupedExtraLinks } : {}),
         source: existing.source,
         createdAt: existing.createdAt,
         ...(youtubePayload ? { youtube: youtubePayload } : {}),
@@ -399,11 +606,12 @@ export function TeacherStudio({
       };
 
       onUpdateQuestion(updated);
+      syncTopicMaterialIfNeeded();
       setEditingQuestionId(null);
       resetAuthorForm();
       setAuthorFeedback({
         ok: true,
-        text: `Updated ${qSkill} (${qDifficulty}) question in the bank.`,
+        text: `Updated ${qSkill} (${qDifficulty}) question in the bank (topic: ${cleanTopic}).`,
       });
       return;
     }
@@ -412,10 +620,13 @@ export function TeacherStudio({
       id: `teacher-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       skill: qSkill,
       difficulty: qDifficulty,
+      topic: cleanTopic,
       prompt: qPrompt.trim(),
       options: [options[0], options[1], options[2], options[3]],
       correctIndex: correctIdx,
       explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
+      ...(cleanStudyNote ? { studyNote: cleanStudyNote } : {}),
+      ...(dedupedExtraLinks.length > 0 ? { topicLinks: dedupedExtraLinks } : {}),
       source: 'teacher',
       createdAt: new Date().toISOString(),
       ...(youtubePayload ? { youtube: youtubePayload } : {}),
@@ -423,10 +634,252 @@ export function TeacherStudio({
     };
 
     onAddQuestions([question]);
+    syncTopicMaterialIfNeeded();
     resetAuthorForm();
     setAuthorFeedback({
       ok: true,
-      text: `Added ${qSkill} (${qDifficulty}) question to the bank. It is ready for 3-section distribution.`,
+      text: `Added ${qSkill} (${qDifficulty}) question to the bank (topic: ${cleanTopic}). It is ready for 3-section distribution.`,
+    });
+  };
+
+  const collectPendingSetLinks = (): { links?: StudyLink[]; error?: string } => {
+    const nextLinks = [...setLinks];
+    if (topicSetYtUrl.trim()) {
+      const parsed = parseYouTubeUrl(topicSetYtUrl);
+      if (!parsed) {
+        return { error: 'YouTube Video URL must be a valid youtube.com or youtu.be link.' };
+      }
+      nextLinks.push({
+        title: topicSetYtTitle.trim() || 'Topic YouTube Lesson',
+        url: parsed.watchUrl,
+        kind: 'youtube',
+        ...(topicSetYtChannel.trim() ? { channelOrSource: topicSetYtChannel.trim() } : {}),
+      });
+    }
+    if (setArticleUrl.trim()) {
+      const checked = validateStudyUrl(setArticleUrl);
+      if (!checked.valid) {
+        return { error: checked.reason };
+      }
+      nextLinks.push({
+        title: setArticleTitle.trim() || (checked.kind === 'youtube' ? 'Topic YouTube Video' : 'Topic Study Material'),
+        url: checked.normalizedUrl,
+        kind: checked.kind,
+      });
+    }
+    return { links: dedupeStudyLinks(nextLinks) };
+  };
+
+  const handleAddSetYoutubeLink = () => {
+    setSetFeedback(null);
+    const parsed = parseYouTubeUrl(topicSetYtUrl);
+    if (!parsed) {
+      setSetFeedback({ ok: false, text: 'Enter a valid YouTube URL (youtube.com or youtu.be) to add.' });
+      return;
+    }
+    const added: StudyLink = {
+      title: topicSetYtTitle.trim() || 'Topic YouTube Lesson',
+      url: parsed.watchUrl,
+      kind: 'youtube',
+      ...(topicSetYtChannel.trim() ? { channelOrSource: topicSetYtChannel.trim() } : {}),
+    };
+    setSetLinks((prev) => dedupeStudyLinks([...prev, added]));
+    setTopicSetYtUrl('');
+    setTopicSetYtTitle('');
+    setTopicSetYtChannel('');
+  };
+
+  const handleAddSetArticleLink = () => {
+    setSetFeedback(null);
+    const checked = validateStudyUrl(setArticleUrl);
+    if (!checked.valid) {
+      setSetFeedback({ ok: false, text: checked.reason });
+      return;
+    }
+    const added: StudyLink = {
+      title: setArticleTitle.trim() || (checked.kind === 'youtube' ? 'Topic Video' : 'Topic Study Material'),
+      url: checked.normalizedUrl,
+      kind: checked.kind,
+    };
+    setSetLinks((prev) => dedupeStudyLinks([...prev, added]));
+    setSetArticleUrl('');
+    setSetArticleTitle('');
+  };
+
+  const handleLoadMatchedTopicMaterial = () => {
+    if (!matchedSetTopicMaterial) return;
+    setSetTopicName(matchedSetTopicMaterial.topic);
+    setSetStudyNotes(matchedSetTopicMaterial.studyNotes ?? '');
+    setSetLinks(matchedSetTopicMaterial.links.map((l) => ({ ...l })));
+    setLoadedTopicKey(matchedSetTopicMaterial.topic.toLowerCase());
+    setSetFeedback({
+      ok: true,
+      text: `Loaded ${matchedSetTopicMaterial.links.length} link(s) and notes for "${matchedSetTopicMaterial.topic}". Remove or add links below and save.`,
+    });
+  };
+
+  const handleSaveTopicMaterialOnly = () => {
+    setSetFeedback(null);
+    const cleanTopic = normalizeTopicName(setTopicName);
+    if (!cleanTopic) {
+      setSetFeedback({ ok: false, text: 'Enter a Topic Name before saving study links or material.' });
+      return;
+    }
+    const { links, error } = collectPendingSetLinks();
+    if (error || !links) {
+      setSetFeedback({ ok: false, text: error ?? 'Invalid link.' });
+      return;
+    }
+    const cleanTopicLower = cleanTopic.toLowerCase();
+    const isAuthoritativeEdit = loadedTopicKey === cleanTopicLower;
+    const cleanNotes = normalizeTopicName(setStudyNotes);
+    if (!isAuthoritativeEdit && !cleanNotes && links.length === 0) {
+      setSetFeedback({ ok: false, text: 'Add at least a YouTube link, study material link, or study notes.' });
+      return;
+    }
+
+    const existing = state.topicMaterials.find((m) => m.topic.toLowerCase() === cleanTopicLower);
+    const mergedLinks = isAuthoritativeEdit
+      ? dedupeStudyLinks(links)
+      : dedupeStudyLinks([...links, ...(existing?.links ?? [])]);
+    onUpsertTopicMaterial({
+      topic: cleanTopic,
+      summary: existing?.summary || `Study material and video links for ${cleanTopic}.`,
+      studyNotes: isAuthoritativeEdit ? (cleanNotes || undefined) : (cleanNotes || existing?.studyNotes),
+      links: mergedLinks,
+      updatedAt: new Date().toISOString(),
+    });
+    setSetLinks(mergedLinks);
+    setLoadedTopicKey(cleanTopicLower);
+    setTopicSetYtUrl('');
+    setTopicSetYtTitle('');
+    setTopicSetYtChannel('');
+    setSetArticleUrl('');
+    setSetArticleTitle('');
+    setSetFeedback({
+      ok: true,
+      text: `Saved study material & ${mergedLinks.length} link(s) for topic "${cleanTopic}". Students who miss questions in this topic will see these in the Mistakes tab.`,
+    });
+  };
+
+  const handleSaveQuestionSet = (event: React.FormEvent) => {
+    event.preventDefault();
+    setSetFeedback(null);
+    const cleanTopic = normalizeTopicName(setTopicName);
+    if (!cleanTopic) {
+      setSetFeedback({ ok: false, text: 'Enter a Topic Name for this question set.' });
+      return;
+    }
+
+    const { links, error } = collectPendingSetLinks();
+    if (error || !links) {
+      setSetFeedback({ ok: false, text: error ?? 'Invalid link.' });
+      return;
+    }
+
+    const primaryYtLink = links.find((l) => l.kind === 'youtube');
+    const primaryYtParsed = primaryYtLink ? parseYouTubeUrl(primaryYtLink.url) : null;
+    const cleanNotes = normalizeTopicName(setStudyNotes);
+    const now = new Date().toISOString();
+    const builtQuestions: Question[] = [];
+
+    for (let i = 0; i < setQuestions.length; i++) {
+      const draft = setQuestions[i];
+      if (draft.prompt.trim().length < 5) {
+        setSetFeedback({ ok: false, text: `Question ${i + 1}: Prompt must be at least 5 characters.` });
+        return;
+      }
+      const opts = [draft.optA.trim(), draft.optB.trim(), draft.optC.trim(), draft.optD.trim()];
+      if (opts.some((o) => !o)) {
+        setSetFeedback({ ok: false, text: `Question ${i + 1}: Fill in all four MCQ options (A, B, C, D).` });
+        return;
+      }
+      if (draft.skill === 'listening' && (!primaryYtLink || !primaryYtParsed)) {
+        setSetFeedback({
+          ok: false,
+          text: `Question ${i + 1} is set to Listening, so attach at least one valid YouTube Video URL above.`,
+        });
+        return;
+      }
+
+      let readingFields: Pick<Question, 'passageId' | 'passage'> = {};
+      if (draft.skill === 'reading') {
+        const paragraphs = draft.passageText
+          .split(/\n\s*\n/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (paragraphs.length === 0) {
+          setSetFeedback({
+            ok: false,
+            text: `Question ${i + 1} is set to Reading, so provide at least one paragraph.`,
+          });
+          return;
+        }
+        const pid = `teacher-pass-${Date.now()}-${i}`;
+        readingFields = {
+          passageId: pid,
+          passage: {
+            id: pid,
+            title: draft.passageTitle.trim() || `${cleanTopic} Passage`,
+            topic: cleanTopic,
+            paragraphs,
+          },
+        };
+      }
+
+      builtQuestions.push({
+        id: `teacher-q-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+        skill: draft.skill,
+        difficulty: draft.difficulty,
+        topic: cleanTopic,
+        prompt: draft.prompt.trim(),
+        options: [opts[0], opts[1], opts[2], opts[3]],
+        correctIndex: draft.correctIndex,
+        explanation: draft.explanation.trim() || `Review the core rules for ${cleanTopic}.`,
+        ...(cleanNotes ? { studyNote: cleanNotes } : {}),
+        ...(links.length > 0 ? { topicLinks: links.map((l) => ({ ...l })) } : {}),
+        source: 'teacher',
+        createdAt: now,
+        ...(draft.skill === 'listening' && primaryYtLink && primaryYtParsed
+          ? {
+              youtube: {
+                url: primaryYtParsed.watchUrl,
+                videoId: primaryYtParsed.videoId,
+                title: primaryYtLink.title,
+                channel: primaryYtLink.channelOrSource || 'YouTube Lesson',
+              },
+            }
+          : {}),
+        ...readingFields,
+      });
+    }
+
+    const cleanTopicLower = cleanTopic.toLowerCase();
+    const isAuthoritativeEdit = loadedTopicKey === cleanTopicLower;
+    const existingMat = state.topicMaterials.find(
+      (m) => m.topic.toLowerCase() === cleanTopicLower,
+    );
+    const mergedLinks = isAuthoritativeEdit
+      ? dedupeStudyLinks(links)
+      : dedupeStudyLinks([...links, ...(existingMat?.links ?? [])]);
+    const material: TopicMaterial | undefined =
+      isAuthoritativeEdit || cleanNotes || mergedLinks.length > 0
+        ? {
+            topic: cleanTopic,
+            summary: existingMat?.summary || `Study material and video links for ${cleanTopic}.`,
+            studyNotes: isAuthoritativeEdit ? (cleanNotes || undefined) : (cleanNotes || existingMat?.studyNotes),
+            links: mergedLinks,
+            updatedAt: now,
+          }
+        : undefined;
+
+    onAddTopicQuestionSet({ material, questions: builtQuestions });
+    resetTopicSetForm();
+    setSetFeedback({
+      ok: true,
+      text: `Inserted ${builtQuestions.length} question(s) for topic "${cleanTopic}"${
+        mergedLinks.length > 0 ? ` with ${mergedLinks.length} attached link(s)` : ''
+      }.`,
     });
   };
 
@@ -507,6 +960,37 @@ export function TeacherStudio({
     URL.revokeObjectURL(url);
   };
 
+  const handleIssueAccessId = (event: React.FormEvent) => {
+    event.preventDefault();
+    const result = buildAccessCredential(state.accessIds, newIdRole, {
+      customId: newIdCustom,
+      label: newIdLabel,
+    });
+    if ('error' in result) {
+      setIdFeedback({ ok: false, text: result.error });
+      return;
+    }
+    onAddAccessId(result.credential);
+    setNewIdLabel('');
+    setNewIdCustom('');
+    setIdFeedback({
+      ok: true,
+      text: `Issued ${result.credential.role} ID "${result.credential.id}" (${result.credential.label}). Share it with the user to sign in.`,
+    });
+  };
+
+  const handleCopyAccessId = async (id: string) => {
+    try {
+      await navigator.clipboard?.writeText(id);
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1500);
+    } catch {
+      setIdFeedback({ ok: true, text: `Share this ID with the user: ${id}` });
+    }
+  };
+
   const isEditing = editingQuestionId !== null;
 
   return (
@@ -515,7 +999,7 @@ export function TeacherStudio({
         <div className="page-title-block">
           <h1>Teacher Studio</h1>
           <p className="page-subtitle">
-            {state.classroomName} ({session.classroomCode}) · {state.bank.length} bank questions
+            {state.classroomName} · {state.bank.length} bank questions
           </p>
         </div>
 
@@ -931,71 +1415,224 @@ export function TeacherStudio({
                   </article>
                 ))
               )}
+
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '16px',
+                  borderRadius: 'var(--radius-tile)',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-card-hover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                }}
+              >
+                <div className="bento-card-head">
+                  <h2 className="bento-card-title">Issued Student &amp; Teacher IDs</h2>
+                  <span className="status-tag status-tag-neutral">{state.accessIds.length} IDs</span>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                  Users sign in with an ID instead of selecting role tabs. Share Student IDs (STU-...) or Teacher IDs (TCH-...) below.
+                </p>
+
+                <form onSubmit={handleIssueAccessId} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div className="responsive-two-col">
+                    <div className="field-group">
+                      <label htmlFor="issue-id-role">ID Role</label>
+                      <select
+                        id="issue-id-role"
+                        className="field-control"
+                        value={newIdRole}
+                        onChange={(e) => {
+                          setNewIdRole(e.target.value as AppRole);
+                          setIdFeedback(null);
+                        }}
+                      >
+                        <option value="student">Student ID (STU-...)</option>
+                        <option value="teacher">Teacher ID (TCH-...)</option>
+                      </select>
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="issue-id-label">Assigned Name (Optional)</label>
+                      <input
+                        id="issue-id-label"
+                        type="text"
+                        className="field-control"
+                        value={newIdLabel}
+                        onChange={(e) => setNewIdLabel(e.target.value)}
+                        placeholder={newIdRole === 'student' ? 'e.g., Maya Patel' : 'e.g., Prof. Alvarez'}
+                      />
+                    </div>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="issue-id-custom">Custom ID (Optional)</label>
+                    <input
+                      id="issue-id-custom"
+                      type="text"
+                      className="field-control"
+                      value={newIdCustom}
+                      onChange={(e) => setNewIdCustom(e.target.value)}
+                      placeholder={`Auto-generates ${generateNextAccessId(state.accessIds, newIdRole)} if blank`}
+                    />
+                  </div>
+                  {idFeedback && (
+                    <p role="status" className={idFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                      {idFeedback.text}
+                    </p>
+                  )}
+                  <div>
+                    <button type="submit" className="btn btn-secondary btn-sm">
+                      Issue New {newIdRole === 'student' ? 'Student' : 'Teacher'} ID
+                    </button>
+                  </div>
+                </form>
+
+                <ul className="section-breakdown-list" aria-label="Issued access IDs">
+                  {state.accessIds.map((cred) => (
+                    <li
+                      key={cred.id}
+                      className="section-pill-row"
+                      style={{ flexWrap: 'wrap', gap: '8px' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontFamily: 'var(--font-mono)' }}>{cred.id}</strong>
+                        <span
+                          className={`status-tag ${cred.role === 'teacher' ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                        >
+                          {cred.role === 'teacher' ? 'Teacher' : 'Student'}
+                        </span>
+                        <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                          {cred.label}
+                          {cred.isDemo ? ' (Demo)' : ''}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyAccessId(cred.id)}
+                        >
+                          {copiedId === cred.id ? 'Copied' : 'Copy ID'}
+                        </button>
+                        {!cred.isDemo && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onRemoveAccessId(cred.id)}
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </div>
         )}
 
         {activeTab === 'author' && (
           <div id="t-panel-author" role="tabpanel" aria-labelledby="t-tab-author">
-            <form
-              onSubmit={handleSaveQuestion}
-              data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '10px',
-                }}
-              >
-                <h2>{isEditing ? 'Edit Bank Question' : 'Add Individual Question to Bank'}</h2>
-                {isEditing && (
-                  <span className="status-tag status-tag-neutral">Editing {editingQuestionId}</span>
-                )}
-              </div>
-              <p className="muted-copy">
-                Questions route automatically into Section 1 (Easy), Section 2 (Medium), or Section 3 (Hard).
-              </p>
+            <datalist id="teacher-topic-datalist">
+              {knownTopics.map((topicItem) => (
+                <option key={topicItem} value={topicItem} />
+              ))}
+            </datalist>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-                  gap: '14px',
-                }}
-              >
-                <div className="field-group">
-                  <label htmlFor="author-skill">Skill Module</label>
-                  <select
-                    id="author-skill"
-                    className="field-control"
-                    value={qSkill}
-                    onChange={(e) => handleAuthorSkillChange(e.target.value as ActiveSkill)}
-                  >
-                    <option value="grammar">Grammar (MCQ)</option>
-                    <option value="vocabulary">Vocabulary (MCQ)</option>
-                    <option value="listening">Listening (YouTube Video + MCQ)</option>
-                    <option value="reading">Reading (Paragraphs + MCQ)</option>
-                  </select>
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="author-diff">Difficulty &amp; Target Section</label>
-                  <select
-                    id="author-diff"
-                    className="field-control"
-                    value={qDifficulty}
-                    onChange={(e) => setQDifficulty(e.target.value as Difficulty)}
-                  >
-                    <option value="easy">Easy (Section 1)</option>
-                    <option value="medium">Medium (Section 2)</option>
-                    <option value="hard">Hard (Section 3)</option>
-                  </select>
-                </div>
+            {!isEditing && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${authorMode === 'single' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setAuthorMode('single')}
+                >
+                  Single Question
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${authorMode === 'topic-set' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setAuthorMode('topic-set')}
+                >
+                  YouTube &amp; Topic Question Set
+                </button>
               </div>
+            )}
+
+            {(isEditing || authorMode === 'single') ? (
+              <form
+                onSubmit={handleSaveQuestion}
+                data-teacher-editor="true"
+                style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                  }}
+                >
+                  <h2>{isEditing ? 'Edit Bank Question' : 'Add Individual Question to Bank'}</h2>
+                  {isEditing && (
+                    <span className="status-tag status-tag-neutral">Editing {editingQuestionId}</span>
+                  )}
+                </div>
+                <p className="muted-copy">
+                  Attach a topic and optional study links or YouTube lessons so missed questions appear with practice material in the Mistakes tab.
+                </p>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))',
+                    gap: '14px',
+                  }}
+                >
+                  <div className="field-group">
+                    <label htmlFor="author-skill">Skill Module</label>
+                    <select
+                      id="author-skill"
+                      className="field-control"
+                      value={qSkill}
+                      onChange={(e) => handleAuthorSkillChange(e.target.value as ActiveSkill)}
+                    >
+                      <option value="grammar">Grammar (MCQ)</option>
+                      <option value="vocabulary">Vocabulary (MCQ)</option>
+                      <option value="listening">Listening (YouTube Video + MCQ)</option>
+                      <option value="reading">Reading (Paragraphs + MCQ)</option>
+                    </select>
+                  </div>
+
+                  <div className="field-group">
+                    <label htmlFor="author-diff">Difficulty &amp; Target Section</label>
+                    <select
+                      id="author-diff"
+                      className="field-control"
+                      value={qDifficulty}
+                      onChange={(e) => setQDifficulty(e.target.value as Difficulty)}
+                    >
+                      <option value="easy">Easy (Section 1)</option>
+                      <option value="medium">Medium (Section 2)</option>
+                      <option value="hard">Hard (Section 3)</option>
+                    </select>
+                  </div>
+
+                  <div className="field-group">
+                    <label htmlFor="author-topic">Question Topic</label>
+                    <input
+                      id="author-topic"
+                      type="text"
+                      list="teacher-topic-datalist"
+                      className="field-control"
+                      value={qTopic}
+                      onChange={(e) => setQTopic(e.target.value)}
+                      placeholder="e.g., Subject-Verb Agreement"
+                    />
+                  </div>
+                </div>
 
               {qSkill === 'listening' && (
                 <div
@@ -1198,6 +1835,105 @@ export function TeacherStudio({
                 </div>
               </div>
 
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: 'var(--radius-tile)',
+                  background: 'var(--bg-card-hover)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                }}
+              >
+                <h3>Topic Study Material &amp; Links (Optional)</h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Students who miss this question see these study notes, YouTube videos, and reference links in the Mistakes tab.
+                </p>
+                <div className="field-group">
+                  <label htmlFor="author-study-note">Topic Study Notes</label>
+                  <textarea
+                    id="author-study-note"
+                    className="field-control"
+                    style={{ minBlockSize: '72px' }}
+                    value={qStudyNote}
+                    onChange={(e) => setQStudyNote(e.target.value)}
+                    placeholder="Key rule or practice tip for this topic"
+                  />
+                </div>
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="author-topic-yt-url">Study Clip Link (YouTube)</label>
+                    <input
+                      id="author-topic-yt-url"
+                      type="url"
+                      className="field-control"
+                      value={qTopicYtUrl}
+                      onChange={(e) => setQTopicYtUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/watch?v=..."
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="author-topic-yt-title">Study Clip Label</label>
+                    <input
+                      id="author-topic-yt-title"
+                      type="text"
+                      className="field-control"
+                      value={qTopicYtTitle}
+                      onChange={(e) => setQTopicYtTitle(e.target.value)}
+                      placeholder="e.g., Verb Tenses Overview"
+                    />
+                  </div>
+                </div>
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="author-study-link-url">Study Material / Article URL</label>
+                    <input
+                      id="author-study-link-url"
+                      type="url"
+                      className="field-control"
+                      value={qStudyLinkUrl}
+                      onChange={(e) => setQStudyLinkUrl(e.target.value)}
+                      placeholder="https://learnenglish.britishcouncil.org/..."
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="author-study-link-title">Material Title</label>
+                    <input
+                      id="author-study-link-title"
+                      type="text"
+                      className="field-control"
+                      value={qStudyLinkTitle}
+                      onChange={(e) => setQStudyLinkTitle(e.target.value)}
+                      placeholder="e.g., British Council Grammar Guide"
+                    />
+                  </div>
+                </div>
+                {qExtraTopicLinks.length > 0 && (
+                  <ul className="section-breakdown-list" aria-label="Additional attached topic links">
+                    {qExtraTopicLinks.map((extraLink) => (
+                      <li key={extraLink.url} className="section-pill-row">
+                        <span>
+                          <strong>{extraLink.kind === 'youtube' ? 'YouTube:' : 'Material:'}</strong>{' '}
+                          {extraLink.title} ({extraLink.url})
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            setQExtraTopicLinks((prev) =>
+                              prev.filter((item) => item.url !== extraLink.url),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               {authorFeedback && (
                 <p
                   role="status"
@@ -1222,6 +1958,449 @@ export function TeacherStudio({
                 )}
               </div>
             </form>
+            ) : (
+              <form
+                onSubmit={handleSaveQuestionSet}
+                data-teacher-editor="true"
+                style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxWidth: '860px' }}
+              >
+                <div>
+                  <h2>Insert YouTube / Topic Question Set</h2>
+                  <p className="muted-copy">
+                    Attach a topic, YouTube video links, and study material, then insert a set of questions pertaining to that topic.
+                  </p>
+                </div>
+
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    background: 'var(--bg-card-hover)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '14px',
+                  }}
+                >
+                  <h3>1. Topic &amp; Study Links</h3>
+                  <div className="field-group">
+                    <label htmlFor="set-topic-name">Topic Name</label>
+                    <input
+                      id="set-topic-name"
+                      type="text"
+                      list="teacher-topic-datalist"
+                      className="field-control"
+                      value={setTopicName}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        const nextKey = normalizeTopicName(nextName).toLowerCase();
+                        setSetTopicName(nextName);
+                        if (loadedTopicKey !== null && nextKey !== loadedTopicKey) {
+                          setLoadedTopicKey(null);
+                          setSetLinks([]);
+                          setSetStudyNotes('');
+                        }
+                      }}
+                      placeholder="e.g., Modal Verbs & Polite Requests"
+                      required
+                    />
+                    {matchedSetTopicMaterial && loadedTopicKey !== matchedSetTopicMaterial.topic.toLowerCase() && (
+                      <div
+                        className="section-pill-row"
+                        style={{ marginTop: '6px', background: 'var(--bg-pill)' }}
+                      >
+                        <span className="field-hint" style={{ color: 'var(--text-primary)' }}>
+                          Existing topic material found ({matchedSetTopicMaterial.links.length} link(s)).
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleLoadMatchedTopicMaterial}
+                        >
+                          Load Existing Links &amp; Notes
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="field-group">
+                    <label htmlFor="set-study-notes">Study Material &amp; Notes</label>
+                    <textarea
+                      id="set-study-notes"
+                      className="field-control"
+                      style={{ minBlockSize: '76px' }}
+                      value={setStudyNotes}
+                      onChange={(e) => setSetStudyNotes(e.target.value)}
+                      placeholder="Summarize key rules, examples, or listening cues for this topic"
+                    />
+                  </div>
+
+                  <div className="responsive-split-col">
+                    <div className="field-group">
+                      <label htmlFor="set-yt-url">YouTube Video Link</label>
+                      <input
+                        id="set-yt-url"
+                        type="url"
+                        className="field-control"
+                        value={topicSetYtUrl}
+                        onChange={(e) => setTopicSetYtUrl(e.target.value)}
+                        placeholder="https://www.youtube.com/watch?v=..."
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="set-yt-title">Video Title</label>
+                      <input
+                        id="set-yt-title"
+                        type="text"
+                        className="field-control"
+                        value={topicSetYtTitle}
+                        onChange={(e) => setTopicSetYtTitle(e.target.value)}
+                        placeholder="e.g., Modal Verbs Explained"
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="set-yt-channel">Channel Name</label>
+                      <input
+                        id="set-yt-channel"
+                        type="text"
+                        className="field-control"
+                        value={topicSetYtChannel}
+                        onChange={(e) => setTopicSetYtChannel(e.target.value)}
+                        placeholder="e.g., BBC Learning English"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAddSetYoutubeLink}
+                    >
+                      + Add YouTube Link
+                    </button>
+                  </div>
+
+                  <div className="responsive-two-col">
+                    <div className="field-group">
+                      <label htmlFor="set-article-url">Study Material / Reference Link</label>
+                      <input
+                        id="set-article-url"
+                        type="url"
+                        className="field-control"
+                        value={setArticleUrl}
+                        onChange={(e) => setSetArticleUrl(e.target.value)}
+                        placeholder="https://..."
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="set-article-title">Material Link Title</label>
+                      <input
+                        id="set-article-title"
+                        type="text"
+                        className="field-control"
+                        value={setArticleTitle}
+                        onChange={(e) => setSetArticleTitle(e.target.value)}
+                        placeholder="e.g., Topic Grammar Guide"
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAddSetArticleLink}
+                    >
+                      + Add Material Link
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleSaveTopicMaterialOnly}
+                    >
+                      Save Topic Material &amp; Links Only
+                    </button>
+                    {(setTopicName || setStudyNotes || setLinks.length > 0 || loadedTopicKey) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          resetTopicSetForm();
+                          setSetFeedback(null);
+                        }}
+                      >
+                        Clear / New Topic
+                      </button>
+                    )}
+                  </div>
+
+                  {setLinks.length > 0 && (
+                    <ul className="section-breakdown-list" aria-label="Attached topic links">
+                      {setLinks.map((link) => (
+                        <li key={link.url} className="section-pill-row">
+                          <span>
+                            <strong>{link.kind === 'youtube' ? 'YouTube:' : 'Material:'}</strong>{' '}
+                            {link.title} ({link.url})
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              setSetLinks((prev) => prev.filter((item) => item.url !== link.url))
+                            }
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <h3>2. Questions for This Topic &amp; Video Set ({setQuestions.length})</h3>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setSetQuestions((prev) => [...prev, createEmptySetQuestion()])}
+                    >
+                      + Add Question to Set
+                    </button>
+                  </div>
+
+                  {setQuestions.map((draft, idx) => (
+                    <div key={draft.key} className="question-set-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong>Question {idx + 1}</strong>
+                        {setQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              setSetQuestions((prev) => prev.filter((q) => q.key !== draft.key))
+                            }
+                          >
+                            Remove Question
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="responsive-two-col">
+                        <div className="field-group">
+                          <label htmlFor={`set-q-skill-${draft.key}`}>Skill</label>
+                          <select
+                            id={`set-q-skill-${draft.key}`}
+                            className="field-control"
+                            value={draft.skill}
+                            onChange={(e) => {
+                              const val = e.target.value as ActiveSkill;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, skill: val } : q)),
+                              );
+                            }}
+                          >
+                            <option value="listening">Listening (Uses Attached YouTube Video)</option>
+                            <option value="grammar">Grammar (MCQ)</option>
+                            <option value="vocabulary">Vocabulary (MCQ)</option>
+                            <option value="reading">Reading (Paragraphs + MCQ)</option>
+                          </select>
+                        </div>
+
+                        <div className="field-group">
+                          <label htmlFor={`set-q-diff-${draft.key}`}>Difficulty</label>
+                          <select
+                            id={`set-q-diff-${draft.key}`}
+                            className="field-control"
+                            value={draft.difficulty}
+                            onChange={(e) => {
+                              const val = e.target.value as Difficulty;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, difficulty: val } : q)),
+                              );
+                            }}
+                          >
+                            <option value="easy">Easy</option>
+                            <option value="medium">Medium</option>
+                            <option value="hard">Hard</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {draft.skill === 'reading' && (
+                        <div className="responsive-two-col">
+                          <div className="field-group">
+                            <label htmlFor={`set-q-ptitle-${draft.key}`}>Passage Title</label>
+                            <input
+                              id={`set-q-ptitle-${draft.key}`}
+                              type="text"
+                              className="field-control"
+                              value={draft.passageTitle}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSetQuestions((prev) =>
+                                  prev.map((q) => (q.key === draft.key ? { ...q, passageTitle: val } : q)),
+                                );
+                              }}
+                              placeholder="Passage title"
+                            />
+                          </div>
+                          <div className="field-group">
+                            <label htmlFor={`set-q-ptext-${draft.key}`}>Passage Paragraphs</label>
+                            <textarea
+                              id={`set-q-ptext-${draft.key}`}
+                              className="field-control"
+                              style={{ minBlockSize: '72px' }}
+                              value={draft.passageText}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSetQuestions((prev) =>
+                                  prev.map((q) => (q.key === draft.key ? { ...q, passageText: val } : q)),
+                                );
+                              }}
+                              placeholder="Separate paragraphs with a blank line"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="field-group">
+                        <label htmlFor={`set-q-prompt-${draft.key}`}>Question Prompt</label>
+                        <input
+                          id={`set-q-prompt-${draft.key}`}
+                          type="text"
+                          className="field-control"
+                          value={draft.prompt}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSetQuestions((prev) =>
+                              prev.map((q) => (q.key === draft.key ? { ...q, prompt: val } : q)),
+                            );
+                          }}
+                          required
+                        />
+                      </div>
+
+                      <div className="responsive-two-col">
+                        <div className="field-group">
+                          <label htmlFor={`set-q-a-${draft.key}`}>Option A</label>
+                          <input
+                            id={`set-q-a-${draft.key}`}
+                            type="text"
+                            className="field-control"
+                            value={draft.optA}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, optA: val } : q)),
+                              );
+                            }}
+                            required
+                          />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor={`set-q-b-${draft.key}`}>Option B</label>
+                          <input
+                            id={`set-q-b-${draft.key}`}
+                            type="text"
+                            className="field-control"
+                            value={draft.optB}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, optB: val } : q)),
+                              );
+                            }}
+                            required
+                          />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor={`set-q-c-${draft.key}`}>Option C</label>
+                          <input
+                            id={`set-q-c-${draft.key}`}
+                            type="text"
+                            className="field-control"
+                            value={draft.optC}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, optC: val } : q)),
+                              );
+                            }}
+                            required
+                          />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor={`set-q-d-${draft.key}`}>Option D</label>
+                          <input
+                            id={`set-q-d-${draft.key}`}
+                            type="text"
+                            className="field-control"
+                            value={draft.optD}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, optD: val } : q)),
+                              );
+                            }}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="responsive-two-col">
+                        <div className="field-group">
+                          <label htmlFor={`set-q-correct-${draft.key}`}>Correct Option</label>
+                          <select
+                            id={`set-q-correct-${draft.key}`}
+                            className="field-control"
+                            value={draft.correctIndex}
+                            onChange={(e) => {
+                              const val = Number(e.target.value) as 0 | 1 | 2 | 3;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, correctIndex: val } : q)),
+                              );
+                            }}
+                          >
+                            <option value={0}>Option A</option>
+                            <option value={1}>Option B</option>
+                            <option value={2}>Option C</option>
+                            <option value={3}>Option D</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor={`set-q-expl-${draft.key}`}>Answer Explanation</label>
+                          <input
+                            id={`set-q-expl-${draft.key}`}
+                            type="text"
+                            className="field-control"
+                            value={draft.explanation}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSetQuestions((prev) =>
+                                prev.map((q) => (q.key === draft.key ? { ...q, explanation: val } : q)),
+                              );
+                            }}
+                            placeholder="Shown after student retry in Mistakes tab"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {setFeedback && (
+                  <p role="status" className={setFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                    {setFeedback.text}
+                  </p>
+                )}
+
+                <div>
+                  <button type="submit" className="btn btn-primary">
+                    Insert Question Set to Bank ({setQuestions.length} Qs)
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
 
@@ -1375,6 +2554,7 @@ export function TeacherStudio({
                         <thead>
                           <tr>
                             <th scope="col">Skill</th>
+                            <th scope="col">Topic</th>
                             <th scope="col">Difficulty</th>
                             <th scope="col">Prompt</th>
                           </tr>
@@ -1383,6 +2563,7 @@ export function TeacherStudio({
                           {uploadPreview.validQuestions.slice(0, 5).map((q) => (
                             <tr key={q.id}>
                               <td>{SKILL_META[q.skill].label}</td>
+                              <td>{getQuestionTopic(q)}</td>
                               <td>{q.difficulty}</td>
                               <td>{q.prompt}</td>
                             </tr>
@@ -1446,6 +2627,7 @@ export function TeacherStudio({
                   <thead>
                     <tr>
                       <th scope="col">Skill</th>
+                      <th scope="col">Topic</th>
                       <th scope="col">Difficulty</th>
                       <th scope="col">Prompt &amp; Media</th>
                       <th scope="col">Source &amp; Actions</th>
@@ -1455,6 +2637,7 @@ export function TeacherStudio({
                     {filteredBank.map((q) => (
                       <tr key={q.id}>
                         <td>{SKILL_META[q.skill].label}</td>
+                        <td>{getQuestionTopic(q)}</td>
                         <td>
                           {q.difficulty} (Sec {q.difficulty === 'easy' ? 1 : q.difficulty === 'medium' ? 2 : 3})
                         </td>
@@ -1468,6 +2651,11 @@ export function TeacherStudio({
                           {q.passage && (
                             <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                               Passage: {q.passage.title} ({q.passage.paragraphs.length} paragraphs)
+                            </div>
+                          )}
+                          {q.topicLinks && q.topicLinks.length > 0 && (
+                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
+                              Attached links: {q.topicLinks.length}
                             </div>
                           )}
                         </td>

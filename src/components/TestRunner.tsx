@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { SKILL_META } from '../domain/levels';
 import type { BuiltAssessment } from '../domain/picker';
+import { getMistakeTopic, getQuestionTopic, resolveTopicResources } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
   MistakeRecord,
   Question,
   SectionNumber,
+  StudyLink,
   TestAttempt,
+  TopicMaterial,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MistakeIcon, ShieldIcon } from './Icons';
@@ -14,6 +17,8 @@ import { MistakeIcon, ShieldIcon } from './Icons';
 interface AssessmentRunnerProps {
   mode: 'assessment';
   assessment: BuiltAssessment;
+  bank?: Question[];
+  topicMaterials?: TopicMaterial[];
   onSubmitAssessment: (answers: Record<string, number>, startedAt: string) => {
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
@@ -25,6 +30,8 @@ interface AssessmentRunnerProps {
 interface ClearanceRunnerProps {
   mode: 'clearance';
   mistakes: MistakeRecord[];
+  bank?: Question[];
+  topicMaterials?: TopicMaterial[];
   onRetryMistake: (mistakeId: string, chosenIndex: 0 | 1 | 2 | 3) => { cleared: boolean };
   onExit: () => void;
 }
@@ -40,8 +47,23 @@ export function TestRunner(props: TestRunnerProps) {
   return <AssessmentSessionRunner {...props} />;
 }
 
-function QuestionMediaBlock({ question }: { question: Question }) {
+function QuestionMediaBlock({
+  question,
+  studyNotes,
+  studyLinks,
+  showStudyMaterial = false,
+}: {
+  question: Question;
+  studyNotes?: string[];
+  studyLinks?: StudyLink[];
+  showStudyMaterial?: boolean;
+}) {
   const yt = question.youtube ? parseYouTubeUrl(question.youtube.url) : null;
+  const extraLinks = (studyLinks ?? []).filter((link) => {
+    if (!yt) return true;
+    const parsed = parseYouTubeUrl(link.url);
+    return !parsed || parsed.videoId !== yt.videoId;
+  });
 
   return (
     <>
@@ -103,6 +125,7 @@ function QuestionMediaBlock({ question }: { question: Question }) {
                 key={yt.videoId}
                 src={yt.embedUrl}
                 title={`Listening lesson: ${question.youtube.title}`}
+                loading="lazy"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen
               />
@@ -116,12 +139,40 @@ function QuestionMediaBlock({ question }: { question: Question }) {
           )}
         </div>
       )}
+
+      {showStudyMaterial && ((studyNotes && studyNotes.length > 0) || extraLinks.length > 0) && (
+        <div className="topic-notes-box" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <strong>Topic Study Material ({getQuestionTopic(question)})</strong>
+          {studyNotes && studyNotes.length > 0 && (
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+              {studyNotes.join(' ')}
+            </p>
+          )}
+          {extraLinks.length > 0 && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {extraLinks.map((link) => (
+                <a
+                  key={link.url}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  {link.kind === 'youtube' ? `YouTube: ${link.title}` : link.title}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
 
 function AssessmentSessionRunner({
   assessment,
+  bank = [],
+  topicMaterials = [],
   onSubmitAssessment,
   onExit,
   onGoToClearMistakes,
@@ -464,6 +515,9 @@ function AssessmentSessionRunner({
             <span className="meta-label">
               Skill: {SKILL_META[currentItem.question.skill].label}
             </span>
+            <span className="meta-label">
+              Topic: {getQuestionTopic(currentItem.question)}
+            </span>
             <span
               className="meta-label"
               style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
@@ -472,7 +526,20 @@ function AssessmentSessionRunner({
             </span>
           </div>
 
-          <QuestionMediaBlock question={currentItem.question} />
+          {(() => {
+            const isTopicPractice = assessment.assignmentId.startsWith('topic-practice-');
+            const topicRes = isTopicPractice
+              ? resolveTopicResources(getQuestionTopic(currentItem.question), { bank, topicMaterials })
+              : null;
+            return (
+              <QuestionMediaBlock
+                question={currentItem.question}
+                showStudyMaterial={isTopicPractice}
+                studyNotes={topicRes?.studyNotes}
+                studyLinks={topicRes?.links}
+              />
+            );
+          })()}
 
           <h1
             style={{
@@ -591,6 +658,8 @@ function AssessmentSessionRunner({
 
 function MistakeClearanceRunner({
   mistakes,
+  bank = [],
+  topicMaterials = [],
   onRetryMistake,
   onExit,
 }: ClearanceRunnerProps) {
@@ -612,14 +681,19 @@ function MistakeClearanceRunner({
   }
 
   const current = queue[index];
+  const currentTopic = getMistakeTopic(current);
+  const currentTopicResources = resolveTopicResources(currentTopic, { bank, topicMaterials }, [current]);
   const virtualQuestion: Question = {
     id: current.questionId,
     skill: current.skill,
     difficulty: current.difficulty,
+    topic: currentTopic,
     prompt: current.prompt,
     options: current.options,
     correctIndex: current.correctIndex,
     explanation: current.explanation,
+    studyNote: current.studyNote,
+    topicLinks: current.topicLinks,
     source: 'seed',
     createdAt: current.createdAt,
     youtube: current.youtube,
@@ -677,6 +751,7 @@ function MistakeClearanceRunner({
       </div>
 
       <div className="mistake-meta-strip">
+        <span className="meta-label">Topic: {currentTopic}</span>
         <span className="meta-label">Skill: {current.skill}</span>
         <span className="meta-label">
           Section {current.sectionNumber} ({current.difficulty})
@@ -684,7 +759,12 @@ function MistakeClearanceRunner({
         <span className="meta-label">{current.assignmentTitle}</span>
       </div>
 
-      <QuestionMediaBlock question={virtualQuestion} />
+      <QuestionMediaBlock
+        question={virtualQuestion}
+        showStudyMaterial={true}
+        studyNotes={currentTopicResources.studyNotes}
+        studyLinks={currentTopicResources.links}
+      />
 
       <h2
         style={{

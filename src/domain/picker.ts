@@ -1,3 +1,4 @@
+import { getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
   ActiveSkill,
   Assignment,
@@ -188,4 +189,65 @@ export function countAvailableByDifficulty(
   }
 
   return counts;
+}
+
+export function buildTopicPracticeAssessment(
+  bank: readonly Question[],
+  topicName: string,
+  seenQuestionIds: readonly string[],
+  rng: () => number = Math.random,
+): BuiltAssessment {
+  const cleanTopic = normalizeTopicName(topicName);
+  const key = topicKey(cleanTopic);
+  const matching = bank.filter((q) => topicKey(getQuestionTopic(q)) === key);
+  const seenSet = new Set(seenQuestionIds);
+
+  const sectionSpecs: Array<{
+    sectionNumber: SectionNumber;
+    label: string;
+    difficulty: Difficulty;
+  }> = [
+    { sectionNumber: 1, label: 'Section 1: Foundation', difficulty: 'easy' },
+    { sectionNumber: 2, label: 'Section 2: Core Proficiency', difficulty: 'medium' },
+    { sectionNumber: 3, label: 'Section 3: Mastery Challenge', difficulty: 'hard' },
+  ];
+
+  const sections: PickedSection[] = [];
+  const allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }> = [];
+
+  for (const spec of sectionSpecs) {
+    const tierPool = matching.filter((q) => q.difficulty === spec.difficulty);
+    const unseen = shuffleArray(
+      tierPool.filter((q) => !seenSet.has(q.id)),
+      rng,
+    );
+    const seen = shuffleArray(
+      tierPool.filter((q) => seenSet.has(q.id)),
+      rng,
+    );
+    const ordered = [...unseen, ...seen];
+
+    sections.push({
+      sectionNumber: spec.sectionNumber,
+      label: spec.label,
+      difficulty: spec.difficulty,
+      requestedCount: ordered.length,
+      questions: ordered,
+    });
+
+    for (const q of ordered) {
+      allQuestions.push({ sectionNumber: spec.sectionNumber, question: q });
+    }
+  }
+
+  const slug = cleanTopic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
+  return {
+    assignmentId: `topic-practice-${slug}`,
+    assignmentTitle: `Topic Practice: ${cleanTopic}`,
+    sections,
+    allQuestions,
+    shortages: [],
+    totalRequested: allQuestions.length,
+    totalSelected: allQuestions.length,
+  };
 }

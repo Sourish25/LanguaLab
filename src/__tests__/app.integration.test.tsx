@@ -20,31 +20,38 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     window.localStorage.clear();
   });
 
-  it('enforces role-separated login, validates inputs, normalizes handles, isolates Student workspace, and returns on Sign Out', async () => {
+  it('enforces ID-based login without role tabs, validates IDs, normalizes handles, isolates Student workspace, and returns on Sign Out', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
     expect(screen.getByRole('heading', { name: /Sign In to LanguaLab/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Classroom Bank Readiness/i })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Workspace role/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Student workspace/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Teacher workspace/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Color theme/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sign Out/i })).not.toBeInTheDocument();
+    expect(screen.getByText('STU-1001')).toBeInTheDocument();
+    expect(screen.getByText('TCH-1001')).toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    await user.click(screen.getByRole('button', { name: /Sign In as Student/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Enter a display name/i);
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Enter your Student or Teacher ID/i);
 
+    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'INVALID-999');
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/Invalid or unrecognized ID/i);
+
+    await user.clear(screen.getByLabelText(/Student or Teacher ID/i));
+    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'stu-1001');
     await user.type(screen.getByLabelText(/Display Name/i), 'Maya Patel');
-    await user.click(screen.getByRole('button', { name: /Sign In as Student/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Enter a handle/i);
-
-    await user.type(screen.getByLabelText(/^Handle$/i), '  maya  ');
-    await user.click(screen.getByRole('button', { name: /Sign In as Student/i }));
+    await user.type(screen.getByLabelText(/Handle/i), '  maya  ');
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
     expect(screen.getByText('Maya Patel')).toBeInTheDocument();
     expect(screen.getByText('@maya')).toBeInTheDocument();
+    expect(screen.getByText('STU-1001')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Teacher workspace/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /Set Question/i })).not.toBeInTheDocument();
 
@@ -64,6 +71,23 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     expect(screen.getByRole('heading', { name: /Sign In to LanguaLab/i })).toBeInTheDocument();
     expect(window.localStorage.getItem('langualab:session:v1')).toBeNull();
+
+    // Sign in directly with Demo Teacher ID TCH-1001, issue a new Student ID, and sign in with it.
+    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'TCH-1001');
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(screen.getByRole('heading', { level: 1, name: /Teacher Studio/i })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Assigned Name/i), 'Alex Rivera');
+    await user.type(screen.getByLabelText(/Custom ID/i), 'STU-2050');
+    await user.click(screen.getByRole('button', { name: /Issue New Student ID/i }));
+    expect(screen.getByText(/Issued student ID "STU-2050" \(Alex Rivera\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
+    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'STU-2050');
+    await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
+    expect(screen.getByText('Alex Rivera')).toBeInTheDocument();
+    expect(screen.getByText('STU-2050')).toBeInTheDocument();
   });
 
   it('leaves copy-paste active on Login and Teacher editors while strictly blocking it across Student views and inputs', async () => {

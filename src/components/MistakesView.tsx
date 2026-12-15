@@ -1,20 +1,26 @@
 import { useMemo, useState } from 'react';
 import { buildMistakeReminders } from '../domain/levels';
+import { getMistakeTopic, resolveTopicResources, topicKey } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
   ActiveSkill,
   MistakeRecord,
+  Question,
   ReminderSettings,
   SectionNumber,
+  TopicMaterial,
 } from '../types/domain';
 import { MistakeIcon } from './Icons';
 
 interface MistakesViewProps {
   mistakes: MistakeRecord[];
+  bank: Question[];
+  topicMaterials: TopicMaterial[];
   reminderSettings: ReminderSettings;
   searchQuery?: string;
   onRetrySingleMistake: (mistakeId: string, chosenIndex: 0 | 1 | 2 | 3) => { cleared: boolean };
   onStartMistakeQuiz: (filteredMistakes: MistakeRecord[]) => void;
+  onPracticeTopic: (topic: string) => void;
   onUpdateReminderSettings: (patch: Partial<ReminderSettings>) => void;
   onTriggerReminderNow: () => void;
 }
@@ -23,16 +29,20 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export function MistakesView({
   mistakes,
+  bank,
+  topicMaterials,
   reminderSettings,
   searchQuery = '',
   onRetrySingleMistake,
   onStartMistakeQuiz,
+  onPracticeTopic,
   onUpdateReminderSettings,
   onTriggerReminderNow,
 }: MistakesViewProps) {
   const [statusFilter, setStatusFilter] = useState<'unresolved' | 'cleared' | 'all'>('unresolved');
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
   const [sectionFilter, setSectionFilter] = useState<'all' | SectionNumber>('all');
+  const [topicFilter, setTopicFilter] = useState<string>('all');
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [retryFeedback, setRetryFeedback] = useState<Record<string, { ok: boolean; message: string }>>({});
   const [attemptedIds, setAttemptedIds] = useState<Record<string, boolean>>({});
@@ -48,18 +58,73 @@ export function MistakesView({
   const reminders = useMemo(() => buildMistakeReminders(mistakes), [mistakes]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const availableTopics = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of mistakes) {
+      const t = getMistakeTopic(m);
+      const k = topicKey(t);
+      if (k && !map.has(k)) map.set(k, t);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [mistakes]);
+
   const filteredMistakes = useMemo(() => {
     return mistakes.filter((m) => {
+      const mTopic = getMistakeTopic(m);
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (skillFilter !== 'all' && m.skill !== skillFilter) return false;
       if (sectionFilter !== 'all' && m.sectionNumber !== sectionFilter) return false;
+      if (topicFilter !== 'all' && topicKey(mTopic) !== topicKey(topicFilter)) return false;
       if (normalizedQuery) {
-        const haystack = `${m.prompt} ${m.assignmentTitle} ${m.skill} ${m.difficulty} ${m.explanation}`.toLowerCase();
+        const haystack = `${m.prompt} ${m.assignmentTitle} ${m.skill} ${m.difficulty} ${mTopic} ${m.studyNote ?? ''} ${m.explanation}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [mistakes, statusFilter, skillFilter, sectionFilter, normalizedQuery]);
+  }, [mistakes, statusFilter, skillFilter, sectionFilter, topicFilter, normalizedQuery]);
+
+  const topicStudyGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      { topic: string; pending: MistakeRecord[]; cleared: MistakeRecord[] }
+    >();
+    const hasNarrowingFilter =
+      skillFilter !== 'all' ||
+      sectionFilter !== 'all' ||
+      topicFilter !== 'all' ||
+      normalizedQuery.length > 0;
+    const sourceList =
+      filteredMistakes.length > 0
+        ? filteredMistakes
+        : statusFilter === 'unresolved' && unresolvedCount === 0 && !hasNarrowingFilter
+          ? mistakes
+          : [];
+    for (const m of sourceList) {
+      const t = getMistakeTopic(m);
+      const k = topicKey(t);
+      const bucket = groups.get(k) ?? { topic: t, pending: [], cleared: [] };
+      if (m.status === 'unresolved') bucket.pending.push(m);
+      else bucket.cleared.push(m);
+      groups.set(k, bucket);
+    }
+    return Array.from(groups.values())
+      .map((g) => ({
+        ...g,
+        resources: resolveTopicResources(g.topic, { bank, topicMaterials }, mistakes),
+      }))
+      .sort((a, b) => b.pending.length - a.pending.length || a.topic.localeCompare(b.topic));
+  }, [
+    filteredMistakes,
+    mistakes,
+    bank,
+    topicMaterials,
+    statusFilter,
+    unresolvedCount,
+    skillFilter,
+    sectionFilter,
+    topicFilter,
+    normalizedQuery,
+  ]);
 
   const pendingFiltered = filteredMistakes.filter((m) => m.status === 'unresolved');
 
@@ -370,8 +435,132 @@ export function MistakesView({
               <option value="3">Section 3 (Hard)</option>
             </select>
           </div>
+
+          <div className="field-group">
+            <label htmlFor="filter-mistake-topic">Topic</label>
+            <select
+              id="filter-mistake-topic"
+              className="field-control"
+              value={topicFilter}
+              onChange={(e) => setTopicFilter(e.target.value)}
+            >
+              <option value="all">All Topics ({availableTopics.length})</option>
+              {availableTopics.map((topicName) => (
+                <option key={topicName} value={topicName}>
+                  {topicName}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
+
+      {mistakes.length > 0 && topicStudyGroups.length > 0 && (
+        <section className="panel-card" aria-labelledby="topic-study-hub-heading">
+          <div className="section-header-row" style={{ marginBottom: '12px' }}>
+            <div>
+              <h2 id="topic-study-hub-heading">Practice &amp; Study Material by Mistake Topic</h2>
+              <p className="muted-copy">
+                Review attached YouTube videos, study links, and notes for the topics where you made mistakes, then launch targeted practice questions.
+              </p>
+            </div>
+          </div>
+
+          <div className="topic-hub-grid">
+            {topicStudyGroups.map((group) => (
+              <article key={group.topic} className="topic-study-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                  <h3>{group.topic}</h3>
+                  <span
+                    className={`status-tag ${group.pending.length > 0 ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                  >
+                    {group.pending.length > 0
+                      ? `${group.pending.length} pending`
+                      : `${group.cleared.length} cleared`}
+                  </span>
+                </div>
+
+                {group.resources.summary && (
+                  <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                    {group.resources.summary}
+                  </p>
+                )}
+
+                {group.resources.studyNotes.length > 0 && (
+                  <div className="topic-notes-box">
+                    <strong>Study Notes:</strong>{' '}
+                    <span>{group.resources.studyNotes.join(' ')}</span>
+                  </div>
+                )}
+
+                {group.resources.links.length > 0 && (
+                  <div className="study-links-list">
+                    {group.resources.links.map((link) => {
+                      const yt = link.kind === 'youtube' ? parseYouTubeUrl(link.url) : null;
+                      return (
+                        <div key={link.url} className="study-link-item">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.85rem' }}>
+                              <strong>{link.kind === 'youtube' ? 'YouTube:' : 'Material:'}</strong>{' '}
+                              {link.title}
+                              {link.channelOrSource ? ` (${link.channelOrSource})` : ''}
+                            </span>
+                            <a
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-secondary btn-sm"
+                            >
+                              {link.kind === 'youtube' ? 'Watch Video' : 'Open Material'}
+                            </a>
+                          </div>
+                          {yt && (
+                            <details style={{ marginTop: '6px' }}>
+                              <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--accent-lime-text)', fontWeight: 600 }}>
+                                Play Video Lesson Inline
+                              </summary>
+                              <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
+                                <iframe
+                                  src={yt.embedUrl}
+                                  title={`Topic lesson: ${link.title}`}
+                                  loading="lazy"
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                  allowFullScreen
+                                />
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: 'auto' }}>
+                  {group.resources.bankQuestions.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onPracticeTopic(group.topic)}
+                    >
+                      Practice Topic ({group.resources.bankQuestions.length} Qs)
+                    </button>
+                  )}
+                  {group.pending.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-mistake btn-sm"
+                      onClick={() => onStartMistakeQuiz(group.pending)}
+                    >
+                      Clear Topic Mistakes ({group.pending.length})
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {filteredMistakes.length === 0 ? (
         <div className="empty-state-box">
@@ -388,6 +577,14 @@ export function MistakesView({
             const parsedYt = mistake.youtube ? parseYouTubeUrl(mistake.youtube.url) : null;
             const feedback = retryFeedback[mistake.id];
             const selected = selectedAnswers[mistake.id];
+            const mistakeTopic = getMistakeTopic(mistake);
+            const topicRes = resolveTopicResources(mistakeTopic, { bank, topicMaterials }, [mistake]);
+            const extraCardLinks = parsedYt
+              ? topicRes.links.filter((link) => {
+                  const linkYt = link.kind === 'youtube' ? parseYouTubeUrl(link.url) : null;
+                  return !linkYt || linkYt.videoId !== parsedYt.videoId;
+                })
+              : topicRes.links;
 
             return (
               <article
@@ -402,6 +599,7 @@ export function MistakesView({
                   >
                     {mistake.status === 'unresolved' ? 'Pending Clearance' : 'Cleared'}
                   </span>
+                  <span className="meta-label">Topic: {mistakeTopic}</span>
                   <span className="meta-label">Skill: {mistake.skill}</span>
                   <span className="meta-label">
                     Section {mistake.sectionNumber} ({mistake.difficulty})
@@ -481,6 +679,43 @@ export function MistakesView({
                     </span>
                   )}
                 </div>
+
+                {(topicRes.studyNotes.length > 0 || extraCardLinks.length > 0) && (
+                  <div className="topic-notes-box" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong>Study Material for {mistakeTopic}</strong>
+                      {topicRes.bankQuestions.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onPracticeTopic(mistakeTopic)}
+                        >
+                          Practice {mistakeTopic} ({topicRes.bankQuestions.length} Qs)
+                        </button>
+                      )}
+                    </div>
+                    {topicRes.studyNotes.length > 0 && (
+                      <p style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>
+                        {topicRes.studyNotes.join(' ')}
+                      </p>
+                    )}
+                    {extraCardLinks.length > 0 && (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {extraCardLinks.map((link) => (
+                          <a
+                            key={link.url}
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary btn-sm"
+                          >
+                            {link.kind === 'youtube' ? `YouTube: ${link.title}` : link.title}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {mistake.status === 'unresolved' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
