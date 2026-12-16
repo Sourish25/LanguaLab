@@ -6,9 +6,32 @@ export type SectionNumber = 1 | 2 | 3;
 
 export type AppRole = 'student' | 'teacher';
 
-export type StudentTab = 'home' | 'mistakes' | 'assessments';
+export type StudentTab = 'home' | 'mistakes' | 'assessments' | 'writing' | 'speaking';
 
-export type TeacherTab = 'distribute' | 'author' | 'upload' | 'bank';
+export type TeacherTab =
+  | 'distribute'
+  | 'author'
+  | 'upload'
+  | 'bank'
+  | 'writing'
+  | 'speaking'
+  | 'students';
+
+export type TeacherMessageKind = 'remark' | 'warning';
+
+export interface StudentTeacherMessage {
+  id: string;
+  studentId: string;
+  studentName: string;
+  teacherId: string;
+  teacherName: string;
+  kind: TeacherMessageKind;
+  message: string;
+  assignmentId?: string;
+  assignmentTitle?: string;
+  createdAt: string;
+  readAt?: string;
+}
 
 export type HomeFocusTab = 'overview' | 'mistakes';
 
@@ -114,6 +137,8 @@ export interface MistakeRecord {
   sectionNumber: SectionNumber;
   assignmentId: string;
   assignmentTitle: string;
+  studentId?: string;
+  studentName?: string;
   prompt: string;
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
@@ -130,6 +155,20 @@ export interface MistakeRecord {
   clearedAt?: string;
 }
 
+export interface QuestionAttemptDetail {
+  questionId: string;
+  sectionNumber: SectionNumber;
+  skill: ActiveSkill;
+  difficulty: Difficulty;
+  topic: string;
+  prompt: string;
+  options: [string, string, string, string];
+  selectedIndex: -1 | 0 | 1 | 2 | 3;
+  correctIndex: 0 | 1 | 2 | 3;
+  isCorrect: boolean;
+  timeSpentMs: number;
+}
+
 export interface SectionResultSummary {
   sectionNumber: SectionNumber;
   difficulty: Difficulty;
@@ -144,13 +183,18 @@ export interface TestAttempt {
   id: string;
   assignmentId: string;
   assignmentTitle: string;
+  studentId?: string;
+  studentName?: string;
+  studentHandle?: string;
   startedAt: string;
   completedAt: string;
+  totalDurationMs?: number;
   totalQuestions: number;
   correctCount: number;
   wrongCount: number;
   questionIds: string[];
   wrongQuestionIds: string[];
+  questionDetails?: QuestionAttemptDetail[];
   sectionSummaries: SectionResultSummary[];
 }
 
@@ -168,6 +212,68 @@ export interface ReminderSettings {
   snoozedUntil?: string;
 }
 
+export interface WritingPrompt {
+  id: string;
+  topic: string;
+  instructions: string;
+  minWords: number;
+  maxWords: number;
+  createdBy: 'curriculum' | 'teacher';
+  teacherId?: string;
+  teacherName?: string;
+  createdAt: string;
+}
+
+export interface WritingSubmission {
+  id: string;
+  promptId: string;
+  topic: string;
+  minWords: number;
+  maxWords: number;
+  studentId?: string;
+  studentName: string;
+  studentHandle?: string;
+  responseText: string;
+  wordCount: number;
+  timeSpentMs: number;
+  submittedAt: string;
+  teacherFeedback?: string;
+  reviewedAt?: string;
+}
+
+export interface SpeakingParagraph {
+  id: string;
+  title: string;
+  topic: string;
+  paragraph: string;
+  cueNote?: string;
+  createdBy: 'curriculum' | 'teacher';
+  teacherId?: string;
+  teacherName?: string;
+  createdAt: string;
+}
+
+export interface SpeakingAttempt {
+  id: string;
+  paragraphId: string;
+  title: string;
+  topic: string;
+  targetParagraph: string;
+  spokenTranscript: string;
+  targetWordCount: number;
+  matchedWordCount: number;
+  accuracyPercent: number | null;
+  durationMs: number;
+  wordsPerMinute: number | null;
+  recognitionUsed: boolean;
+  studentId?: string;
+  studentName: string;
+  studentHandle?: string;
+  submittedAt: string;
+  teacherFeedback?: string;
+  reviewedAt?: string;
+}
+
 export interface LanguaLabState {
   schemaVersion: number;
   classroomName: string;
@@ -179,8 +285,16 @@ export interface LanguaLabState {
   attempts: TestAttempt[];
   seenQuestionIds: string[];
   skillStats: Record<ActiveSkill, SkillProgressRecord>;
+  skillStatsByStudent?: Record<string, Record<ActiveSkill, SkillProgressRecord>>;
+  seenQuestionIdsByStudent?: Record<string, string[]>;
   reminderSettings: ReminderSettings;
   integrityBlockedCount: number;
+  integrityBlockedByStudent?: Record<string, number>;
+  teacherMessages: StudentTeacherMessage[];
+  writingPrompts: WritingPrompt[];
+  writingSubmissions: WritingSubmission[];
+  speakingParagraphs: SpeakingParagraph[];
+  speakingAttempts: SpeakingAttempt[];
 }
 
 export interface SkillLevelReport {

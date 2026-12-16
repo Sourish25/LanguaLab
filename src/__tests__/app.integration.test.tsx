@@ -3,12 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
 
+async function signInWithId(user: ReturnType<typeof userEvent.setup>, id: string) {
+  const input = screen.getByLabelText(/Student or Teacher ID/i);
+  await user.clear(input);
+  await user.type(input, id);
+  await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+}
+
 async function signInAsDemoStudent(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: /Demo Student/i }));
+  await signInWithId(user, 'STU-1001');
 }
 
 async function signInAsDemoTeacher(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: /Demo Teacher/i }));
+  await signInWithId(user, 'TCH-1001');
 }
 
 function expectNoEmDashesInUi() {
@@ -25,14 +32,17 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: /Sign In to LanguaLab/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Classroom Bank Readiness/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Classroom Bank Readiness/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Demo Working IDs/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Demo Student/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Demo Teacher/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: /Workspace role/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Student workspace/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Teacher workspace/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Color theme/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sign Out/i })).not.toBeInTheDocument();
-    expect(screen.getByText('STU-1001')).toBeInTheDocument();
-    expect(screen.getByText('TCH-1001')).toBeInTheDocument();
+    expect(screen.queryByText('STU-1001')).not.toBeInTheDocument();
+    expect(screen.queryByText('TCH-1001')).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
@@ -60,7 +70,9 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: 'Vocabulary' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Listening' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Reading' })).toBeInTheDocument();
-    expect(screen.getByText(/Speaking and Writing modules will be added/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Speaking and Writing modules will be added/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Classroom 3-Section Assessments/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Writing & Speaking Practice/i })).toBeInTheDocument();
     expect(screen.getAllByText('0 / 4')).toHaveLength(4);
 
     const homeTabs = screen.getByRole('tablist', { name: /Home workspace tabs/i });
@@ -138,6 +150,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await signInAsDemoStudent(user);
 
     const target = screen.getByRole('heading', { name: /Skill Proficiency Levels/i });
+    const topHeader = document.querySelector('.top-header') as HTMLElement;
+    expect(within(topHeader).queryByText(/Copy-Paste Blocked/i)).not.toBeInTheDocument();
 
     let copyEvt!: Event;
     act(() => {
@@ -469,6 +483,9 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInAsDemoStudent(user);
+    expect(screen.queryByRole('heading', { name: 'Friday 3-Tier Sprint' })).not.toBeInTheDocument();
+    const studentNav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(studentNav).getByRole('button', { name: /Assessments/i }));
     expect(screen.getByRole('heading', { name: 'Friday 3-Tier Sprint' })).toBeInTheDocument();
   });
 
@@ -540,6 +557,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Reset dashboard filters/i }));
     expect(screen.getByRole('heading', { name: 'Grammar' })).toBeInTheDocument();
 
+    const studentNav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(studentNav).getByRole('button', { name: /Assessments/i }));
     await user.selectOptions(screen.getByLabelText(/^Status:/i), 'blocked');
     expect(screen.getByRole('heading', { name: /No Assessments Match Current Filters/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Reset Filters/i }));
@@ -569,5 +588,70 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.queryByText(/Showing 100 question\(s\)/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Clear search filter/i }));
     expect(screen.getByText(/Showing 100 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+  });
+
+  it('shows live question timers, records per-question student timings for the teacher, and delivers teacher remarks & warnings to the target student', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await signInAsDemoStudent(user);
+    await user.click(screen.getByRole('button', { name: /Practice Grammar/i }));
+
+    // Verify timer is visible on the first question and remains visible on subsequent questions.
+    expect(screen.getByTestId('question-timer')).toHaveTextContent(/Timer:\s*\d{2}:\d{2}/i);
+    await user.click(screen.getAllByRole('radio')[0]);
+    await user.click(screen.getByRole('button', { name: /Next Question/i }));
+    expect(screen.getByTestId('question-timer')).toHaveTextContent(/Timer:\s*\d{2}:\d{2}/i);
+    await user.click(screen.getAllByRole('radio')[1]);
+
+    await user.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    await user.click(screen.getByRole('button', { name: /Submit \(4 blank\)/i }));
+    expect(screen.getByText(/Total Time Taken/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Back to Home Dashboard/i }));
+
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
+    await signInAsDemoTeacher(user);
+
+    await user.click(screen.getByRole('tab', { name: /Student Reports & Remarks \(1\)/i }));
+    expect(screen.getByRole('heading', { name: /Student Performance, Question Timing & Teacher Feedback/i })).toBeInTheDocument();
+    expect(screen.getByText(/Grammar 3-Section Drill/i)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Per-question timing for Grammar 3-Section Drill/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/\d{2}:\d{2} \(\d+s\)/).length).toBeGreaterThanOrEqual(6);
+    expectNoEmDashesInUi();
+
+    // Send a warning to STU-1001 and a remark to STU-1002
+    await user.selectOptions(screen.getByLabelText(/^Student$/i), 'STU-1001');
+    await user.selectOptions(screen.getByLabelText(/Message Type/i), 'warning');
+    fireEvent.change(screen.getByLabelText(/Warning Message/i), {
+      target: { value: 'Please take time to read all 4 options carefully.' },
+    });
+    await user.click(screen.getByRole('button', { name: /Send Warning to Student/i }));
+    expect(screen.getByText(/Sent warning to Demo Student \(STU-1001\)/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/^Student$/i), 'STU-1002');
+    await user.selectOptions(screen.getByLabelText(/Message Type/i), 'remark');
+    fireEvent.change(screen.getByLabelText(/Remark Message/i), {
+      target: { value: 'Great progress on your vocabulary drills.' },
+    });
+    await user.click(screen.getByRole('button', { name: /Share Remark with Student/i }));
+    expect(screen.getByText(/Sent remark to Student 1002 \(STU-1002\)/i)).toBeInTheDocument();
+
+    // Sign in as STU-1001 and verify they see their warning (and NOT STU-1002's remark)
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
+    await signInWithId(user, 'STU-1001');
+    expect(screen.getByRole('heading', { name: /Teacher Remarks & Warnings/i })).toBeInTheDocument();
+    expect(screen.getByText('Please take time to read all 4 options carefully.')).toBeInTheDocument();
+    expect(screen.queryByText('Great progress on your vocabulary drills.')).not.toBeInTheDocument();
+    expectNoEmDashesInUi();
+
+    // Acknowledge the warning and confirm Teacher sees "Read by student"
+    await user.click(screen.getByRole('button', { name: /^Acknowledge$/i }));
+    expect(screen.queryByRole('button', { name: /^Acknowledge$/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
+    await signInAsDemoTeacher(user);
+    await user.click(screen.getByRole('tab', { name: /Student Reports & Remarks/i }));
+    expect(screen.getByText('Read by student')).toBeInTheDocument();
+    expect(screen.getByText('Unread')).toBeInTheDocument();
   });
 });

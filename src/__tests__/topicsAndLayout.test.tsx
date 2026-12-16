@@ -14,6 +14,13 @@ function expectNoEmDashesInUi() {
   expect(document.body.textContent ?? '').not.toContain('\u2014');
 }
 
+async function signInWithId(user: ReturnType<typeof userEvent.setup>, id: string) {
+  const input = screen.getByLabelText(/Student or Teacher ID/i);
+  await user.clear(input);
+  await user.type(input, id);
+  await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
+}
+
 describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Progress', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -79,7 +86,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    await user.click(screen.getByRole('button', { name: /Demo Student/i }));
+    await signInWithId(user, 'STU-1001');
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
 
     const progressHeading = screen.getByRole('heading', { name: /3-Section Progress/i });
@@ -97,7 +104,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await user.click(screen.getByRole('button', { name: /Demo Teacher/i }));
+    await signInWithId(user, 'TCH-1001');
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Classroom LL-/i)).not.toBeInTheDocument();
   });
@@ -106,7 +113,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const user = userEvent.setup({ delay: null });
     const firstRender = render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Demo Teacher/i }));
+    await signInWithId(user, 'TCH-1001');
     await user.click(screen.getByRole('tab', { name: /Set Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
@@ -191,7 +198,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     firstRender.unmount();
 
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /Demo Student/i }));
+    await signInWithId(user, 'STU-1001');
 
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Mistakes/i }));
@@ -337,7 +344,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /Demo Teacher/i }));
+    await signInWithId(user, 'TCH-1001');
     await user.click(screen.getByRole('tab', { name: /Set Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
@@ -427,7 +434,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const loginGrid = loginShell.querySelector('.login-hero-grid')!;
     expect(loginGrid.contains(loginTopbar)).toBe(false);
 
-    await user.click(screen.getByRole('button', { name: /Demo Student/i }));
+    await signInWithId(user, 'STU-1001');
 
     // Student Home, Mistakes, Assessments, TestRunner: .top-header and .workspace-rail sit outside .main-container
     const assertFixedChrome = () => {

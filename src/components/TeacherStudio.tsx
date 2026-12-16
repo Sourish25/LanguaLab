@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildAccessCredential, generateNextAccessId } from '../domain/accessIds';
+import type { SendTeacherMessagePayload } from '../domain/actions';
 import {
   exportQuestionsToJson,
   parseTeacherUpload,
@@ -16,6 +17,11 @@ import {
   resolveTopicResources,
   validateStudyUrl,
 } from '../domain/topics';
+import { formatDurationLabel } from '../domain/time';
+import {
+  countWords,
+  validateWordLimitRange,
+} from '../domain/writingSpeaking';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
   AccessCredential,
@@ -25,13 +31,16 @@ import type {
   Difficulty,
   LanguaLabState,
   Question,
+  SpeakingParagraph,
   StudyLink,
   TeacherTab,
   TopicMaterial,
   UserSession,
+  WritingPrompt,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ResetFiltersIcon } from './Icons';
+import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 
 export interface TeacherStudioProps {
   state: LanguaLabState;
@@ -48,6 +57,14 @@ export interface TeacherStudioProps {
   onDeleteAssignment: (assignmentId: string) => void;
   onAddAccessId: (credential: AccessCredential) => void;
   onRemoveAccessId: (credentialId: string) => void;
+  onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
+  onRemoveTeacherMessage: (messageId: string) => void;
+  onAddWritingPrompt: (prompt: WritingPrompt) => void;
+  onRemoveWritingPrompt: (promptId: string) => void;
+  onReviewWritingSubmission: (submissionId: string, feedback: string) => void;
+  onAddSpeakingParagraph: (paragraph: SpeakingParagraph) => void;
+  onRemoveSpeakingParagraph: (paragraphId: string) => void;
+  onReviewSpeakingAttempt: (attemptId: string, feedback: string) => void;
 }
 
 interface DraftSetQuestion {
@@ -82,7 +99,15 @@ function createEmptySetQuestion(): DraftSetQuestion {
   };
 }
 
-const TEACHER_TABS: readonly TeacherTab[] = ['distribute', 'author', 'upload', 'bank'];
+const TEACHER_TABS: readonly TeacherTab[] = [
+  'distribute',
+  'author',
+  'upload',
+  'bank',
+  'writing',
+  'speaking',
+  'students',
+];
 
 export function TeacherStudio({
   state,
@@ -99,6 +124,14 @@ export function TeacherStudio({
   onDeleteAssignment,
   onAddAccessId,
   onRemoveAccessId,
+  onSendTeacherMessage,
+  onRemoveTeacherMessage,
+  onAddWritingPrompt,
+  onRemoveWritingPrompt,
+  onReviewWritingSubmission,
+  onAddSpeakingParagraph,
+  onRemoveSpeakingParagraph,
+  onReviewSpeakingAttempt,
 }: TeacherStudioProps) {
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
@@ -171,6 +204,24 @@ export function TeacherStudio({
   const [newIdCustom, setNewIdCustom] = useState('');
   const [idFeedback, setIdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const [writingTopic, setWritingTopic] = useState('');
+  const [writingInstructions, setWritingInstructions] = useState('');
+  const [writingMinWords, setWritingMinWords] = useState('50');
+  const [writingMaxWords, setWritingMaxWords] = useState('150');
+  const [writingFeedbackMsg, setWritingFeedbackMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [writingReviewDrafts, setWritingReviewDrafts] = useState<Record<string, string>>({});
+  const [writingReviewNotice, setWritingReviewNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [deleteWritingTarget, setDeleteWritingTarget] = useState<WritingPrompt | null>(null);
+
+  const [speakingTitle, setSpeakingTitle] = useState('');
+  const [speakingTopic, setSpeakingTopic] = useState('');
+  const [speakingParagraphText, setSpeakingParagraphText] = useState('');
+  const [speakingCueNote, setSpeakingCueNote] = useState('');
+  const [speakingFeedbackMsg, setSpeakingFeedbackMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [speakingReviewDrafts, setSpeakingReviewDrafts] = useState<Record<string, string>>({});
+  const [speakingReviewNotice, setSpeakingReviewNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [deleteSpeakingTarget, setDeleteSpeakingTarget] = useState<SpeakingParagraph | null>(null);
 
   const resetAuthorForm = () => {
     setQSkill('grammar');
@@ -991,6 +1042,134 @@ export function TeacherStudio({
     }
   };
 
+  const handlePublishWritingPrompt = (event: React.FormEvent) => {
+    event.preventDefault();
+    setWritingFeedbackMsg(null);
+    const cleanTopic = writingTopic.trim();
+    const cleanInstructions = writingInstructions.trim();
+    if (cleanTopic.length < 3) {
+      setWritingFeedbackMsg({ ok: false, text: 'Enter a writing topic (at least 3 characters).' });
+      return;
+    }
+    if (cleanInstructions.length < 5) {
+      setWritingFeedbackMsg({
+        ok: false,
+        text: 'Enter clear writing instructions or prompt guidance (at least 5 characters).',
+      });
+      return;
+    }
+    if (writingMinWords.trim() === '' || writingMaxWords.trim() === '') {
+      setWritingFeedbackMsg({ ok: false, text: 'Enter both minimum and maximum word limits.' });
+      return;
+    }
+    const minVal = Number(writingMinWords);
+    const maxVal = Number(writingMaxWords);
+    if (!Number.isInteger(minVal) || !Number.isInteger(maxVal)) {
+      setWritingFeedbackMsg({ ok: false, text: 'Word limits must be whole numbers.' });
+      return;
+    }
+    const rangeError = validateWordLimitRange(minVal, maxVal);
+    if (rangeError) {
+      setWritingFeedbackMsg({ ok: false, text: rangeError });
+      return;
+    }
+    if (maxVal > 2000) {
+      setWritingFeedbackMsg({ ok: false, text: 'Maximum word limit cannot exceed 2000 words.' });
+      return;
+    }
+
+    const prompt: WritingPrompt = {
+      id: `write-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      topic: cleanTopic,
+      instructions: cleanInstructions,
+      minWords: minVal,
+      maxWords: maxVal,
+      createdBy: 'teacher',
+      teacherId: session.accessId ?? 'TCH-1001',
+      teacherName: session.displayName,
+      createdAt: new Date().toISOString(),
+    };
+    onAddWritingPrompt(prompt);
+    setWritingTopic('');
+    setWritingInstructions('');
+    setWritingFeedbackMsg({
+      ok: true,
+      text: `Published writing topic "${prompt.topic}" (${prompt.minWords}-${prompt.maxWords} words) to Student Writing Practice.`,
+    });
+  };
+
+  const handlePublishSpeakingParagraph = (event: React.FormEvent) => {
+    event.preventDefault();
+    setSpeakingFeedbackMsg(null);
+    const cleanTitle = speakingTitle.trim();
+    const cleanTopic = speakingTopic.trim() || 'Read-Aloud Practice';
+    const cleanParagraph = speakingParagraphText.trim();
+    if (cleanTitle.length < 3) {
+      setSpeakingFeedbackMsg({ ok: false, text: 'Enter a paragraph title (at least 3 characters).' });
+      return;
+    }
+    if (cleanParagraph.length < 15) {
+      setSpeakingFeedbackMsg({
+        ok: false,
+        text: 'Enter a full paragraph for students to read out loud (at least 15 characters).',
+      });
+      return;
+    }
+
+    const paragraph: SpeakingParagraph = {
+      id: `speak-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      topic: cleanTopic,
+      paragraph: cleanParagraph,
+      ...(speakingCueNote.trim() ? { cueNote: speakingCueNote.trim() } : {}),
+      createdBy: 'teacher',
+      teacherId: session.accessId ?? 'TCH-1001',
+      teacherName: session.displayName,
+      createdAt: new Date().toISOString(),
+    };
+    onAddSpeakingParagraph(paragraph);
+    setSpeakingTitle('');
+    setSpeakingTopic('');
+    setSpeakingParagraphText('');
+    setSpeakingCueNote('');
+    setSpeakingFeedbackMsg({
+      ok: true,
+      text: `Published speaking paragraph "${paragraph.title}" (${countWords(paragraph.paragraph)} words) to Student Speaking Practice.`,
+    });
+  };
+
+  const filteredWritingPrompts = useMemo(() => {
+    const list = state.writingPrompts ?? [];
+    if (!normalizedQuery) return list;
+    return list.filter((p) =>
+      `${p.topic} ${p.instructions} ${p.teacherName ?? ''}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.writingPrompts, normalizedQuery]);
+
+  const filteredWritingSubmissions = useMemo(() => {
+    const list = state.writingSubmissions ?? [];
+    if (!normalizedQuery) return list;
+    return list.filter((s) =>
+      `${s.topic} ${s.studentName} ${s.studentId ?? ''} ${s.responseText}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.writingSubmissions, normalizedQuery]);
+
+  const filteredSpeakingParagraphs = useMemo(() => {
+    const list = state.speakingParagraphs ?? [];
+    if (!normalizedQuery) return list;
+    return list.filter((p) =>
+      `${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.speakingParagraphs, normalizedQuery]);
+
+  const filteredSpeakingAttempts = useMemo(() => {
+    const list = state.speakingAttempts ?? [];
+    if (!normalizedQuery) return list;
+    return list.filter((a) =>
+      `${a.title} ${a.topic} ${a.studentName} ${a.studentId ?? ''} ${a.spokenTranscript}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.speakingAttempts, normalizedQuery]);
+
   const isEditing = editingQuestionId !== null;
 
   return (
@@ -1162,6 +1341,45 @@ export function TeacherStudio({
             onClick={() => onChangeTab('bank')}
           >
             Question Bank ({state.bank.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="t-tab-writing"
+            aria-controls="t-panel-writing"
+            className="tab-btn"
+            aria-selected={activeTab === 'writing'}
+            tabIndex={activeTab === 'writing' ? 0 : -1}
+            onKeyDown={(e) => handleTabKeyDown(e, 'writing')}
+            onClick={() => onChangeTab('writing')}
+          >
+            Writing ({(state.writingPrompts ?? []).length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="t-tab-speaking"
+            aria-controls="t-panel-speaking"
+            className="tab-btn"
+            aria-selected={activeTab === 'speaking'}
+            tabIndex={activeTab === 'speaking' ? 0 : -1}
+            onKeyDown={(e) => handleTabKeyDown(e, 'speaking')}
+            onClick={() => onChangeTab('speaking')}
+          >
+            Speaking ({(state.speakingParagraphs ?? []).length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="t-tab-students"
+            aria-controls="t-panel-students"
+            className="tab-btn"
+            aria-selected={activeTab === 'students'}
+            tabIndex={activeTab === 'students' ? 0 : -1}
+            onKeyDown={(e) => handleTabKeyDown(e, 'students')}
+            onClick={() => onChangeTab('students')}
+          >
+            Student Reports &amp; Remarks ({state.attempts.length})
           </button>
         </div>
 
@@ -2690,6 +2908,568 @@ export function TeacherStudio({
             )}
           </div>
         )}
+
+        {activeTab === 'writing' && (
+          <div id="t-panel-writing" role="tabpanel" aria-labelledby="t-tab-writing" className="teacher-grid">
+            <form
+              onSubmit={handlePublishWritingPrompt}
+              data-teacher-editor="true"
+              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+            >
+              <h2>Set Writing Topic &amp; Word Limit</h2>
+              <p className="muted-copy">
+                Create writing practice topics with clear minimum and maximum word limits for students.
+              </p>
+
+              <div className="field-group">
+                <label htmlFor="teacher-writing-topic">Writing Topic</label>
+                <input
+                  id="teacher-writing-topic"
+                  type="text"
+                  className="field-control"
+                  value={writingTopic}
+                  onChange={(e) => setWritingTopic(e.target.value)}
+                  placeholder="e.g., Remote Learning vs Classroom Study"
+                  required
+                />
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="teacher-writing-instructions">Writing Instructions / Prompt</label>
+                <textarea
+                  id="teacher-writing-instructions"
+                  className="field-control"
+                  style={{ minBlockSize: '96px' }}
+                  value={writingInstructions}
+                  onChange={(e) => setWritingInstructions(e.target.value)}
+                  placeholder="Explain what students should argue, compare, or describe..."
+                  required
+                />
+              </div>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="teacher-writing-min">Minimum Words</label>
+                  <input
+                    id="teacher-writing-min"
+                    type="number"
+                    min={0}
+                    max={2000}
+                    className="field-control"
+                    value={writingMinWords}
+                    onChange={(e) => setWritingMinWords(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="teacher-writing-max">Maximum Words</label>
+                  <input
+                    id="teacher-writing-max"
+                    type="number"
+                    min={1}
+                    max={2000}
+                    className="field-control"
+                    value={writingMaxWords}
+                    onChange={(e) => setWritingMaxWords(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {writingFeedbackMsg && (
+                <p
+                  role="status"
+                  className={writingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                >
+                  {writingFeedbackMsg.text}
+                </p>
+              )}
+
+              <div>
+                <button type="submit" className="btn btn-primary">
+                  Publish Writing Topic
+                </button>
+              </div>
+            </form>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <h2>Published Writing Topics ({filteredWritingPrompts.length})</h2>
+              {filteredWritingPrompts.length === 0 ? (
+                <div className="empty-state-box">
+                  <h3>No Writing Topics Published</h3>
+                  <p className="muted-copy">
+                    Use the form on the left to add a writing topic and word limit.
+                  </p>
+                </div>
+              ) : (
+                filteredWritingPrompts.map((prompt) => (
+                  <article
+                    key={prompt.id}
+                    style={{
+                      padding: '16px',
+                      borderRadius: 'var(--radius-tile)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-card-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong>{prompt.topic}</strong>
+                      <span className="status-tag status-tag-neutral">
+                        {prompt.minWords}-{prompt.maxWords} words
+                      </span>
+                    </div>
+                    <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                      {prompt.instructions}
+                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span className="meta-label" style={{ fontSize: '0.74rem' }}>
+                        {prompt.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setDeleteWritingTarget(prompt)}
+                      >
+                        Remove Topic
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+
+              <h3 style={{ marginTop: '8px' }}>
+                Student Writing Submissions ({filteredWritingSubmissions.length})
+              </h3>
+              {filteredWritingSubmissions.length === 0 ? (
+                <div className="empty-state-box">
+                  <h4>No Student Writing Submissions Yet</h4>
+                  <p className="muted-copy">
+                    Student responses and word counts will appear here once submitted.
+                  </p>
+                </div>
+              ) : (
+                filteredWritingSubmissions.map((sub) => {
+                  const draftFb = writingReviewDrafts[sub.id] ?? sub.teacherFeedback ?? '';
+                  return (
+                    <article
+                      key={sub.id}
+                      style={{
+                        padding: '16px',
+                        borderRadius: 'var(--radius-tile)',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-card-hover)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <strong>{sub.topic}</strong>
+                          <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                            {sub.studentName} ({sub.studentId || 'Student'}) ·{' '}
+                            {formatDurationLabel(sub.timeSpentMs)} ·{' '}
+                            {new Date(sub.submittedAt).toLocaleString()}
+                          </div>
+                        </div>
+                        <span className="status-tag status-tag-passed">
+                          {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
+                        </span>
+                      </div>
+                      <p
+                        style={{
+                          fontSize: '0.88rem',
+                          color: 'var(--text-primary)',
+                          whiteSpace: 'pre-wrap',
+                          background: 'var(--bg-pill)',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-control)',
+                        }}
+                      >
+                        {sub.responseText}
+                      </p>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <label className="visually-hidden" htmlFor={`writing-fb-${sub.id}`}>
+                          Feedback for {sub.studentName} on {sub.topic}
+                        </label>
+                        <input
+                          id={`writing-fb-${sub.id}`}
+                          type="text"
+                          className="field-control"
+                          style={{ flex: '1 1 220px' }}
+                          value={draftFb}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setWritingReviewDrafts((prev) => ({ ...prev, [sub.id]: nextVal }));
+                            if (writingReviewNotice[sub.id]) {
+                              setWritingReviewNotice((prev) => {
+                                const copy = { ...prev };
+                                delete copy[sub.id];
+                                return copy;
+                              });
+                            }
+                          }}
+                          placeholder="Add teacher feedback on structure, grammar, or vocabulary..."
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            const trimmed = draftFb.trim();
+                            if (!trimmed) {
+                              setWritingReviewNotice((prev) => ({
+                                ...prev,
+                                [sub.id]: { ok: false, text: 'Enter feedback before saving.' },
+                              }));
+                              return;
+                            }
+                            onReviewWritingSubmission(sub.id, trimmed);
+                            setWritingReviewNotice((prev) => ({
+                              ...prev,
+                              [sub.id]: { ok: true, text: 'Feedback saved for student.' },
+                            }));
+                          }}
+                        >
+                          Save Feedback
+                        </button>
+                      </div>
+                      {writingReviewNotice[sub.id] ? (
+                        <p
+                          role="status"
+                          className={
+                            writingReviewNotice[sub.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
+                          }
+                          style={{ fontSize: '0.82rem' }}
+                        >
+                          {writingReviewNotice[sub.id].text}
+                        </p>
+                      ) : (
+                        sub.reviewedAt && (
+                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                            Reviewed {new Date(sub.reviewedAt).toLocaleString()}
+                          </span>
+                        )
+                      )}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'speaking' && (
+          <div id="t-panel-speaking" role="tabpanel" aria-labelledby="t-tab-speaking" className="teacher-grid">
+            <form
+              onSubmit={handlePublishSpeakingParagraph}
+              data-teacher-editor="true"
+              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+            >
+              <h2>Set Speaking Read-Aloud Paragraph</h2>
+              <p className="muted-copy">
+                Provide a paragraph for students to practice reading out loud with word accuracy and pace feedback.
+              </p>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="teacher-speaking-title">Paragraph Title</label>
+                  <input
+                    id="teacher-speaking-title"
+                    type="text"
+                    className="field-control"
+                    value={speakingTitle}
+                    onChange={(e) => setSpeakingTitle(e.target.value)}
+                    placeholder="e.g., Pronunciation: Renewable Energy"
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="teacher-speaking-topic">Topic</label>
+                  <input
+                    id="teacher-speaking-topic"
+                    type="text"
+                    className="field-control"
+                    value={speakingTopic}
+                    onChange={(e) => setSpeakingTopic(e.target.value)}
+                    placeholder="e.g., Environment & Science"
+                  />
+                </div>
+              </div>
+
+              <div className="field-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <label htmlFor="teacher-speaking-paragraph">Paragraph to Read Out Loud</label>
+                  <span className="meta-label" style={{ fontSize: '0.74rem' }}>
+                    {countWords(speakingParagraphText)} words
+                  </span>
+                </div>
+                <textarea
+                  id="teacher-speaking-paragraph"
+                  className="field-control"
+                  style={{ minBlockSize: '120px' }}
+                  value={speakingParagraphText}
+                  onChange={(e) => setSpeakingParagraphText(e.target.value)}
+                  placeholder="Enter the paragraph students will read out loud..."
+                  required
+                />
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="teacher-speaking-cue">Pronunciation / Delivery Cue (Optional)</label>
+                <input
+                  id="teacher-speaking-cue"
+                  type="text"
+                  className="field-control"
+                  value={speakingCueNote}
+                  onChange={(e) => setSpeakingCueNote(e.target.value)}
+                  placeholder="e.g., Pause at commas and stress multi-syllable nouns."
+                />
+              </div>
+
+              {speakingFeedbackMsg && (
+                <p
+                  role="status"
+                  className={speakingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                >
+                  {speakingFeedbackMsg.text}
+                </p>
+              )}
+
+              <div>
+                <button type="submit" className="btn btn-primary">
+                  Publish Speaking Paragraph
+                </button>
+              </div>
+            </form>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <h2>Published Speaking Paragraphs ({filteredSpeakingParagraphs.length})</h2>
+              {filteredSpeakingParagraphs.length === 0 ? (
+                <div className="empty-state-box">
+                  <h3>No Speaking Paragraphs Published</h3>
+                  <p className="muted-copy">
+                    Add a paragraph on the left for students to read out loud.
+                  </p>
+                </div>
+              ) : (
+                filteredSpeakingParagraphs.map((item) => (
+                  <article
+                    key={item.id}
+                    style={{
+                      padding: '16px',
+                      borderRadius: 'var(--radius-tile)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-card-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong>{item.title}</strong>
+                      <span className="status-tag status-tag-neutral">
+                        {item.topic} · {countWords(item.paragraph)} words
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                      {item.paragraph}
+                    </p>
+                    {item.cueNote && (
+                      <p className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        Cue: {item.cueNote}
+                      </p>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span className="meta-label" style={{ fontSize: '0.74rem' }}>
+                        {item.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setDeleteSpeakingTarget(item)}
+                      >
+                        Remove Paragraph
+                      </button>
+                    </div>
+                  </article>
+                ))
+              )}
+
+              <h3 style={{ marginTop: '8px' }}>
+                Student Speaking Practice Logs ({filteredSpeakingAttempts.length})
+              </h3>
+              {filteredSpeakingAttempts.length === 0 ? (
+                <div className="empty-state-box">
+                  <h4>No Speaking Sessions Recorded Yet</h4>
+                  <p className="muted-copy">
+                    Student read-aloud logs, pace, and spoken transcripts appear here.
+                  </p>
+                </div>
+              ) : (
+                filteredSpeakingAttempts.map((att) => {
+                  const draftFb = speakingReviewDrafts[att.id] ?? att.teacherFeedback ?? '';
+                  return (
+                    <article
+                      key={att.id}
+                      style={{
+                        padding: '16px',
+                        borderRadius: 'var(--radius-tile)',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-card-hover)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <strong>{att.title}</strong>
+                          <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                            {att.studentName} ({att.studentId || 'Student'}) ·{' '}
+                            {formatDurationLabel(att.durationMs)}
+                            {att.wordsPerMinute !== null ? ` · ${att.wordsPerMinute} WPM` : ''} ·{' '}
+                            {new Date(att.submittedAt).toLocaleString()}
+                          </div>
+                        </div>
+                        <span
+                          className={`status-tag ${
+                            att.accuracyPercent === null
+                              ? 'status-tag-neutral'
+                              : att.accuracyPercent >= 60
+                                ? 'status-tag-passed'
+                                : 'status-tag-blocked'
+                          }`}
+                        >
+                          {att.accuracyPercent !== null
+                            ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
+                            : 'Timed Read-Aloud'}
+                        </span>
+                      </div>
+                      {att.spokenTranscript && (
+                        <p
+                          style={{
+                            fontSize: '0.86rem',
+                            color: 'var(--text-primary)',
+                            background: 'var(--bg-pill)',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-control)',
+                          }}
+                        >
+                          <strong>Spoken transcript:</strong> {att.spokenTranscript}
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <label className="visually-hidden" htmlFor={`speaking-fb-${att.id}`}>
+                          Feedback for {att.studentName} on {att.title}
+                        </label>
+                        <input
+                          id={`speaking-fb-${att.id}`}
+                          type="text"
+                          className="field-control"
+                          style={{ flex: '1 1 220px' }}
+                          value={draftFb}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setSpeakingReviewDrafts((prev) => ({ ...prev, [att.id]: nextVal }));
+                            if (speakingReviewNotice[att.id]) {
+                              setSpeakingReviewNotice((prev) => {
+                                const copy = { ...prev };
+                                delete copy[att.id];
+                                return copy;
+                              });
+                            }
+                          }}
+                          placeholder="Add teacher feedback on pronunciation, pacing, or clarity..."
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            const trimmed = draftFb.trim();
+                            if (!trimmed) {
+                              setSpeakingReviewNotice((prev) => ({
+                                ...prev,
+                                [att.id]: { ok: false, text: 'Enter feedback before saving.' },
+                              }));
+                              return;
+                            }
+                            onReviewSpeakingAttempt(att.id, trimmed);
+                            setSpeakingReviewNotice((prev) => ({
+                              ...prev,
+                              [att.id]: { ok: true, text: 'Feedback saved for student.' },
+                            }));
+                          }}
+                        >
+                          Save Feedback
+                        </button>
+                      </div>
+                      {speakingReviewNotice[att.id] ? (
+                        <p
+                          role="status"
+                          className={
+                            speakingReviewNotice[att.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
+                          }
+                          style={{ fontSize: '0.82rem' }}
+                        >
+                          {speakingReviewNotice[att.id].text}
+                        </p>
+                      ) : (
+                        att.reviewedAt && (
+                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                            Reviewed {new Date(att.reviewedAt).toLocaleString()}
+                          </span>
+                        )
+                      )}
+                    </article>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'students' && (
+          <TeacherStudentReportsPanel
+            state={state}
+            session={session}
+            searchQuery={searchQuery}
+            onSendTeacherMessage={onSendTeacherMessage}
+            onRemoveTeacherMessage={onRemoveTeacherMessage}
+          />
+        )}
       </section>
 
       <ConfirmDialog
@@ -2723,6 +3503,40 @@ export function TeacherStudio({
       >
         <p className="muted-copy">
           Remove "{deleteQuestionTarget?.prompt.slice(0, 90)}" from the question bank? Existing past mistake records stay preserved.
+        </p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteWritingTarget)}
+        title="Remove writing topic?"
+        confirmLabel="Remove Topic"
+        cancelLabel="Keep Topic"
+        confirmTone="mistake"
+        onConfirm={() => {
+          if (deleteWritingTarget) onRemoveWritingPrompt(deleteWritingTarget.id);
+          setDeleteWritingTarget(null);
+        }}
+        onCancel={() => setDeleteWritingTarget(null)}
+      >
+        <p className="muted-copy">
+          Remove <strong>{deleteWritingTarget?.topic}</strong> from assigned writing topics? Existing student submissions stay preserved.
+        </p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteSpeakingTarget)}
+        title="Remove speaking paragraph?"
+        confirmLabel="Remove Paragraph"
+        cancelLabel="Keep Paragraph"
+        confirmTone="mistake"
+        onConfirm={() => {
+          if (deleteSpeakingTarget) onRemoveSpeakingParagraph(deleteSpeakingTarget.id);
+          setDeleteSpeakingTarget(null);
+        }}
+        onCancel={() => setDeleteSpeakingTarget(null)}
+      >
+        <p className="muted-copy">
+          Remove <strong>{deleteSpeakingTarget?.title}</strong> from speaking practice? Existing student practice logs stay preserved.
         </p>
       </ConfirmDialog>
     </div>

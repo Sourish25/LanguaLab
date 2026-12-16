@@ -1,3 +1,4 @@
+import { normalizeAccessId } from './accessIds';
 import { DIFFICULTY_WEIGHT } from './levels';
 import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
@@ -7,12 +8,78 @@ import type {
   LanguaLabState,
   MistakeRecord,
   Question,
+  QuestionAttemptDetail,
   ReminderSettings,
   SectionNumber,
   SectionResultSummary,
+  SkillProgressRecord,
+  SpeakingAttempt,
+  SpeakingParagraph,
+  StudentTeacherMessage,
+  TeacherMessageKind,
   TestAttempt,
   TopicMaterial,
+  WritingPrompt,
+  WritingSubmission,
 } from '../types/domain';
+import { countWords, evaluateSpeakingReadAloud } from './writingSpeaking';
+
+export function createEmptySkillStats(): Record<ActiveSkill, SkillProgressRecord> {
+  return {
+    grammar: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+    vocabulary: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+    listening: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+    reading: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+  };
+}
+
+function cloneSkillStats(
+  stats: Record<ActiveSkill, SkillProgressRecord>,
+): Record<ActiveSkill, SkillProgressRecord> {
+  return {
+    grammar: {
+      answeredIds: [...stats.grammar.answeredIds],
+      correctIds: [...stats.grammar.correctIds],
+      weightedPointsEarned: stats.grammar.weightedPointsEarned,
+      weightedPointsPossible: stats.grammar.weightedPointsPossible,
+    },
+    vocabulary: {
+      answeredIds: [...stats.vocabulary.answeredIds],
+      correctIds: [...stats.vocabulary.correctIds],
+      weightedPointsEarned: stats.vocabulary.weightedPointsEarned,
+      weightedPointsPossible: stats.vocabulary.weightedPointsPossible,
+    },
+    listening: {
+      answeredIds: [...stats.listening.answeredIds],
+      correctIds: [...stats.listening.correctIds],
+      weightedPointsEarned: stats.listening.weightedPointsEarned,
+      weightedPointsPossible: stats.listening.weightedPointsPossible,
+    },
+    reading: {
+      answeredIds: [...stats.reading.answeredIds],
+      correctIds: [...stats.reading.correctIds],
+      weightedPointsEarned: stats.reading.weightedPointsEarned,
+      weightedPointsPossible: stats.reading.weightedPointsPossible,
+    },
+  };
+}
+
+function applyQuestionToSkillStats(
+  stats: Record<ActiveSkill, SkillProgressRecord>,
+  question: Pick<Question, 'id' | 'skill' | 'difficulty'>,
+  isCorrect: boolean,
+): void {
+  const stat = stats[question.skill];
+  const weight = DIFFICULTY_WEIGHT[question.difficulty];
+  if (!stat.answeredIds.includes(question.id)) {
+    stat.answeredIds.push(question.id);
+    stat.weightedPointsPossible += weight;
+  }
+  if (isCorrect && !stat.correctIds.includes(question.id)) {
+    stat.correctIds.push(question.id);
+    stat.weightedPointsEarned += weight;
+  }
+}
 
 export interface SubmittedAssessmentPayload {
   assignmentId: string;
@@ -20,6 +87,13 @@ export interface SubmittedAssessmentPayload {
   startedAt: string;
   items: Array<{ sectionNumber: SectionNumber; question: Question }>;
   answers: Record<string, number>;
+  questionTimingsMs?: Record<string, number>;
+  totalDurationMs?: number;
+  student?: {
+    accessId?: string;
+    displayName: string;
+    handle: string;
+  };
 }
 
 export function recordAssessmentSubmission(
@@ -29,38 +103,25 @@ export function recordAssessmentSubmission(
   const now = new Date().toISOString();
   const nextSeen = new Set(state.seenQuestionIds);
   const nextMistakes = state.mistakes.map((m) => ({ ...m }));
-
-  const nextSkillStats: LanguaLabState['skillStats'] = {
-    grammar: {
-      answeredIds: [...state.skillStats.grammar.answeredIds],
-      correctIds: [...state.skillStats.grammar.correctIds],
-      weightedPointsEarned: state.skillStats.grammar.weightedPointsEarned,
-      weightedPointsPossible: state.skillStats.grammar.weightedPointsPossible,
-    },
-    vocabulary: {
-      answeredIds: [...state.skillStats.vocabulary.answeredIds],
-      correctIds: [...state.skillStats.vocabulary.correctIds],
-      weightedPointsEarned: state.skillStats.vocabulary.weightedPointsEarned,
-      weightedPointsPossible: state.skillStats.vocabulary.weightedPointsPossible,
-    },
-    listening: {
-      answeredIds: [...state.skillStats.listening.answeredIds],
-      correctIds: [...state.skillStats.listening.correctIds],
-      weightedPointsEarned: state.skillStats.listening.weightedPointsEarned,
-      weightedPointsPossible: state.skillStats.listening.weightedPointsPossible,
-    },
-    reading: {
-      answeredIds: [...state.skillStats.reading.answeredIds],
-      correctIds: [...state.skillStats.reading.correctIds],
-      weightedPointsEarned: state.skillStats.reading.weightedPointsEarned,
-      weightedPointsPossible: state.skillStats.reading.weightedPointsPossible,
-    },
-  };
+  const nextSkillStats = cloneSkillStats(state.skillStats);
 
   let totalCorrect = 0;
   let totalWrong = 0;
   const wrongQuestionIds: string[] = [];
   const newMistakes: MistakeRecord[] = [];
+  const questionDetails: QuestionAttemptDetail[] = [];
+  let sumQuestionMs = 0;
+  const studentIdNormalized = payload.student?.accessId
+    ? normalizeAccessId(payload.student.accessId)
+    : undefined;
+  const studentNameClean = payload.student?.displayName.trim() || undefined;
+  const studentHandleClean = payload.student?.handle.trim() || undefined;
+  const nextStudentSeen = studentIdNormalized
+    ? new Set(state.seenQuestionIdsByStudent?.[studentIdNormalized] ?? [])
+    : null;
+  const nextStudentSkillStats = studentIdNormalized
+    ? cloneSkillStats(state.skillStatsByStudent?.[studentIdNormalized] ?? createEmptySkillStats())
+    : null;
   const sectionBuckets = new Map<
     SectionNumber,
     { difficulty: Question['difficulty']; total: number; correct: number; wrong: number }
@@ -68,10 +129,28 @@ export function recordAssessmentSubmission(
 
   for (const { sectionNumber, question } of payload.items) {
     nextSeen.add(question.id);
+    if (nextStudentSeen) nextStudentSeen.add(question.id);
     const chosen = payload.answers[question.id];
     const isCorrect = chosen === question.correctIndex;
-    const normalizedWrong: -1 | 0 | 1 | 2 | 3 =
+    const normalizedChoice: -1 | 0 | 1 | 2 | 3 =
       chosen === 0 || chosen === 1 || chosen === 2 || chosen === 3 ? chosen : -1;
+    const rawTimeMs = payload.questionTimingsMs?.[question.id] ?? 0;
+    const timeSpentMs = Number.isFinite(rawTimeMs) && rawTimeMs > 0 ? Math.round(rawTimeMs) : 0;
+    sumQuestionMs += timeSpentMs;
+
+    questionDetails.push({
+      questionId: question.id,
+      sectionNumber,
+      skill: question.skill,
+      difficulty: question.difficulty,
+      topic: getQuestionTopic(question),
+      prompt: question.prompt,
+      options: [...question.options],
+      selectedIndex: normalizedChoice,
+      correctIndex: question.correctIndex,
+      isCorrect,
+      timeSpentMs,
+    });
 
     const bucket = sectionBuckets.get(sectionNumber) ?? {
       difficulty: question.difficulty,
@@ -81,23 +160,21 @@ export function recordAssessmentSubmission(
     };
     bucket.total += 1;
 
-    const stat = nextSkillStats[question.skill];
-    const weight = DIFFICULTY_WEIGHT[question.difficulty];
-    if (!stat.answeredIds.includes(question.id)) {
-      stat.answeredIds.push(question.id);
-      stat.weightedPointsPossible += weight;
+    applyQuestionToSkillStats(nextSkillStats, question, isCorrect);
+    if (nextStudentSkillStats) {
+      applyQuestionToSkillStats(nextStudentSkillStats, question, isCorrect);
     }
 
     if (isCorrect) {
       totalCorrect += 1;
       bucket.correct += 1;
-      if (!stat.correctIds.includes(question.id)) {
-        stat.correctIds.push(question.id);
-        stat.weightedPointsEarned += weight;
-      }
 
       for (const existing of nextMistakes) {
-        if (existing.questionId === question.id && existing.status === 'unresolved') {
+        const belongsToStudent =
+          !studentIdNormalized ||
+          !existing.studentId ||
+          normalizeAccessId(existing.studentId) === studentIdNormalized;
+        if (existing.questionId === question.id && existing.status === 'unresolved' && belongsToStudent) {
           existing.status = 'cleared';
           existing.clearedAt = now;
           existing.updatedAt = now;
@@ -113,13 +190,16 @@ export function recordAssessmentSubmission(
           m.questionId === question.id &&
           m.assignmentId === payload.assignmentId &&
           m.sectionNumber === sectionNumber &&
-          m.status === 'unresolved',
+          m.status === 'unresolved' &&
+          (!studentIdNormalized || !m.studentId || normalizeAccessId(m.studentId) === studentIdNormalized),
       );
 
       if (existing) {
         existing.attemptCount += 1;
-        existing.lastWrongIndex = normalizedWrong;
+        existing.lastWrongIndex = normalizedChoice;
         existing.topic = existing.topic || getQuestionTopic(question);
+        if (studentIdNormalized && !existing.studentId) existing.studentId = studentIdNormalized;
+        if (studentNameClean && !existing.studentName) existing.studentName = studentNameClean;
         if (question.studyNote && !existing.studyNote) existing.studyNote = question.studyNote;
         if (question.topicLinks && question.topicLinks.length > 0 && !existing.topicLinks) {
           existing.topicLinks = question.topicLinks.map((l) => ({ ...l }));
@@ -135,10 +215,12 @@ export function recordAssessmentSubmission(
           sectionNumber,
           assignmentId: payload.assignmentId,
           assignmentTitle: payload.assignmentTitle,
+          ...(studentIdNormalized ? { studentId: studentIdNormalized } : {}),
+          ...(studentNameClean ? { studentName: studentNameClean } : {}),
           prompt: question.prompt,
           options: [...question.options],
           correctIndex: question.correctIndex,
-          lastWrongIndex: normalizedWrong,
+          lastWrongIndex: normalizedChoice,
           explanation: question.explanation,
           ...(question.studyNote ? { studyNote: question.studyNote } : {}),
           ...(question.topicLinks && question.topicLinks.length > 0
@@ -167,7 +249,8 @@ export function recordAssessmentSubmission(
         (m) =>
           m.assignmentId === payload.assignmentId &&
           m.sectionNumber === secNum &&
-          m.status === 'unresolved',
+          m.status === 'unresolved' &&
+          (!studentIdNormalized || !m.studentId || normalizeAccessId(m.studentId) === studentIdNormalized),
       ).length;
       return {
         sectionNumber: secNum,
@@ -180,27 +263,62 @@ export function recordAssessmentSubmission(
       };
     });
 
+  const computedWallMs = Math.max(
+    0,
+    new Date(now).getTime() - new Date(payload.startedAt).getTime(),
+  );
+  const totalDurationMs =
+    payload.totalDurationMs !== undefined && Number.isFinite(payload.totalDurationMs)
+      ? Math.max(0, Math.round(payload.totalDurationMs))
+      : sumQuestionMs > 0
+        ? sumQuestionMs
+        : Number.isFinite(computedWallMs)
+          ? computedWallMs
+          : 0;
+
   const attempt: TestAttempt = {
     id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     assignmentId: payload.assignmentId,
     assignmentTitle: payload.assignmentTitle,
+    ...(studentIdNormalized ? { studentId: studentIdNormalized } : {}),
+    ...(studentNameClean ? { studentName: studentNameClean } : {}),
+    ...(studentHandleClean ? { studentHandle: studentHandleClean } : {}),
     startedAt: payload.startedAt,
     completedAt: now,
+    totalDurationMs,
     totalQuestions: payload.items.length,
     correctCount: totalCorrect,
     wrongCount: totalWrong,
     questionIds: payload.items.map((i) => i.question.id),
     wrongQuestionIds,
+    questionDetails,
     sectionSummaries,
   };
+
+  const nextSeenByStudent =
+    studentIdNormalized && nextStudentSeen
+      ? {
+          ...(state.seenQuestionIdsByStudent ?? {}),
+          [studentIdNormalized]: Array.from(nextStudentSeen),
+        }
+      : state.seenQuestionIdsByStudent;
+  const nextSkillStatsByStudent =
+    studentIdNormalized && nextStudentSkillStats
+      ? {
+          ...(state.skillStatsByStudent ?? {}),
+          [studentIdNormalized]: nextStudentSkillStats,
+        }
+      : state.skillStatsByStudent;
 
   return {
     nextState: {
       ...state,
       seenQuestionIds: Array.from(nextSeen),
+      ...(nextSeenByStudent ? { seenQuestionIdsByStudent: nextSeenByStudent } : {}),
       mistakes: nextMistakes,
       attempts: [...state.attempts, attempt],
       skillStats: nextSkillStats,
+      ...(nextSkillStatsByStudent ? { skillStatsByStudent: nextSkillStatsByStudent } : {}),
     },
     attempt,
     newMistakes,
@@ -263,6 +381,27 @@ export function recordMistakeRetry(
     ? 0
     : DIFFICULTY_WEIGHT[questionInBank?.difficulty ?? target.difficulty];
 
+  const mistakeStudentId = target.studentId ? normalizeAccessId(target.studentId) : undefined;
+  let nextSkillStatsByStudent = state.skillStatsByStudent;
+  if (mistakeStudentId) {
+    const studentStats = cloneSkillStats(
+      state.skillStatsByStudent?.[mistakeStudentId] ?? createEmptySkillStats(),
+    );
+    applyQuestionToSkillStats(
+      studentStats,
+      {
+        id: target.questionId,
+        skill: target.skill,
+        difficulty: questionInBank?.difficulty ?? target.difficulty,
+      },
+      true,
+    );
+    nextSkillStatsByStudent = {
+      ...(state.skillStatsByStudent ?? {}),
+      [mistakeStudentId]: studentStats,
+    };
+  }
+
   return {
     nextState: {
       ...state,
@@ -276,6 +415,7 @@ export function recordMistakeRetry(
           weightedPointsPossible: prevSkill.weightedPointsPossible + possibleBoost,
         },
       },
+      ...(nextSkillStatsByStudent ? { skillStatsByStudent: nextSkillStatsByStudent } : {}),
     },
     cleared: true,
   };
@@ -368,15 +508,89 @@ export function removeAssignment(state: LanguaLabState, assignmentId: string): L
 export function resetSeenHistory(
   state: LanguaLabState,
   skills?: readonly ActiveSkill[],
+  studentId?: string,
 ): LanguaLabState {
-  if (!skills || skills.length === 0) {
-    return { ...state, seenQuestionIds: [] };
+  const skillSet = skills && skills.length > 0 ? new Set(skills) : null;
+  const idsToClear = skillSet
+    ? new Set(state.bank.filter((q) => skillSet.has(q.skill)).map((q) => q.id))
+    : null;
+  const filterIds = (list: readonly string[]) =>
+    idsToClear ? list.filter((id) => !idsToClear.has(id)) : [];
+
+  const normalizedStudent = studentId ? normalizeAccessId(studentId) : undefined;
+  if (normalizedStudent) {
+    const hasOwnSeen = Boolean(state.seenQuestionIdsByStudent?.[normalizedStudent]);
+    const baseList = hasOwnSeen
+      ? state.seenQuestionIdsByStudent![normalizedStudent]
+      : state.seenQuestionIds;
+    const nextList = filterIds(baseList);
+    const hasOtherStudents = Object.keys(state.seenQuestionIdsByStudent ?? {}).some(
+      (k) => normalizeAccessId(k) !== normalizedStudent,
+    );
+    return {
+      ...state,
+      seenQuestionIds: hasOtherStudents ? state.seenQuestionIds : nextList,
+      seenQuestionIdsByStudent: {
+        ...(state.seenQuestionIdsByStudent ?? {}),
+        [normalizedStudent]: nextList,
+      },
+    };
   }
-  const skillSet = new Set(skills);
-  const idsToClear = new Set(state.bank.filter((q) => skillSet.has(q.skill)).map((q) => q.id));
+
   return {
     ...state,
-    seenQuestionIds: state.seenQuestionIds.filter((id) => !idsToClear.has(id)),
+    seenQuestionIds: filterIds(state.seenQuestionIds),
+  };
+}
+
+export function scopeStateForStudent(
+  state: LanguaLabState,
+  studentAccessId?: string,
+): LanguaLabState {
+  if (!studentAccessId) return state;
+  const normId = normalizeAccessId(studentAccessId);
+  if (!normId) return state;
+
+  const attempts = state.attempts.filter(
+    (a) => !a.studentId || normalizeAccessId(a.studentId) === normId,
+  );
+  const mistakes = state.mistakes.filter(
+    (m) => !m.studentId || normalizeAccessId(m.studentId) === normId,
+  );
+  const writingSubmissions = (state.writingSubmissions ?? []).filter(
+    (w) => !w.studentId || normalizeAccessId(w.studentId) === normId,
+  );
+  const speakingAttempts = (state.speakingAttempts ?? []).filter(
+    (s) => !s.studentId || normalizeAccessId(s.studentId) === normId,
+  );
+
+  const otherStudentActive =
+    state.attempts.some((a) => a.studentId && normalizeAccessId(a.studentId) !== normId) ||
+    state.mistakes.some((m) => m.studentId && normalizeAccessId(m.studentId) !== normId) ||
+    (state.writingSubmissions ?? []).some(
+      (w) => w.studentId && normalizeAccessId(w.studentId) !== normId,
+    ) ||
+    (state.speakingAttempts ?? []).some(
+      (s) => s.studentId && normalizeAccessId(s.studentId) !== normId,
+    ) ||
+    Object.keys(state.skillStatsByStudent ?? {}).some((k) => normalizeAccessId(k) !== normId) ||
+    Object.keys(state.seenQuestionIdsByStudent ?? {}).some((k) => normalizeAccessId(k) !== normId);
+
+  const skillStats =
+    state.skillStatsByStudent?.[normId] ??
+    (otherStudentActive ? createEmptySkillStats() : state.skillStats);
+  const seenQuestionIds =
+    state.seenQuestionIdsByStudent?.[normId] ??
+    (otherStudentActive ? [] : state.seenQuestionIds);
+
+  return {
+    ...state,
+    attempts,
+    mistakes,
+    writingSubmissions,
+    speakingAttempts,
+    skillStats,
+    seenQuestionIds,
   };
 }
 
@@ -461,4 +675,233 @@ export function addTopicQuestionSet(
     nextState = addQuestionsToBank(nextState, payload.questions);
   }
   return nextState;
+}
+
+export interface SendTeacherMessagePayload {
+  studentId: string;
+  studentName: string;
+  teacherId: string;
+  teacherName: string;
+  kind: TeacherMessageKind;
+  message: string;
+  assignmentId?: string;
+  assignmentTitle?: string;
+}
+
+export function sendTeacherMessage(
+  state: LanguaLabState,
+  payload: SendTeacherMessagePayload,
+): LanguaLabState {
+  const normalizedStudentId = normalizeAccessId(payload.studentId);
+  const cleanMessage = payload.message.trim();
+  if (!normalizedStudentId || !cleanMessage) return state;
+
+  const created: StudentTeacherMessage = {
+    id: `tmsg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    studentId: normalizedStudentId,
+    studentName: payload.studentName.trim() || normalizedStudentId,
+    teacherId: normalizeAccessId(payload.teacherId) || 'TEACHER',
+    teacherName: payload.teacherName.trim() || 'Teacher',
+    kind: payload.kind,
+    message: cleanMessage,
+    ...(payload.assignmentId ? { assignmentId: payload.assignmentId } : {}),
+    ...(payload.assignmentTitle ? { assignmentTitle: payload.assignmentTitle } : {}),
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    ...state,
+    teacherMessages: [created, ...(state.teacherMessages ?? [])],
+  };
+}
+
+export function markTeacherMessageRead(
+  state: LanguaLabState,
+  messageId: string,
+): LanguaLabState {
+  const now = new Date().toISOString();
+  let changed = false;
+  const nextMessages = (state.teacherMessages ?? []).map((msg) => {
+    if (msg.id !== messageId || msg.readAt) return msg;
+    changed = true;
+    return { ...msg, readAt: now };
+  });
+  return changed ? { ...state, teacherMessages: nextMessages } : state;
+}
+
+export function removeTeacherMessage(
+  state: LanguaLabState,
+  messageId: string,
+): LanguaLabState {
+  const prev = state.teacherMessages ?? [];
+  const next = prev.filter((m) => m.id !== messageId);
+  if (next.length === prev.length) return state;
+  return { ...state, teacherMessages: next };
+}
+
+export function addWritingPrompt(state: LanguaLabState, prompt: WritingPrompt): LanguaLabState {
+  return {
+    ...state,
+    writingPrompts: [prompt, ...(state.writingPrompts ?? [])],
+  };
+}
+
+export function removeWritingPrompt(state: LanguaLabState, promptId: string): LanguaLabState {
+  const prev = state.writingPrompts ?? [];
+  const next = prev.filter((p) => p.id !== promptId);
+  if (next.length === prev.length) return state;
+  return { ...state, writingPrompts: next };
+}
+
+export interface RecordWritingSubmissionPayload {
+  prompt: WritingPrompt;
+  responseText: string;
+  timeSpentMs: number;
+  student?: {
+    accessId?: string;
+    displayName: string;
+    handle: string;
+  };
+}
+
+export function recordWritingSubmission(
+  state: LanguaLabState,
+  payload: RecordWritingSubmissionPayload,
+): { nextState: LanguaLabState; submission: WritingSubmission } {
+  const cleanText = payload.responseText.trim();
+  const wordCount = countWords(cleanText);
+  const studentIdNorm = payload.student?.accessId
+    ? normalizeAccessId(payload.student.accessId)
+    : undefined;
+  const submission: WritingSubmission = {
+    id: `wsub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    promptId: payload.prompt.id,
+    topic: payload.prompt.topic,
+    minWords: payload.prompt.minWords,
+    maxWords: payload.prompt.maxWords,
+    ...(studentIdNorm ? { studentId: studentIdNorm } : {}),
+    studentName: payload.student?.displayName.trim() || 'Student',
+    ...(payload.student?.handle.trim() ? { studentHandle: payload.student.handle.trim() } : {}),
+    responseText: cleanText,
+    wordCount,
+    timeSpentMs: Math.max(0, Math.round(payload.timeSpentMs)),
+    submittedAt: new Date().toISOString(),
+  };
+
+  return {
+    nextState: {
+      ...state,
+      writingSubmissions: [submission, ...(state.writingSubmissions ?? [])],
+    },
+    submission,
+  };
+}
+
+export function reviewWritingSubmission(
+  state: LanguaLabState,
+  submissionId: string,
+  feedback: string,
+): LanguaLabState {
+  const clean = feedback.trim();
+  if (!clean) return state;
+  const now = new Date().toISOString();
+  let changed = false;
+  const next = (state.writingSubmissions ?? []).map((sub) => {
+    if (sub.id !== submissionId) return sub;
+    changed = true;
+    return { ...sub, teacherFeedback: clean, reviewedAt: now };
+  });
+  return changed ? { ...state, writingSubmissions: next } : state;
+}
+
+export function addSpeakingParagraph(
+  state: LanguaLabState,
+  paragraph: SpeakingParagraph,
+): LanguaLabState {
+  return {
+    ...state,
+    speakingParagraphs: [paragraph, ...(state.speakingParagraphs ?? [])],
+  };
+}
+
+export function removeSpeakingParagraph(
+  state: LanguaLabState,
+  paragraphId: string,
+): LanguaLabState {
+  const prev = state.speakingParagraphs ?? [];
+  const next = prev.filter((p) => p.id !== paragraphId);
+  if (next.length === prev.length) return state;
+  return { ...state, speakingParagraphs: next };
+}
+
+export interface RecordSpeakingAttemptPayload {
+  paragraph: SpeakingParagraph;
+  spokenTranscript: string;
+  durationMs: number;
+  recognitionUsed: boolean;
+  student?: {
+    accessId?: string;
+    displayName: string;
+    handle: string;
+  };
+}
+
+export function recordSpeakingAttempt(
+  state: LanguaLabState,
+  payload: RecordSpeakingAttemptPayload,
+): { nextState: LanguaLabState; attempt: SpeakingAttempt } {
+  const cleanTranscript = payload.spokenTranscript.trim();
+  const safeDuration = Math.max(0, Math.round(payload.durationMs));
+  const evalResult = evaluateSpeakingReadAloud(
+    payload.paragraph.paragraph,
+    cleanTranscript,
+    safeDuration,
+  );
+  const studentIdNorm = payload.student?.accessId
+    ? normalizeAccessId(payload.student.accessId)
+    : undefined;
+
+  const attempt: SpeakingAttempt = {
+    id: `spk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    paragraphId: payload.paragraph.id,
+    title: payload.paragraph.title,
+    topic: payload.paragraph.topic,
+    targetParagraph: payload.paragraph.paragraph,
+    spokenTranscript: cleanTranscript,
+    targetWordCount: evalResult.targetWords.length,
+    matchedWordCount: evalResult.matchedWordCount,
+    accuracyPercent: evalResult.accuracyPercent,
+    durationMs: safeDuration,
+    wordsPerMinute: evalResult.wordsPerMinute,
+    recognitionUsed: payload.recognitionUsed,
+    ...(studentIdNorm ? { studentId: studentIdNorm } : {}),
+    studentName: payload.student?.displayName.trim() || 'Student',
+    ...(payload.student?.handle.trim() ? { studentHandle: payload.student.handle.trim() } : {}),
+    submittedAt: new Date().toISOString(),
+  };
+
+  return {
+    nextState: {
+      ...state,
+      speakingAttempts: [attempt, ...(state.speakingAttempts ?? [])],
+    },
+    attempt,
+  };
+}
+
+export function reviewSpeakingAttempt(
+  state: LanguaLabState,
+  attemptId: string,
+  feedback: string,
+): LanguaLabState {
+  const clean = feedback.trim();
+  if (!clean) return state;
+  const now = new Date().toISOString();
+  let changed = false;
+  const next = (state.speakingAttempts ?? []).map((att) => {
+    if (att.id !== attemptId) return att;
+    changed = true;
+    return { ...att, teacherFeedback: clean, reviewedAt: now };
+  });
+  return changed ? { ...state, speakingAttempts: next } : state;
 }

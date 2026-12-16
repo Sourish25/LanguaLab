@@ -8,7 +8,10 @@ import {
   HomeIcon,
   MistakeIcon,
   PlusIcon,
+  SpeakingIcon,
+  StudentsIcon,
   UploadIcon,
+  WritingIcon,
 } from './Icons';
 
 export interface WorkspaceRailProps {
@@ -74,6 +77,28 @@ export function WorkspaceRail({
               type="button"
               className="rail-icon-btn"
               disabled={isTesting}
+              aria-pressed={!isTesting && studentTab === 'writing'}
+              aria-label="Writing Practice"
+              title="Writing Practice"
+              onClick={() => onSelectStudentTab('writing')}
+            >
+              <WritingIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="rail-icon-btn"
+              disabled={isTesting}
+              aria-pressed={!isTesting && studentTab === 'speaking'}
+              aria-label="Speaking Practice"
+              title="Speaking Practice"
+              onClick={() => onSelectStudentTab('speaking')}
+            >
+              <SpeakingIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="rail-icon-btn"
+              disabled={isTesting}
               aria-pressed={false}
               aria-label="Open Reminders"
               title="Open Reminders"
@@ -127,6 +152,39 @@ export function WorkspaceRail({
               onClick={() => onSelectTeacherTab('bank')}
             >
               <BankIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="rail-icon-btn"
+              disabled={isTesting}
+              aria-pressed={!isTesting && teacherTab === 'writing'}
+              aria-label="Writing Topics"
+              title="Writing Topics"
+              onClick={() => onSelectTeacherTab('writing')}
+            >
+              <WritingIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="rail-icon-btn"
+              disabled={isTesting}
+              aria-pressed={!isTesting && teacherTab === 'speaking'}
+              aria-label="Speaking Paragraphs"
+              title="Speaking Paragraphs"
+              onClick={() => onSelectTeacherTab('speaking')}
+            >
+              <SpeakingIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="rail-icon-btn"
+              disabled={isTesting}
+              aria-pressed={!isTesting && teacherTab === 'students'}
+              aria-label="Student Reports & Remarks"
+              title="Student Reports & Remarks"
+              onClick={() => onSelectTeacherTab('students')}
+            >
+              <StudentsIcon size={18} />
             </button>
           </>
         )}

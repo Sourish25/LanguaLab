@@ -1,5 +1,11 @@
 import { DEFAULT_ACCESS_IDS } from '../domain/accessIds';
-import type { Assignment, LanguaLabState, Question } from '../types/domain';
+import type {
+  Assignment,
+  LanguaLabState,
+  Question,
+  SpeakingParagraph,
+  WritingPrompt,
+} from '../types/domain';
 import { GRAMMAR_QUESTIONS } from './grammarQuestions';
 import { LISTENING_QUESTIONS } from './listeningQuestions';
 import { READING_QUESTIONS } from './readingQuestions';
@@ -61,6 +67,56 @@ export const SEED_ASSIGNMENTS: Assignment[] = [
   },
 ];
 
+export const SEED_WRITING_PROMPTS: WritingPrompt[] = [
+  {
+    id: 'write-seed-01',
+    topic: 'Technology and Deep Focus in Study',
+    instructions:
+      'Discuss how digital notifications affect student concentration and propose two practical habits that help learners stay focused during study sessions.',
+    minWords: 60,
+    maxWords: 150,
+    createdBy: 'curriculum',
+    teacherName: 'LanguaLab Curriculum',
+    createdAt: '2026-01-18T09:00:00.000Z',
+  },
+  {
+    id: 'write-seed-02',
+    topic: 'Benefits of Daily Reading Habits',
+    instructions:
+      'Explain why reading articles or short essays for 20 minutes a day improves vocabulary and sentence clarity in academic writing.',
+    minWords: 50,
+    maxWords: 120,
+    createdBy: 'curriculum',
+    teacherName: 'LanguaLab Curriculum',
+    createdAt: '2026-01-19T09:00:00.000Z',
+  },
+];
+
+export const SEED_SPEAKING_PARAGRAPHS: SpeakingParagraph[] = [
+  {
+    id: 'speak-seed-01',
+    title: 'Clear Articulation: The Science of Sleep',
+    topic: 'Health & Science',
+    paragraph:
+      'Consistent sleep schedules strengthen memory retention and sharpen morning focus. When students rest for seven to eight hours each night, the brain organizes newly learned vocabulary and prepares for complex problem solving.',
+    cueNote: 'Pause briefly after commas and stress key nouns like "schedules", "retention", and "vocabulary".',
+    createdBy: 'curriculum',
+    teacherName: 'LanguaLab Curriculum',
+    createdAt: '2026-01-18T09:00:00.000Z',
+  },
+  {
+    id: 'speak-seed-02',
+    title: 'Confident Pacing: Public Speaking Clarity',
+    topic: 'Communication Skills',
+    paragraph:
+      'Effective speakers guide their listeners with steady pacing and clear pronunciation. By slowing down before an important point, a presenter gives the audience time to absorb each idea with confidence.',
+    cueNote: 'Keep a steady pace and clearly pronounce ending consonants on "speakers", "steady", and "confidence".',
+    createdBy: 'curriculum',
+    teacherName: 'LanguaLab Curriculum',
+    createdAt: '2026-01-19T09:00:00.000Z',
+  },
+];
+
 export function createInitialState(): LanguaLabState {
   return {
     schemaVersion: 1,
@@ -87,5 +143,11 @@ export function createInitialState(): LanguaLabState {
       browserNotifications: false,
     },
     integrityBlockedCount: 0,
+    integrityBlockedByStudent: {},
+    teacherMessages: [],
+    writingPrompts: SEED_WRITING_PROMPTS.map((p) => ({ ...p })),
+    writingSubmissions: [],
+    speakingParagraphs: SEED_SPEAKING_PARAGRAPHS.map((p) => ({ ...p })),
+    speakingAttempts: [],
   };
 }

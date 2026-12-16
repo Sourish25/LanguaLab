@@ -4,42 +4,40 @@ import { countAvailableByDifficulty } from '../domain/picker';
 import { getMistakeTopic } from '../domain/topics';
 import type {
   ActiveSkill,
-  Assignment,
-  AssignmentStatusReport,
   Difficulty,
   LanguaLabState,
   MistakeRecord,
   SkillLevelReport,
   StudentTab,
+  StudentTeacherMessage,
 } from '../types/domain';
 import { BentoCharts } from './BentoCharts';
-import { MistakeIcon, ResetFiltersIcon, SkillIcon } from './Icons';
+import { MistakeIcon, ResetFiltersIcon, SkillIcon, SpeakingIcon, WritingIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
   skillLevels: SkillLevelReport[];
-  assignmentStatuses: Map<string, AssignmentStatusReport>;
+  teacherMessages?: StudentTeacherMessage[];
   searchQuery: string;
-  onStartAssignment: (assignment: Assignment) => void;
   onQuickPracticeSkill: (skill: ActiveSkill) => void;
   onStartMistakeClearance: (filter?: { assignmentId?: string; sectionNumber?: 1 | 2 | 3 }) => void;
   onNavigateTab: (tab: StudentTab) => void;
+  onMarkMessageRead?: (messageId: string) => void;
 }
 
 export function HomeDashboard({
   state,
   skillLevels,
-  assignmentStatuses,
+  teacherMessages = [],
   searchQuery,
-  onStartAssignment,
   onQuickPracticeSkill,
   onStartMistakeClearance,
   onNavigateTab,
+  onMarkMessageRead,
 }: HomeDashboardProps) {
   const [homeRightTab, setHomeRightTab] = useState<'mistakes' | 'overview'>('mistakes');
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'blocked' | 'passed' | 'not-started'>('all');
 
   const handleHomeTabKeyDown = (event: React.KeyboardEvent, current: 'mistakes' | 'overview') => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -61,7 +59,6 @@ export function HomeDashboard({
   const resetFilters = () => {
     setSkillFilter('all');
     setDifficultyFilter('all');
-    setStatusFilter('all');
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -75,28 +72,19 @@ export function HomeDashboard({
     [skillLevels, skillFilter],
   );
 
-  const visibleAssignments = useMemo(() => {
-    return state.assignments.filter((assignment) => {
-      if (skillFilter !== 'all' && !assignment.skills.includes(skillFilter)) {
-        return false;
-      }
-      if (
-        difficultyFilter !== 'all' &&
-        !assignment.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
-      ) {
-        return false;
-      }
-      if (statusFilter !== 'all') {
-        const status = assignmentStatuses.get(assignment.id)?.status ?? 'not-started';
-        if (status !== statusFilter) return false;
-      }
-      if (normalizedQuery) {
-        const haystack = `${assignment.title} ${assignment.description} ${assignment.skills.join(' ')}`.toLowerCase();
-        if (!haystack.includes(normalizedQuery)) return false;
-      }
-      return true;
-    });
-  }, [state.assignments, skillFilter, difficultyFilter, statusFilter, assignmentStatuses, normalizedQuery]);
+  const visibleWritingPrompts = useMemo(() => {
+    if (!normalizedQuery) return state.writingPrompts ?? [];
+    return (state.writingPrompts ?? []).filter((p) =>
+      `${p.topic} ${p.instructions}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.writingPrompts, normalizedQuery]);
+
+  const visibleSpeakingParagraphs = useMemo(() => {
+    if (!normalizedQuery) return state.speakingParagraphs ?? [];
+    return (state.speakingParagraphs ?? []).filter((p) =>
+      `${p.title} ${p.topic} ${p.paragraph}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [state.speakingParagraphs, normalizedQuery]);
 
   const unseenCounts = countAvailableByDifficulty(
     state.bank,
@@ -105,7 +93,6 @@ export function HomeDashboard({
     true,
   );
   const totalUnseen = unseenCounts.easy.unseen + unseenCounts.medium.unseen + unseenCounts.hard.unseen;
-  const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || statusFilter !== 'all';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -149,23 +136,6 @@ export function HomeDashboard({
             </select>
           </label>
 
-          <label className="filter-pill-wrap" htmlFor="home-filter-status">
-            <span className="filter-pill-prefix">Status:</span>
-            <select
-              id="home-filter-status"
-              className="filter-pill-select"
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as 'all' | 'blocked' | 'passed' | 'not-started')
-              }
-            >
-              <option value="all">All</option>
-              <option value="blocked">Blocked</option>
-              <option value="passed">Passed</option>
-              <option value="not-started">Not Started</option>
-            </select>
-          </label>
-
           <button
             type="button"
             className="filter-reset-btn"
@@ -177,6 +147,79 @@ export function HomeDashboard({
           </button>
         </div>
       </div>
+
+      {teacherMessages.length > 0 && (
+        <section className="panel-card panel-card-emphasis" aria-label="Teacher remarks and warnings">
+          <div className="section-header-row" style={{ marginBottom: '12px' }}>
+            <div>
+              <h2>Teacher Remarks &amp; Warnings ({teacherMessages.length})</h2>
+              <p className="muted-copy">
+                Direct feedback and alerts shared by your teacher.
+              </p>
+            </div>
+          </div>
+
+          <ul className="section-breakdown-list">
+            {teacherMessages.map((msg) => {
+              const isWarning = msg.kind === 'warning';
+              return (
+                <li
+                  key={msg.id}
+                  className="section-pill-row"
+                  style={{
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    padding: '12px 14px',
+                    background: isWarning ? 'var(--accent-orange-soft)' : 'var(--bg-card-hover)',
+                    border: `1px solid ${isWarning ? 'var(--accent-orange)' : 'var(--border-control)'}`,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span
+                        className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                      >
+                        {isWarning ? 'Teacher Warning' : 'Teacher Remark'}
+                      </span>
+                      <strong>{msg.teacherName}</strong>
+                      {msg.assignmentTitle && (
+                        <span className="meta-label">{msg.assignmentTitle}</span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                        {new Date(msg.createdAt).toLocaleString()}
+                      </span>
+                      {!msg.readAt && onMarkMessageRead ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onMarkMessageRead(msg.id)}
+                        >
+                          Acknowledge
+                        </button>
+                      ) : (
+                        <span className="meta-label">Read</span>
+                      )}
+                    </div>
+                  </div>
+                  <p style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>
+                    {msg.message}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {unresolvedMistakes.length > 0 && (
         <section className="reminder-banner" aria-label="Pending mistake reminder">
@@ -311,12 +354,6 @@ export function HomeDashboard({
                 </div>
               </article>
             ))}
-          </div>
-
-          <div className="future-skills-note">
-            <span>
-              <strong>Excluded for now:</strong> Speaking and Writing modules will be added in a later phase. Proficiency totals reflect Grammar, Vocabulary, Listening, and Reading.
-            </span>
           </div>
         </section>
 
@@ -485,123 +522,77 @@ export function HomeDashboard({
         </aside>
       </div>
 
-      <section aria-labelledby="assigned-tests-heading">
+      <section className="panel-card" aria-labelledby="expressive-practice-heading">
         <div className="section-header-row">
           <div>
-            <h2 id="assigned-tests-heading">Classroom 3-Section Assessments</h2>
+            <h2 id="expressive-practice-heading">Writing &amp; Speaking Practice</h2>
             <p className="muted-copy">
-              Questions are distributed across 3 difficulty sections and drawn without repetition from the bank.
+              Practice teacher-assigned writing prompts with word limits and read-aloud speaking paragraphs.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onNavigateTab('assessments')}
-          >
-            All Assessments &amp; Custom Builder
-          </button>
         </div>
 
-        {state.assignments.length === 0 ? (
-          <div className="empty-state-box">
-            <h3>No Assignments Published Yet</h3>
-            <p className="muted-copy">
-              Sign in with a Teacher ID to publish a 3-section test, or build a custom practice session.
+        <div className="skills-grid">
+          <article className="skill-card">
+            <div className="skill-card-head">
+              <div className="skill-identity">
+                <div className="skill-icon-box">
+                  <WritingIcon size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.08rem' }}>Writing Practice</h3>
+                  <span className="skill-format-tag">Teacher Topics &amp; Word Limits</span>
+                </div>
+              </div>
+              <span className="status-tag status-tag-neutral">
+                {visibleWritingPrompts.length} Topic{visibleWritingPrompts.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+              Respond to teacher-set topics within the required word range. Completed submissions:{' '}
+              <strong>{(state.writingSubmissions ?? []).length}</strong>.
             </p>
-          </div>
-        ) : visibleAssignments.length === 0 ? (
-          <div className="empty-state-box">
-            <h3>No Assessments Match Current Filters</h3>
-            <p className="muted-copy">
-              Adjust your search query or filter dropdowns to view available classroom assessments.
-            </p>
-            {hasActiveFilters && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-                Reset Filters
+            <div style={{ marginTop: 'auto' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onNavigateTab('writing')}
+              >
+                Open Writing Practice
               </button>
-            )}
-          </div>
-        ) : (
-          <div className="assignments-stack">
-            {visibleAssignments.map((assignment) => {
-              const statusReport = assignmentStatuses.get(assignment.id);
-              const totalCount = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
+            </div>
+          </article>
 
-              return (
-                <article key={assignment.id} className="assignment-card">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
-                      <h3 style={{ fontSize: '1.12rem' }}>{assignment.title}</h3>
-                      {statusReport?.status === 'blocked' && (
-                        <span className="status-tag status-tag-blocked">
-                          Blocked ({statusReport.blockingMistakes})
-                        </span>
-                      )}
-                      {statusReport?.status === 'passed' && (
-                        <span className="status-tag status-tag-passed">Passed</span>
-                      )}
-                      {(!statusReport || statusReport.status === 'not-started') && (
-                        <span className="status-tag status-tag-neutral">{totalCount} Qs</span>
-                      )}
-                    </div>
-
-                    <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
-                      {assignment.description}
-                    </p>
-
-                    <ul className="section-breakdown-list" aria-label={`Section distribution for ${assignment.title}`}>
-                      {assignment.sections.map((sec) => {
-                        const secStat = statusReport?.sectionStatuses.find(
-                          (s) => s.sectionNumber === sec.sectionNumber,
-                        );
-                        return (
-                          <li key={sec.sectionNumber} className="section-pill-row">
-                            <span>
-                              {sec.label} ({sec.difficulty})
-                            </span>
-                            <span>
-                              <strong>{sec.questionCount} Qs</strong>
-                              {secStat?.status === 'blocked' && (
-                                <span style={{ color: 'var(--accent-orange-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
-                                  ({secStat.blockingMistakes} to clear)
-                                </span>
-                              )}
-                              {secStat?.status === 'passed' && (
-                                <span style={{ color: 'var(--accent-lime-text)', marginLeft: '0.45rem', fontWeight: 700 }}>
-                                  (Passed)
-                                </span>
-                              )}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => onStartAssignment(assignment)}
-                    >
-                      {statusReport?.hasAttempt ? 'Take New Unique Attempt' : 'Start 3-Section Assessment'}
-                    </button>
-                    {statusReport && statusReport.blockingMistakes > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-mistake"
-                        onClick={() => onStartMistakeClearance({ assignmentId: assignment.id })}
-                      >
-                        Clear {statusReport.blockingMistakes} Mistake
-                        {statusReport.blockingMistakes === 1 ? '' : 's'}
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+          <article className="skill-card">
+            <div className="skill-card-head">
+              <div className="skill-identity">
+                <div className="skill-icon-box">
+                  <SpeakingIcon size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: '1.08rem' }}>Speaking Practice</h3>
+                  <span className="skill-format-tag">Read-Aloud Paragraph Studio</span>
+                </div>
+              </div>
+              <span className="status-tag status-tag-neutral">
+                {visibleSpeakingParagraphs.length} Paragraph{visibleSpeakingParagraphs.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+              Read teacher-provided paragraphs out loud with live word coverage and pace tracking. Completed sessions:{' '}
+              <strong>{(state.speakingAttempts ?? []).length}</strong>.
+            </p>
+            <div style={{ marginTop: 'auto' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onNavigateTab('speaking')}
+              >
+                Open Speaking Practice
+              </button>
+            </div>
+          </article>
+        </div>
       </section>
     </div>
   );

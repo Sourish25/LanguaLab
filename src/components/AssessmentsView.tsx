@@ -315,7 +315,7 @@ export function AssessmentsView({
                 padding: '0 6px',
               }}
             >
-              Active Skills Included (Speaking &amp; Writing excluded for now)
+              Active 3-Section MCQ Skills Included
             </legend>
             <div className="responsive-two-col" style={{ marginTop: '6px' }}>
               {ACTIVE_SKILLS.map((skill) => {

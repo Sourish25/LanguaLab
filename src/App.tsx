@@ -5,24 +5,40 @@ import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
+import { SpeakingView } from './components/SpeakingView';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
+import { WritingView } from './components/WritingView';
 import {
   addAccessCredential,
   addAssignment,
   addQuestionsToBank,
+  addSpeakingParagraph,
   addTopicQuestionSet,
+  addWritingPrompt,
+  markTeacherMessageRead,
   recordAssessmentSubmission,
   recordMistakeRetry,
+  recordSpeakingAttempt,
+  recordWritingSubmission,
   removeAccessCredential,
   removeAssignment,
   removeQuestionFromBank,
+  removeSpeakingParagraph,
+  removeTeacherMessage,
+  removeWritingPrompt,
   resetSeenHistory,
+  reviewSpeakingAttempt,
+  reviewWritingSubmission,
+  scopeStateForStudent,
+  sendTeacherMessage,
+  type SendTeacherMessagePayload,
   updateQuestionInBank,
   updateReminderSettings,
   upsertTopicMaterial,
 } from './domain/actions';
+import { normalizeAccessId } from './domain/accessIds';
 import {
   buildMistakeReminders,
   computeAssignmentStatuses,
@@ -51,10 +67,12 @@ import type {
   Question,
   ReminderSettings,
   SectionNumber,
+  SpeakingParagraph,
   StudentTab,
   TeacherTab,
   TopicMaterial,
   UserSession,
+  WritingPrompt,
 } from './types/domain';
 
 type ActiveRunner =
@@ -76,6 +94,8 @@ export function App() {
   const runnerSeqRef = useRef(1);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [session, setSession] = useState<UserSession | null>(() => loadSession());
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const sessionRoleRef = useRef(session?.role ?? null);
   sessionRoleRef.current = session?.role ?? null;
 
@@ -101,52 +121,90 @@ export function App() {
 
   const updateState = useCallback(
     (updater: (prev: LanguaLabState) => LanguaLabState) => {
-      setWorkspace((prevWrap) => {
-        const nextState = updater(prevWrap.state);
-        stateRef.current = nextState;
-        const err = saveWorkspaceState(nextState);
-        setSaveError(err);
-        broadcastWorkspaceUpdate();
-        return { ...prevWrap, state: nextState };
-      });
+      const nextState = updater(stateRef.current);
+      stateRef.current = nextState;
+      const err = saveWorkspaceState(nextState);
+      setSaveError(err);
+      broadcastWorkspaceUpdate();
+      setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
     },
     [],
   );
 
   const handleBlockedIntegrityAttempt = useCallback(() => {
-    setWorkspace((prevWrap) => {
-      const nextState = {
-        ...prevWrap.state,
-        integrityBlockedCount: prevWrap.state.integrityBlockedCount + 1,
-      };
-      stateRef.current = nextState;
-      saveWorkspaceState(nextState);
-      return { ...prevWrap, state: nextState };
-    });
-  }, []);
+    const currentSession = sessionRef.current;
+    const studentKey =
+      currentSession?.role === 'student' && currentSession.accessId
+        ? normalizeAccessId(currentSession.accessId)
+        : '';
+    const prev = stateRef.current;
+    const prevByStudent = prev.integrityBlockedByStudent ?? {};
+    const nextByStudent = studentKey
+      ? { ...prevByStudent, [studentKey]: (prevByStudent[studentKey] ?? 0) + 1 }
+      : prevByStudent;
+    const nextState: LanguaLabState = {
+      ...prev,
+      integrityBlockedCount: prev.integrityBlockedCount + 1,
+      integrityBlockedByStudent: nextByStudent,
+    };
+    commitState(nextState);
+  }, [commitState]);
 
   const copyGuard = useCopyPasteGuard(session?.role ?? null, handleBlockedIntegrityAttempt);
 
   useEffect(() => {
     return createSyncChannel(() => {
-      setWorkspace(loadWorkspaceState());
+      const reloaded = loadWorkspaceState();
+      stateRef.current = reloaded.state;
+      setWorkspace(reloaded);
     });
   }, []);
 
-  const skillLevels = useMemo(() => computeSkillLevels(state), [state]);
+  const studentScopedState = useMemo(
+    () =>
+      session?.role === 'student'
+        ? scopeStateForStudent(state, session.accessId)
+        : state,
+    [state, session?.role, session?.accessId],
+  );
+
+  const skillLevels = useMemo(() => computeSkillLevels(studentScopedState), [studentScopedState]);
   const assignmentStatuses = useMemo(
-    () => computeAssignmentStatuses(state.assignments, state.attempts, state.mistakes),
-    [state.assignments, state.attempts, state.mistakes],
+    () =>
+      computeAssignmentStatuses(
+        studentScopedState.assignments,
+        studentScopedState.attempts,
+        studentScopedState.mistakes,
+      ),
+    [studentScopedState.assignments, studentScopedState.attempts, studentScopedState.mistakes],
   );
   const unresolvedMistakes = useMemo(
-    () => state.mistakes.filter((m) => m.status === 'unresolved'),
-    [state.mistakes],
+    () => studentScopedState.mistakes.filter((m) => m.status === 'unresolved'),
+    [studentScopedState.mistakes],
   );
-  const reminders = useMemo(() => buildMistakeReminders(state.mistakes), [state.mistakes]);
+  const reminders = useMemo(
+    () => buildMistakeReminders(studentScopedState.mistakes),
+    [studentScopedState.mistakes],
+  );
+  const studentTeacherMessages = useMemo(() => {
+    if (session?.role !== 'student' || !session.accessId) return [];
+    const targetId = normalizeAccessId(session.accessId);
+    return (state.teacherMessages ?? []).filter(
+      (msg) => normalizeAccessId(msg.studentId) === targetId,
+    );
+  }, [session?.role, session?.accessId, state.teacherMessages]);
+  const unreadStudentMessages = useMemo(
+    () => studentTeacherMessages.filter((m) => !m.readAt),
+    [studentTeacherMessages],
+  );
+  const featuredUnreadMessage = useMemo(
+    () => unreadStudentMessages.find((m) => m.kind === 'warning') ?? unreadStudentMessages[0],
+    [unreadStudentMessages],
+  );
 
   const emitReminderNudge = useCallback(() => {
     if (sessionRoleRef.current !== 'student') return;
-    const current = stateRef.current;
+    const current = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
     const pending = current.mistakes.filter((m) => m.status === 'unresolved');
     if (pending.length === 0) return;
 
@@ -213,6 +271,10 @@ export function App() {
       document.title = `Mistakes (${unresolvedMistakes.length}) | LanguaLab`;
     } else if (studentTab === 'assessments') {
       document.title = 'Assessments | LanguaLab';
+    } else if (studentTab === 'writing') {
+      document.title = 'Writing Practice | LanguaLab';
+    } else if (studentTab === 'speaking') {
+      document.title = 'Speaking Practice | LanguaLab';
     } else {
       document.title = 'LanguaLab | Language Mastery & Mistake Clearance Studio';
     }
@@ -296,10 +358,11 @@ export function App() {
 
   const handleStartAssignment = (assignment: Assignment) => {
     if (session?.role !== 'student') return;
+    const scoped = scopeStateForStudent(stateRef.current, session.accessId);
     const built = buildThreeSectionAssessment(
-      stateRef.current.bank,
+      scoped.bank,
       assignment,
-      stateRef.current.seenQuestionIds,
+      scoped.seenQuestionIds,
     );
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
@@ -327,7 +390,8 @@ export function App() {
 
   const launchMistakeClearance = (filter?: ClearanceRequest) => {
     if (sessionRoleRef.current !== 'student') return;
-    const matching = stateRef.current.mistakes.filter((m) => {
+    const scoped = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
+    const matching = scoped.mistakes.filter((m) => {
       if (m.status !== 'unresolved') return false;
       if (filter?.assignmentId && m.assignmentId !== filter.assignmentId) return false;
       if (filter?.sectionNumber && m.sectionNumber !== filter.sectionNumber) return false;
@@ -353,7 +417,11 @@ export function App() {
     launchMistakeClearance(filter);
   };
 
-  const handleSubmitAssessment = (answers: Record<string, number>, startedAt: string) => {
+  const handleSubmitAssessment = (
+    answers: Record<string, number>,
+    startedAt: string,
+    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number },
+  ) => {
     if (!runner || runner.kind !== 'assessment') {
       throw new Error('No active assessment session.');
     }
@@ -363,6 +431,15 @@ export function App() {
       startedAt,
       items: runner.built.allQuestions,
       answers,
+      questionTimingsMs: timing?.questionTimingsMs,
+      totalDurationMs: timing?.totalDurationMs,
+      student: session
+        ? {
+            accessId: session.accessId,
+            displayName: session.displayName,
+            handle: session.handle,
+          }
+        : undefined,
     });
     commitState(res.nextState);
     setPendingClearancePrompt({ open: false });
@@ -402,7 +479,8 @@ export function App() {
   };
 
   const handleResetSeenCycle = (skills?: ActiveSkill[]) => {
-    updateState((prev) => resetSeenHistory(prev, skills));
+    const studentId = sessionRef.current?.role === 'student' ? sessionRef.current.accessId : undefined;
+    updateState((prev) => resetSeenHistory(prev, skills, studentId));
   };
 
   const handleUpdateReminderSettings = (patch: Partial<ReminderSettings>) => {
@@ -428,12 +506,88 @@ export function App() {
     updateState((prev) => addTopicQuestionSet(prev, payload));
   };
 
+  const handleSendTeacherMessage = (payload: SendTeacherMessagePayload) => {
+    updateState((prev) => sendTeacherMessage(prev, payload));
+  };
+
+  const handleMarkMessageRead = (messageId: string) => {
+    updateState((prev) => markTeacherMessageRead(prev, messageId));
+  };
+
+  const handleRemoveTeacherMessage = (messageId: string) => {
+    updateState((prev) => removeTeacherMessage(prev, messageId));
+  };
+
+  const handleAddWritingPrompt = (prompt: WritingPrompt) => {
+    updateState((prev) => addWritingPrompt(prev, prompt));
+  };
+
+  const handleRemoveWritingPrompt = (promptId: string) => {
+    updateState((prev) => removeWritingPrompt(prev, promptId));
+  };
+
+  const handleSubmitWriting = (payload: {
+    prompt: WritingPrompt;
+    responseText: string;
+    timeSpentMs: number;
+  }) => {
+    const res = recordWritingSubmission(stateRef.current, {
+      ...payload,
+      student: session
+        ? {
+            accessId: session.accessId,
+            displayName: session.displayName,
+            handle: session.handle,
+          }
+        : undefined,
+    });
+    commitState(res.nextState);
+    return res.submission;
+  };
+
+  const handleReviewWritingSubmission = (submissionId: string, feedback: string) => {
+    updateState((prev) => reviewWritingSubmission(prev, submissionId, feedback));
+  };
+
+  const handleAddSpeakingParagraph = (paragraph: SpeakingParagraph) => {
+    updateState((prev) => addSpeakingParagraph(prev, paragraph));
+  };
+
+  const handleRemoveSpeakingParagraph = (paragraphId: string) => {
+    updateState((prev) => removeSpeakingParagraph(prev, paragraphId));
+  };
+
+  const handleSubmitSpeaking = (payload: {
+    paragraph: SpeakingParagraph;
+    spokenTranscript: string;
+    durationMs: number;
+    recognitionUsed: boolean;
+  }) => {
+    const res = recordSpeakingAttempt(stateRef.current, {
+      ...payload,
+      student: session
+        ? {
+            accessId: session.accessId,
+            displayName: session.displayName,
+            handle: session.handle,
+          }
+        : undefined,
+    });
+    commitState(res.nextState);
+    return res.attempt;
+  };
+
+  const handleReviewSpeakingAttempt = (attemptId: string, feedback: string) => {
+    updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback));
+  };
+
   const handlePracticeTopic = (topicName: string) => {
     if (session?.role !== 'student') return;
+    const scoped = scopeStateForStudent(stateRef.current, session.accessId);
     const built = buildTopicPracticeAssessment(
-      stateRef.current.bank,
+      scoped.bank,
       topicName,
-      stateRef.current.seenQuestionIds,
+      scoped.seenQuestionIds,
     );
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
@@ -454,6 +608,9 @@ export function App() {
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={reminders.length}
         teacherBankCount={state.bank.length}
+        studentAttemptCount={state.attempts.length}
+        writingPromptCount={(state.writingPrompts ?? []).length}
+        speakingParagraphCount={(state.speakingParagraphs ?? []).length}
         isTesting={runner !== null}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -483,6 +640,53 @@ export function App() {
             </div>
           )}
 
+          {session.role === 'student' &&
+            !runner &&
+            studentTab !== 'home' &&
+            featuredUnreadMessage && (
+              <div
+                role="status"
+                className={
+                  featuredUnreadMessage.kind === 'warning'
+                    ? 'alert-inline-error'
+                    : 'alert-inline-pass'
+                }
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                }}
+              >
+                <span>
+                  <strong>
+                    {featuredUnreadMessage.kind === 'warning'
+                      ? 'Teacher Warning'
+                      : 'Teacher Remark'}
+                    :
+                  </strong>{' '}
+                  {featuredUnreadMessage.message}
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleMarkMessageRead(featuredUnreadMessage.id)}
+                  >
+                    Acknowledge
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setStudentTab('home')}
+                  >
+                    View All ({unreadStudentMessages.length})
+                  </button>
+                </div>
+              </div>
+            )}
+
           {session.role === 'teacher' ? (
             <TeacherStudio
               state={state}
@@ -499,6 +703,14 @@ export function App() {
               onDeleteAssignment={handleDeleteAssignment}
               onAddAccessId={handleAddAccessId}
               onRemoveAccessId={handleRemoveAccessId}
+              onSendTeacherMessage={handleSendTeacherMessage}
+              onRemoveTeacherMessage={handleRemoveTeacherMessage}
+              onAddWritingPrompt={handleAddWritingPrompt}
+              onRemoveWritingPrompt={handleRemoveWritingPrompt}
+              onReviewWritingSubmission={handleReviewWritingSubmission}
+              onAddSpeakingParagraph={handleAddSpeakingParagraph}
+              onRemoveSpeakingParagraph={handleRemoveSpeakingParagraph}
+              onReviewSpeakingAttempt={handleReviewSpeakingAttempt}
             />
           ) : runner ? (
             runner.kind === 'assessment' ? (
@@ -515,7 +727,8 @@ export function App() {
                   setRunner(null);
                 }}
                 onGoToClearMistakes={(assignmentId) => {
-                  const pending = stateRef.current.mistakes.filter(
+                  const scoped = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
+                  const pending = scoped.mistakes.filter(
                     (m) => m.status === 'unresolved' && m.assignmentId === assignmentId,
                   );
                   if (pending.length > 0) {
@@ -547,21 +760,21 @@ export function App() {
             )
           ) : studentTab === 'home' ? (
             <HomeDashboard
-              state={state}
+              state={studentScopedState}
               skillLevels={skillLevels}
-              assignmentStatuses={assignmentStatuses}
+              teacherMessages={studentTeacherMessages}
               searchQuery={searchQuery}
-              onStartAssignment={handleStartAssignment}
               onQuickPracticeSkill={handleQuickPracticeSkill}
               onStartMistakeClearance={handleStartMistakeClearance}
               onNavigateTab={setStudentTab}
+              onMarkMessageRead={handleMarkMessageRead}
             />
           ) : studentTab === 'mistakes' ? (
             <MistakesView
-              mistakes={state.mistakes}
-              bank={state.bank}
-              topicMaterials={state.topicMaterials}
-              reminderSettings={state.reminderSettings}
+              mistakes={studentScopedState.mistakes}
+              bank={studentScopedState.bank}
+              topicMaterials={studentScopedState.topicMaterials}
+              reminderSettings={studentScopedState.reminderSettings}
               searchQuery={searchQuery}
               onRetrySingleMistake={handleRetrySingleMistake}
               onStartMistakeQuiz={(filtered) =>
@@ -575,9 +788,25 @@ export function App() {
               onUpdateReminderSettings={handleUpdateReminderSettings}
               onTriggerReminderNow={emitReminderNudge}
             />
+          ) : studentTab === 'writing' ? (
+            <WritingView
+              prompts={studentScopedState.writingPrompts ?? []}
+              submissions={studentScopedState.writingSubmissions ?? []}
+              classroomName={studentScopedState.classroomName}
+              searchQuery={searchQuery}
+              onSubmitWriting={handleSubmitWriting}
+            />
+          ) : studentTab === 'speaking' ? (
+            <SpeakingView
+              paragraphs={studentScopedState.speakingParagraphs ?? []}
+              attempts={studentScopedState.speakingAttempts ?? []}
+              classroomName={studentScopedState.classroomName}
+              searchQuery={searchQuery}
+              onSubmitSpeaking={handleSubmitSpeaking}
+            />
           ) : (
             <AssessmentsView
-              state={state}
+              state={studentScopedState}
               assignmentStatuses={assignmentStatuses}
               searchQuery={searchQuery}
               onStartAssignment={handleStartAssignment}
@@ -590,8 +819,36 @@ export function App() {
         </main>
       </div>
 
-      {session.role === 'student' && (copyGuard.lastNotice || activeReminderToast) && (
+      {session.role === 'student' &&
+        (copyGuard.lastNotice || activeReminderToast || (runner !== null && featuredUnreadMessage)) && (
         <div className="toast-stack" aria-live="polite">
+          {runner !== null && featuredUnreadMessage && (
+            <div
+              className={featuredUnreadMessage.kind === 'warning' ? 'integrity-toast' : 'reminder-toast'}
+              role="status"
+            >
+              <div>
+                <div
+                  className="integrity-toast-title"
+                  style={
+                    featuredUnreadMessage.kind === 'warning'
+                      ? undefined
+                      : { color: 'var(--accent-lime-text)' }
+                  }
+                >
+                  {featuredUnreadMessage.kind === 'warning' ? 'Teacher Warning' : 'Teacher Remark'}
+                </div>
+                <div className="integrity-toast-body">{featuredUnreadMessage.message}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => handleMarkMessageRead(featuredUnreadMessage.id)}
+              >
+                Acknowledge
+              </button>
+            </div>
+          )}
           {activeReminderToast && (
             <div className="reminder-toast" role="status">
               <div>

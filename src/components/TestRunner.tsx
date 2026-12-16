@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SKILL_META } from '../domain/levels';
 import type { BuiltAssessment } from '../domain/picker';
+import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { getMistakeTopic, getQuestionTopic, resolveTopicResources } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
@@ -12,14 +13,18 @@ import type {
   TopicMaterial,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
-import { MistakeIcon, ShieldIcon } from './Icons';
+import { MistakeIcon, ShieldIcon, TimerIcon } from './Icons';
 
 interface AssessmentRunnerProps {
   mode: 'assessment';
   assessment: BuiltAssessment;
   bank?: Question[];
   topicMaterials?: TopicMaterial[];
-  onSubmitAssessment: (answers: Record<string, number>, startedAt: string) => {
+  onSubmitAssessment: (
+    answers: Record<string, number>,
+    startedAt: string,
+    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number },
+  ) => {
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
   };
@@ -193,6 +198,41 @@ function AssessmentSessionRunner({
   const items = assessment.allQuestions;
   const currentItem = items[currentIndex];
 
+  const questionElapsedMsRef = useRef<Record<string, number>>({});
+  const activeQuestionIdRef = useRef<string | null>(items[0]?.question.id ?? null);
+  const activeQuestionStartRef = useRef<number>(Date.now());
+  const assessmentStartRef = useRef<number>(Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (submittedResult || items.length === 0) return;
+    const timerId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 500);
+    return () => window.clearInterval(timerId);
+  }, [submittedResult, items.length]);
+
+  useEffect(() => {
+    const nextId = currentItem?.question.id ?? null;
+    if (activeQuestionIdRef.current === nextId) return;
+    const now = Date.now();
+    if (activeQuestionIdRef.current) {
+      const delta = Math.max(0, now - activeQuestionStartRef.current);
+      questionElapsedMsRef.current[activeQuestionIdRef.current] =
+        (questionElapsedMsRef.current[activeQuestionIdRef.current] ?? 0) + delta;
+    }
+    activeQuestionIdRef.current = nextId;
+    activeQuestionStartRef.current = now;
+    setNowMs(now);
+  }, [currentItem?.question.id]);
+
+  const isSameActive = Boolean(currentItem && activeQuestionIdRef.current === currentItem.question.id);
+  const currentQuestionElapsedMs = currentItem
+    ? (questionElapsedMsRef.current[currentItem.question.id] ?? 0) +
+      (isSameActive ? Math.max(0, nowMs - activeQuestionStartRef.current) : 0)
+    : 0;
+  const totalElapsedMs = Math.max(0, nowMs - assessmentStartRef.current);
+
   const answeredCount = useMemo(
     () => items.filter((item) => answers[item.question.id] !== undefined).length,
     [items, answers],
@@ -200,7 +240,25 @@ function AssessmentSessionRunner({
   const unansweredCount = items.length - answeredCount;
 
   const finalizeSubmission = () => {
-    const res = onSubmitAssessment(answers, startedAt);
+    const now = Date.now();
+    const activeId = activeQuestionIdRef.current;
+    if (activeId) {
+      const delta = Math.max(0, now - activeQuestionStartRef.current);
+      questionElapsedMsRef.current[activeId] =
+        (questionElapsedMsRef.current[activeId] ?? 0) + delta;
+      activeQuestionStartRef.current = now;
+    }
+    const questionTimingsMs: Record<string, number> = {};
+    for (const item of items) {
+      questionTimingsMs[item.question.id] = Math.round(
+        questionElapsedMsRef.current[item.question.id] ?? 0,
+      );
+    }
+    const totalDurationMs = Math.max(0, now - assessmentStartRef.current);
+    const res = onSubmitAssessment(answers, startedAt, {
+      questionTimingsMs,
+      totalDurationMs,
+    });
     setSubmittedResult(res);
   };
 
@@ -293,6 +351,26 @@ function AssessmentSessionRunner({
               }}
             >
               {attempt.wrongCount}
+            </strong>
+          </div>
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Total Time Taken</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+                color: 'var(--text-primary)',
+                fontSize: '1.05rem',
+              }}
+            >
+              {formatDurationLabel(attempt.totalDurationMs)}
             </strong>
           </div>
         </div>
@@ -414,6 +492,17 @@ function AssessmentSessionRunner({
               >
                 {answeredCount} of {items.length} answered
               </p>
+              <p
+                className="muted-copy"
+                style={{
+                  fontSize: '0.82rem',
+                  marginTop: '2px',
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                Total Time: {formatTimerClock(totalElapsedMs)}
+              </p>
             </div>
 
             <div className="shield-note" style={{ width: 'fit-content' }}>
@@ -523,6 +612,14 @@ function AssessmentSessionRunner({
               style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
             >
               Question {currentIndex + 1} of {items.length}
+            </span>
+            <span
+              className="question-timer-pill"
+              data-testid="question-timer"
+              aria-label={`Question timer: ${formatTimerClock(currentQuestionElapsedMs)}`}
+            >
+              <TimerIcon size={15} />
+              <span>Timer: {formatTimerClock(currentQuestionElapsedMs)}</span>
             </span>
           </div>
 
@@ -668,6 +765,18 @@ function MistakeClearanceRunner({
   const [selected, setSelected] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{ cleared: boolean; message: string } | null>(null);
   const [clearedCount, setClearedCount] = useState(0);
+  const [itemStartMs, setItemStartMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (queue.length === 0 || feedback?.cleared) return;
+    const timerId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 500);
+    return () => window.clearInterval(timerId);
+  }, [queue.length, feedback?.cleared, index]);
+
+  const clearanceElapsedMs = Math.max(0, nowMs - itemStartMs);
 
   if (queue.length === 0) {
     return (
@@ -702,6 +811,7 @@ function MistakeClearanceRunner({
 
   const handleCheckAnswer = () => {
     if (selected !== 0 && selected !== 1 && selected !== 2 && selected !== 3) return;
+    setNowMs(Date.now());
     const result = onRetryMistake(current.id, selected);
     if (result.cleared) {
       setClearedCount((c) => c + 1);
@@ -719,9 +829,12 @@ function MistakeClearanceRunner({
 
   const handleNext = () => {
     if (index < queue.length - 1) {
+      const now = Date.now();
       setIndex((i) => i + 1);
       setSelected(null);
       setFeedback(null);
+      setItemStartMs(now);
+      setNowMs(now);
     } else {
       onExit();
     }
@@ -757,6 +870,14 @@ function MistakeClearanceRunner({
           Section {current.sectionNumber} ({current.difficulty})
         </span>
         <span className="meta-label">{current.assignmentTitle}</span>
+        <span
+          className="question-timer-pill"
+          data-testid="question-timer"
+          aria-label={`Question timer: ${formatTimerClock(clearanceElapsedMs)}`}
+        >
+          <TimerIcon size={15} />
+          <span>Timer: {formatTimerClock(clearanceElapsedMs)}</span>
+        </span>
       </div>
 
       <QuestionMediaBlock

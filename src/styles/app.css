@@ -1132,16 +1132,17 @@ select option {
 
 .login-hero-grid {
   width: 100%;
-  max-width: 1280px;
+  max-width: 640px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   margin: 0 auto;
-  padding: 6px 8px 28px 6px;
+  padding: 16px 8px 28px 6px;
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+  align-content: start;
 }
 
 .login-card {
@@ -1149,6 +1150,7 @@ select option {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   padding: 24px;
+  margin: auto 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -1199,31 +1201,6 @@ select option {
 .role-choice-desc {
   font-size: 0.82rem;
   color: var(--text-muted);
-}
-
-.demo-chips-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.demo-chip-btn {
-  min-block-size: 44px;
-  padding: 8px 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-control);
-  background: var(--bg-pill);
-  color: var(--text-primary);
-  font-size: 0.84rem;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.demo-chip-btn:hover {
-  border-color: var(--accent-lime);
-  color: var(--accent-lime-text);
 }
 
 /* Banners & Toasts */
@@ -1733,6 +1710,23 @@ button.section-pill-row {
   border-radius: var(--radius-pill);
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.question-timer-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent-lime-soft);
+  border: 1px solid var(--accent-lime);
+  color: var(--accent-lime-text);
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .filter-toolbar {

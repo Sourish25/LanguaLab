@@ -3,6 +3,7 @@ import type { LanguaLabState, UserSession } from '../types/domain';
 
 const STORAGE_KEY = 'langualab:workspace:v1';
 const CHANNEL_NAME = 'langualab:sync:v1';
+const TAB_SYNC_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 export const SESSION_STORAGE_KEY = 'langualab:session:v1';
 
 export function loadSession(): UserSession | null {
@@ -101,6 +102,33 @@ export function loadWorkspaceState(): LoadStateResult {
       Array.isArray(parsed.accessIds) && parsed.accessIds.length > 0
         ? parsed.accessIds
         : fallback.accessIds;
+    const loadedTeacherMessages = Array.isArray(parsed.teacherMessages)
+      ? parsed.teacherMessages
+      : fallback.teacherMessages;
+    const loadedIntegrityByStudent =
+      parsed.integrityBlockedByStudent && typeof parsed.integrityBlockedByStudent === 'object'
+        ? parsed.integrityBlockedByStudent
+        : {};
+    const loadedSkillStatsByStudent =
+      parsed.skillStatsByStudent && typeof parsed.skillStatsByStudent === 'object'
+        ? parsed.skillStatsByStudent
+        : {};
+    const loadedSeenByStudent =
+      parsed.seenQuestionIdsByStudent && typeof parsed.seenQuestionIdsByStudent === 'object'
+        ? parsed.seenQuestionIdsByStudent
+        : {};
+    const loadedWritingPrompts = Array.isArray(parsed.writingPrompts)
+      ? parsed.writingPrompts
+      : fallback.writingPrompts;
+    const loadedWritingSubmissions = Array.isArray(parsed.writingSubmissions)
+      ? parsed.writingSubmissions
+      : fallback.writingSubmissions;
+    const loadedSpeakingParagraphs = Array.isArray(parsed.speakingParagraphs)
+      ? parsed.speakingParagraphs
+      : fallback.speakingParagraphs;
+    const loadedSpeakingAttempts = Array.isArray(parsed.speakingAttempts)
+      ? parsed.speakingAttempts
+      : fallback.speakingAttempts;
     return {
       state: {
         ...fallback,
@@ -109,6 +137,14 @@ export function loadWorkspaceState(): LoadStateResult {
         mistakes: hydratedMistakes,
         topicMaterials: loadedTopicMaterials,
         accessIds: loadedAccessIds,
+        teacherMessages: loadedTeacherMessages,
+        integrityBlockedByStudent: loadedIntegrityByStudent,
+        skillStatsByStudent: loadedSkillStatsByStudent,
+        seenQuestionIdsByStudent: loadedSeenByStudent,
+        writingPrompts: loadedWritingPrompts,
+        writingSubmissions: loadedWritingSubmissions,
+        speakingParagraphs: loadedSpeakingParagraphs,
+        speakingAttempts: loadedSpeakingAttempts,
         skillStats: {
           grammar: parsed.skillStats.grammar ?? fallback.skillStats.grammar,
           vocabulary: parsed.skillStats.vocabulary ?? fallback.skillStats.vocabulary,
@@ -149,7 +185,11 @@ export function createSyncChannel(onExternalUpdate: () => void): (() => void) {
   }
 
   const channel = new BroadcastChannel(CHANNEL_NAME);
-  channel.onmessage = () => onExternalUpdate();
+  channel.onmessage = (event: MessageEvent) => {
+    const data = event.data as { senderId?: string } | null | undefined;
+    if (data && data.senderId === TAB_SYNC_ID) return;
+    onExternalUpdate();
+  };
   return () => channel.close();
 }
 
@@ -157,7 +197,7 @@ export function broadcastWorkspaceUpdate(): void {
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       const channel = new BroadcastChannel(CHANNEL_NAME);
-      channel.postMessage({ updatedAt: Date.now() });
+      channel.postMessage({ updatedAt: Date.now(), senderId: TAB_SYNC_ID });
       channel.close();
     }
   } catch {

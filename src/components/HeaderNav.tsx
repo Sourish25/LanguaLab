@@ -9,9 +9,11 @@ import {
   HomeIcon,
   MistakeIcon,
   SearchIcon,
-  ShieldIcon,
   SignOutIcon,
+  SpeakingIcon,
+  StudentsIcon,
   UploadIcon,
+  WritingIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
@@ -21,6 +23,9 @@ export interface HeaderNavProps {
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
+  studentAttemptCount?: number;
+  writingPromptCount?: number;
+  speakingParagraphCount?: number;
   isTesting: boolean;
   searchQuery: string;
   onSearchChange: (query: string) => void;
@@ -45,6 +50,9 @@ export function HeaderNav({
   unresolvedMistakeCount,
   reminderCount,
   teacherBankCount,
+  studentAttemptCount = 0,
+  writingPromptCount = 0,
+  speakingParagraphCount = 0,
   isTesting,
   searchQuery,
   onSearchChange,
@@ -143,6 +151,36 @@ export function HeaderNav({
                     <AssessmentsIcon size={16} />
                     <span>Assessments</span>
                   </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'writing' ? 'page' : undefined}
+                    onClick={() => onSelectStudentTab('writing')}
+                  >
+                    <WritingIcon size={16} />
+                    <span>Writing</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${writingPromptCount} writing topics`}
+                    >
+                      {writingPromptCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'speaking' ? 'page' : undefined}
+                    onClick={() => onSelectStudentTab('speaking')}
+                  >
+                    <SpeakingIcon size={16} />
+                    <span>Speaking</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${speakingParagraphCount} speaking paragraphs`}
+                    >
+                      {speakingParagraphCount}
+                    </span>
+                  </button>
                 </nav>
               ) : (
                 <nav className="nav-tabs" aria-label="Teacher workspace">
@@ -186,6 +224,51 @@ export function HeaderNav({
                       aria-label={`${teacherBankCount} bank questions`}
                     >
                       {teacherBankCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'writing' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('writing')}
+                  >
+                    <WritingIcon size={16} />
+                    <span>Writing</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${writingPromptCount} writing topics`}
+                    >
+                      {writingPromptCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'speaking' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('speaking')}
+                  >
+                    <SpeakingIcon size={16} />
+                    <span>Speaking</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${speakingParagraphCount} speaking paragraphs`}
+                    >
+                      {speakingParagraphCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'students' ? 'page' : undefined}
+                    onClick={() => onSelectTeacherTab('students')}
+                  >
+                    <StudentsIcon size={16} />
+                    <span>Students</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${studentAttemptCount} student submissions`}
+                    >
+                      {studentAttemptCount}
                     </span>
                   </button>
                 </nav>
@@ -262,13 +345,6 @@ export function HeaderNav({
         </div>
 
         <div className="header-controls">
-          {session.role === 'student' && (
-            <span className="shield-note" title="Copy and paste actions are blocked during student sessions">
-              <ShieldIcon size={15} />
-              <span>Copy-Paste Blocked</span>
-            </span>
-          )}
-
           <div className="profile-chip">
             <div className="profile-meta">
               <span className="profile-name">{session.displayName}</span>
