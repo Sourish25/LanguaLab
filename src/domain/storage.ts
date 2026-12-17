@@ -1,5 +1,13 @@
+import {
+  DEFAULT_ACCESS_IDS,
+  DEFAULT_INSTITUTES,
+  DEMO_STUDENT_PASSWORD,
+  DEMO_TEACHER_PASSWORD,
+  hashPassword,
+  parseAccessId,
+} from '../domain/accessIds';
 import { createInitialState, SEED_QUESTIONS } from '../data/seedBank';
-import type { LanguaLabState, UserSession } from '../types/domain';
+import type { AccessCredential, LanguaLabState, UserSession } from '../types/domain';
 
 const STORAGE_KEY = 'langualab:workspace:v1';
 const CHANNEL_NAME = 'langualab:sync:v1';
@@ -16,9 +24,6 @@ export function loadSession(): UserSession | null {
     if (typeof parsed.displayName !== 'string' || parsed.displayName.trim().length === 0) {
       return null;
     }
-    if (typeof parsed.handle !== 'string' || parsed.handle.trim().length === 0) {
-      return null;
-    }
 
     const signedInAt =
       typeof parsed.signedInAt === 'string' && parsed.signedInAt.trim().length > 0
@@ -30,11 +35,28 @@ export function loadSession(): UserSession | null {
         ? parsed.accessId.trim().toUpperCase()
         : undefined;
 
+    const handle =
+      typeof parsed.handle === 'string' && parsed.handle.trim().length > 0
+        ? parsed.handle.trim()
+        : undefined;
+
+    const parsedId = accessId ? parseAccessId(accessId) : null;
+    const instituteId =
+      typeof parsed.instituteId === 'string' && parsed.instituteId.trim().length > 0
+        ? parsed.instituteId.trim().toUpperCase()
+        : parsedId?.instituteId;
+    const teacherCode =
+      typeof parsed.teacherCode === 'string' && parsed.teacherCode.trim().length > 0
+        ? parsed.teacherCode.trim().toUpperCase()
+        : parsedId?.teacherCode;
+
     return {
       role: parsed.role,
       ...(accessId ? { accessId } : {}),
+      ...(instituteId ? { instituteId } : {}),
+      ...(teacherCode ? { teacherCode } : {}),
       displayName: parsed.displayName.trim(),
-      handle: parsed.handle.trim(),
+      ...(handle ? { handle } : {}),
       signedInAt,
     };
   } catch {
@@ -98,16 +120,55 @@ export function loadWorkspaceState(): LoadStateResult {
       Array.isArray(parsed.topicMaterials) && parsed.topicMaterials.length > 0
         ? parsed.topicMaterials
         : fallback.topicMaterials;
-    const loadedAccessIds =
+    const rawLoadedAccessIds =
       Array.isArray(parsed.accessIds) && parsed.accessIds.length > 0
         ? parsed.accessIds
         : fallback.accessIds;
+
+    // Upgrade legacy credentials missing hierarchical institute/teacher codes or password hashes.
+    const validHierarchicalIds: AccessCredential[] = [];
+    for (const item of rawLoadedAccessIds) {
+      const parsedCred = parseAccessId(item.id);
+      if (!parsedCred || parsedCred.role !== item.role) continue;
+      const passwordHash =
+        typeof item.passwordHash === 'string' && item.passwordHash.startsWith('sha256:')
+          ? item.passwordHash
+          : hashPassword(
+              item.role === 'teacher' ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
+              parsedCred.id,
+            );
+      validHierarchicalIds.push({
+        ...item,
+        id: parsedCred.id,
+        instituteId: item.instituteId || parsedCred.instituteId,
+        teacherCode: item.teacherCode || parsedCred.teacherCode,
+        ...(parsedCred.studentCode ? { studentCode: item.studentCode || parsedCred.studentCode } : {}),
+        ...(parsedCred.assignedTeacherId
+          ? { assignedTeacherId: item.assignedTeacherId || parsedCred.assignedTeacherId }
+          : {}),
+        passwordHash,
+      });
+    }
+    const existingIdsSet = new Set(validHierarchicalIds.map((c) => c.id));
+    const loadedAccessIds = [
+      ...validHierarchicalIds,
+      ...DEFAULT_ACCESS_IDS.filter((def) => !existingIdsSet.has(def.id)).map((def) => ({ ...def })),
+    ];
+
+    const loadedInstitutes =
+      Array.isArray(parsed.institutes) && parsed.institutes.length > 0
+        ? parsed.institutes
+        : DEFAULT_INSTITUTES.map((i) => ({ ...i }));
     const loadedTeacherMessages = Array.isArray(parsed.teacherMessages)
       ? parsed.teacherMessages
       : fallback.teacherMessages;
     const loadedIntegrityByStudent =
       parsed.integrityBlockedByStudent && typeof parsed.integrityBlockedByStudent === 'object'
         ? parsed.integrityBlockedByStudent
+        : {};
+    const loadedFocusLossByStudent =
+      parsed.focusLossByStudent && typeof parsed.focusLossByStudent === 'object'
+        ? parsed.focusLossByStudent
         : {};
     const loadedSkillStatsByStudent =
       parsed.skillStatsByStudent && typeof parsed.skillStatsByStudent === 'object'
@@ -133,12 +194,14 @@ export function loadWorkspaceState(): LoadStateResult {
       state: {
         ...fallback,
         ...parsed,
+        institutes: loadedInstitutes,
         bank: hydratedBank,
         mistakes: hydratedMistakes,
         topicMaterials: loadedTopicMaterials,
         accessIds: loadedAccessIds,
         teacherMessages: loadedTeacherMessages,
         integrityBlockedByStudent: loadedIntegrityByStudent,
+        focusLossByStudent: loadedFocusLossByStudent,
         skillStatsByStudent: loadedSkillStatsByStudent,
         seenQuestionIdsByStudent: loadedSeenByStudent,
         writingPrompts: loadedWritingPrompts,

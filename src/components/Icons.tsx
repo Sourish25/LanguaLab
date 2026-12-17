@@ -1,26 +1,52 @@
-import type { ActiveSkill } from '../types/domain';
+import type { AllSkill } from '../types/domain';
 
 interface IconProps {
   size?: number;
 }
 
-export function BrandSealIcon({ size = 22 }: IconProps) {
+interface BrandSealProps extends IconProps {
+  variant?: 'tile' | 'disc';
+}
+
+export function BrandSealIcon({ size = 44, variant = 'tile' }: BrandSealProps) {
+  const isDisc = variant === 'disc';
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M5 5v14h5.5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" strokeLinejoin="miter" />
-      <path d="M13.5 5v14H19" stroke="currentColor" strokeWidth="2.6" strokeLinecap="square" strokeLinejoin="miter" />
+    <svg
+      width={size}
+      height={size}
+      viewBox={isDisc ? '7.5 7.5 33 33' : '0 0 48 48'}
+      fill="none"
+      aria-hidden="true"
+    >
+      {!isDisc && (
+        <rect
+          x="3"
+          y="3"
+          width="42"
+          height="42"
+          rx="12"
+          fill="var(--logo-surface, #161616)"
+          stroke="var(--logo-border, #616161)"
+          strokeWidth="1.5"
+        />
+      )}
+      <path d="M10.5 15.5H15.5V32H26.5V37H10.5Z" fill="var(--logo-ink, #FFFFFF)" />
+      <path d="M19.5 10.5H24.5V23.5H37V28.5H19.5Z" fill="var(--logo-lime, #B8F25A)" />
+      <circle cx="33" cy="14.5" r="3.6" fill="var(--logo-orange, #FF8A1E)" />
     </svg>
   );
 }
+
+export const LanguaLabLogo = BrandSealIcon;
 
 export function HomeIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1v-8.5Z"
+        d="M4 10.5L12 4L20 10.5V20H14.5V14H9.5V20H4V10.5Z"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
       />
     </svg>
   );
@@ -29,8 +55,8 @@ export function HomeIcon({ size = 18 }: IconProps) {
 export function AssessmentsIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="4" y="4" width="16" height="16" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M8 9H16M8 13H16M8 17H13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -38,8 +64,8 @@ export function AssessmentsIcon({ size = 18 }: IconProps) {
 export function SearchIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.9" />
-      <path d="M16 16l4.2 4.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+      <circle cx="10.5" cy="10.5" r="6.2" stroke="currentColor" strokeWidth="2" />
+      <path d="M15.5 15.5L20 20" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
     </svg>
   );
 }
@@ -47,7 +73,7 @@ export function SearchIcon({ size = 18 }: IconProps) {
 export function PlusIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 5V19M5 12H19" stroke="currentColor" strokeWidth="2.1" strokeLinecap="square" />
     </svg>
   );
 }
@@ -55,9 +81,9 @@ export function PlusIcon({ size = 18 }: IconProps) {
 export function DistributeIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3.5" y="5" width="17" height="4" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
-      <rect x="3.5" y="10.5" width="12" height="4" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
-      <rect x="3.5" y="16" width="15" height="4" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="3.5" y="4.5" width="17" height="4" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="3.5" y="10.2" width="12" height="4" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="3.5" y="15.9" width="15" height="4" rx="1" stroke="currentColor" strokeWidth="1.9" />
     </svg>
   );
 }
@@ -66,12 +92,12 @@ export function EditIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M4 20h4.2L19 9.2a1.8 1.8 0 0 0 0-2.5L17.3 5a1.8 1.8 0 0 0-2.5 0L4 15.8V20Z"
+        d="M4 20H8.2L19.2 9L15 4.8L4 15.8V20Z"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
       />
-      <path d="M13 6.8l4.2 4.2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12.8 7L17 11.2" stroke="currentColor" strokeWidth="1.9" />
     </svg>
   );
 }
@@ -79,8 +105,8 @@ export function EditIcon({ size = 18 }: IconProps) {
 export function UploadIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 15V4m0 0L8 8m4-4l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M12 15V4.5M12 4.5L8 8.5M12 4.5L16 8.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M4 15V19.5H20V15" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -88,9 +114,9 @@ export function UploadIcon({ size = 18 }: IconProps) {
 export function BankIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <ellipse cx="12" cy="6.5" rx="7.5" ry="2.8" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M4.5 6.5v5.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V6.5" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M4.5 12v5.5c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8V12" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="4" y="4.5" width="16" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="4" y="10" width="16" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="4" y="15.5" width="16" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.9" />
     </svg>
   );
 }
@@ -98,8 +124,8 @@ export function BankIcon({ size = 18 }: IconProps) {
 export function SignOutIcon({ size = 17 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M14 8l4 4-4 4M9 12h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10.5 4.5H4.5V19.5H10.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M14.5 8L19 12L14.5 16M9.5 12H18.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -107,51 +133,81 @@ export function SignOutIcon({ size = 17 }: IconProps) {
 export function ResetFiltersIcon({ size = 17 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M4 7h11M19 7h1M4 12h4M12 12h8M4 17h13M20 17h0" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-      <circle cx="17" cy="7" r="2" stroke="currentColor" strokeWidth="1.8" />
-      <circle cx="10" cy="12" r="2" stroke="currentColor" strokeWidth="1.8" />
-      <circle cx="18" cy="17" r="2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M4 7H14M19 7H20M4 12H7.5M12.5 12H20M4 17H15.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <rect x="14.5" y="5" width="4" height="4" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="8" y="10" width="4" height="4" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="16" y="15" width="4" height="4" stroke="currentColor" strokeWidth="1.8" />
     </svg>
   );
 }
 
-export function SkillIcon({ skill, size = 18 }: { skill: ActiveSkill; size?: number }) {
+export function WritingIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 20H20" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path
+        d="M5 16.5L15.8 5.7L19.3 9.2L8.5 20H5V16.5Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path d="M13.6 7.9L17.1 11.4" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+export function SpeakingIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="9" y="3.5" width="6" height="10.5" rx="3" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M5.5 11.5C5.5 15.1 8.4 17.8 12 17.8C15.6 17.8 18.5 15.1 18.5 11.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M12 17.8V21M8.5 21H15.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function SkillIcon({ skill, size = 18 }: { skill: AllSkill; size?: number }) {
   switch (skill) {
     case 'grammar':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M7 5L3 12l4 7M17 5l4 7-4 7M13.5 6l-3 12" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M7 5L3.5 12L7 19M17 5L20.5 12L17 19M13.5 6L10.5 18" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
         </svg>
       );
     case 'vocabulary':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="4" y="5" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.8" />
-          <path d="M8 10h8M8 14h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="4" y="5" width="16" height="14" rx="1.5" stroke="currentColor" strokeWidth="1.9" />
+          <path d="M8 10H16M8 14H13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
         </svg>
       );
     case 'listening':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M4 13a8 8 0 0 1 16 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          <rect x="3" y="13" width="4" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
-          <rect x="17" y="13" width="4" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M4.5 13C4.5 8.9 7.9 5.5 12 5.5C16.1 5.5 19.5 8.9 19.5 13" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+          <rect x="3.5" y="13" width="4" height="6" rx="1" stroke="currentColor" strokeWidth="1.9" />
+          <rect x="16.5" y="13" width="4" height="6" rx="1" stroke="currentColor" strokeWidth="1.9" />
         </svg>
       );
     case 'reading':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M4 6h16M4 10h16M4 14h11M4 18h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M4 6H20M4 10H20M4 14H15M4 18H12" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
         </svg>
       );
+    case 'writing':
+      return <WritingIcon size={size} />;
+    case 'speaking':
+      return <SpeakingIcon size={size} />;
   }
 }
 
 export function MistakeIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 4L3.5 19h17L12 4Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M12 10v4M12 16.8v.4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      <path d="M12 4L3.5 19.5H20.5L12 4Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+      <path d="M12 10V14" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+      <rect x="11" y="16" width="2" height="2" fill="currentColor" />
     </svg>
   );
 }
@@ -160,12 +216,12 @@ export function BellIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M6.5 10a5.5 5.5 0 0 1 11 0c0 4.5 2 6 2 6H4.5s2-1.5 2-6Z"
+        d="M6.5 10C6.5 7 9 4.5 12 4.5C15 4.5 17.5 7 17.5 10C17.5 14.5 19.5 16 19.5 16H4.5C4.5 16 6.5 14.5 6.5 10Z"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
       />
-      <path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M10 19C10.5 20 11.2 20.5 12 20.5C12.8 20.5 13.5 20 14 19" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -174,12 +230,12 @@ export function ShieldIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3Z"
+        d="M12 3.2L19 6.2V11.5C19 16 16 19.2 12 20.8C8 19.2 5 16 5 11.5V6.2L12 3.2Z"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
       />
-      <path d="M9.5 12.5l1.8 1.8 3.5-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M9.5 12.2L11.4 14.1L15 10" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -187,8 +243,8 @@ export function ShieldIcon({ size = 16 }: IconProps) {
 export function ClassroomIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M7 20h10M12 16v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <rect x="3" y="4" width="18" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M7 20H17M12 16V20" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
@@ -196,10 +252,10 @@ export function ClassroomIcon({ size = 18 }: IconProps) {
 export function StudentsIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="9" cy="8.5" r="3" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="16.5" cy="9.5" r="2.2" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M16 14.2c2.4.4 4.5 2 4.5 4.8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="9" cy="8.5" r="3" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M3.5 19C3.5 16 6 14 9 14C12 14 14.5 16 14.5 19" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <circle cx="16.5" cy="9.5" r="2.2" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M16 14.2C18.4 14.6 20.5 16.2 20.5 19" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
     </svg>
   );
 }
@@ -207,31 +263,79 @@ export function StudentsIcon({ size = 18 }: IconProps) {
 export function TimerIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="13" r="8" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M12 9v4l2.8 1.8M9.5 3h5M12 3v2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="12" cy="13" r="7.8" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M12 9V13L15 15M9.5 3.2H14.5M12 3.2V5.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }
 
-export function WritingIcon({ size = 18 }: IconProps) {
+export function SoundOnIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 20h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M4.5 9.5H8.5L13.5 5.5V18.5L8.5 14.5H4.5V9.5Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+      <path d="M16.5 9.2C17.6 10.7 17.6 13.3 16.5 14.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M19.2 6.8C21.2 9.8 21.2 14.2 19.2 17.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function SoundOffIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4.5 9.5H8.5L13.5 5.5V18.5L8.5 14.5H4.5V9.5Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+      <path d="M16.5 9.5L21 14M21 9.5L16.5 14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function ArrowUpIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 19V5.5M12 5.5L6.5 11M12 5.5L17.5 11" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function ArrowLeftIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M19 12H5.5M5.5 12L11 6.5M5.5 12L11 17.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function EyeIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"
+        d="M2.5 12C4.8 7.8 8.1 5.8 12 5.8C15.9 5.8 19.2 7.8 21.5 12C19.2 16.2 15.9 18.2 12 18.2C8.1 18.2 4.8 16.2 2.5 12Z"
         stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
+        strokeWidth="1.9"
+      />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.9" />
+    </svg>
+  );
+}
+
+export function EyeOffIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M3.5 3.5L20.5 20.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path
+        d="M9.8 6.1C10.5 5.9 11.2 5.8 12 5.8C15.9 5.8 19.2 7.8 21.5 12C20.5 13.8 19.2 15.3 17.7 16.3M14.4 17.8C13.6 18.1 12.8 18.2 12 18.2C8.1 18.2 4.8 16.2 2.5 12C3.8 9.6 5.5 7.9 7.5 6.9"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
       />
     </svg>
   );
 }
 
-export function SpeakingIcon({ size = 18 }: IconProps) {
+export function KeyIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="8.5" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M12.7 12H20.5M17.5 12V15.5M20.5 12V14.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
     </svg>
   );
 }

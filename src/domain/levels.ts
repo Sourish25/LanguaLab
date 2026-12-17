@@ -1,5 +1,7 @@
+import { getQuestionTopic, topicKey } from './topics';
 import type {
   ActiveSkill,
+  AllSkill,
   Assignment,
   AssignmentStatusReport,
   Difficulty,
@@ -15,6 +17,15 @@ export const ACTIVE_SKILLS: readonly ActiveSkill[] = [
   'vocabulary',
   'listening',
   'reading',
+];
+
+export const ALL_SKILLS: readonly AllSkill[] = [
+  'grammar',
+  'vocabulary',
+  'listening',
+  'reading',
+  'writing',
+  'speaking',
 ];
 
 export const SKILL_META: Record<
@@ -34,7 +45,7 @@ export const SKILL_META: Record<
   listening: {
     label: 'Listening',
     formatLabel: 'YouTube Video + MCQ',
-    shortDescription: 'Audio-visual comprehension from curated YouTube English lessons.',
+    shortDescription: 'Audio-visual comprehension from assigned YouTube English lessons.',
   },
   reading: {
     label: 'Reading',
@@ -122,7 +133,7 @@ export function computeSkillLevels(state: LanguaLabState): SkillLevelReport[] {
 
     let statusNote = '';
     if (unresolvedMistakes > 0 && weightedRatio >= 0.88 && hardCorrect >= 1 && level < 4) {
-      statusNote = `Clear ${unresolvedMistakes} pending mistake(s) in ${meta.label} to unlock Level 4 Mastery.`;
+      statusNote = `Clear ${unresolvedMistakes} pending mistake(s) in ${meta.label} to reach Level 4 Mastery.`;
     } else if (unresolvedMistakes > 0) {
       statusNote = `${unresolvedMistakes} unresolved mistake(s) pending clearance.`;
     } else if (level < 4) {
@@ -144,6 +155,479 @@ export function computeSkillLevels(state: LanguaLabState): SkillLevelReport[] {
       statusNote,
     };
   });
+}
+
+export interface UnifiedSkillCardReport {
+  skill: AllSkill;
+  label: string;
+  formatLabel: string;
+  level: number;
+  maxLevel: 4;
+  tierName: string;
+  completionPercent: number;
+  completedCount: number;
+  totalCount: number;
+  stageSummary: string;
+  metrics: string[];
+  unresolvedMistakes: number;
+  statusNote: string;
+  actionLabel: string;
+  metaSummary: string;
+}
+
+export interface ProgressiveTierProgress {
+  difficulty: Difficulty;
+  stageNumber: 1 | 2 | 3;
+  stageLabel: string;
+  total: number;
+  completed: number;
+  unseen: number;
+  unresolved: number;
+  unlocked: boolean;
+  isComplete: boolean;
+}
+
+export interface SkillTopicBreakdown {
+  topic: string;
+  total: number;
+  completed: number;
+  completionPercent: number;
+  answered: number;
+  correct: number;
+  accuracyPercent: number | null;
+  unresolvedMistakes: number;
+}
+
+export interface SkillDetailAnalytics {
+  skill: ActiveSkill;
+  label: string;
+  formatLabel: string;
+  shortDescription: string;
+  completionPercent: number;
+  completedCount: number;
+  totalCount: number;
+  answeredCount: number;
+  correctCount: number;
+  accuracyPercent: number | null;
+  unresolvedMistakes: number;
+  clearedMistakes: number;
+  blockedSectionsCount: number;
+  tiers: [ProgressiveTierProgress, ProgressiveTierProgress, ProgressiveTierProgress];
+  activeTier: ProgressiveTierProgress | null;
+  topicBreakdowns: SkillTopicBreakdown[];
+  attemptTrend: Array<{
+    attemptId: string;
+    title: string;
+    accuracyRatio: number;
+    missRatio: number;
+  }>;
+}
+
+export interface WritingSkillAnalytics {
+  completionPercent: number;
+  completedTopics: number;
+  totalTopics: number;
+  totalSubmissions: number;
+  verifiedSubmissions: number;
+  flaggedSubmissions: number;
+  reviewedSubmissions: number;
+  originalRatePercent: number | null;
+  averageWords: number | null;
+}
+
+export interface SpeakingSkillAnalytics {
+  completionPercent: number;
+  completedParagraphs: number;
+  totalParagraphs: number;
+  totalSessions: number;
+  verifiedSessions: number;
+  flaggedSessions: number;
+  reviewedSessions: number;
+  avgMatchPercent: number | null;
+  avgWpm: number | null;
+}
+
+const STAGE_META: Record<Difficulty, { stageNumber: 1 | 2 | 3; stageLabel: string }> = {
+  easy: { stageNumber: 1, stageLabel: 'Stage 1: Foundation' },
+  medium: { stageNumber: 2, stageLabel: 'Stage 2: Core Proficiency' },
+  hard: { stageNumber: 3, stageLabel: 'Stage 3: Mastery Challenge' },
+};
+
+export function computeSkillDetailAnalytics(
+  state: LanguaLabState,
+  skill: ActiveSkill,
+): SkillDetailAnalytics {
+  const meta = SKILL_META[skill];
+  const pool = state.bank.filter((q) => q.skill === skill);
+  const stat = state.skillStats[skill];
+  const answeredSet = new Set(stat.answeredIds);
+  const correctSet = new Set(stat.correctIds);
+  const seenSet = new Set(state.seenQuestionIds);
+  const skillMistakes = state.mistakes.filter((m) => m.skill === skill);
+  const unresolvedMistakeIds = new Set(
+    skillMistakes.filter((m) => m.status === 'unresolved').map((m) => m.questionId),
+  );
+  const unresolvedMistakes = skillMistakes.filter((m) => m.status === 'unresolved').length;
+  const clearedMistakes = skillMistakes.filter((m) => m.status === 'cleared').length;
+  const blockedSectionsCount = buildMistakeReminders(skillMistakes).length;
+
+  const isCompletedQuestion = (q: Question) =>
+    correctSet.has(q.id) && !unresolvedMistakeIds.has(q.id);
+
+  let completedCount = 0;
+  let answeredCount = 0;
+  let correctCount = 0;
+
+  for (const q of pool) {
+    if (isCompletedQuestion(q)) completedCount += 1;
+    if (answeredSet.has(q.id)) {
+      answeredCount += 1;
+      if (correctSet.has(q.id)) correctCount += 1;
+    }
+  }
+
+  const completionPercent =
+    pool.length > 0 ? Math.round((completedCount / pool.length) * 100) : 0;
+  const accuracyPercent =
+    answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : null;
+
+  let priorTiersComplete = true;
+  const tierList = (['easy', 'medium', 'hard'] as const).map((diff) => {
+    const tierPool = pool.filter((q) => q.difficulty === diff);
+    const tierCompleted = tierPool.filter(isCompletedQuestion).length;
+    const tierUnseen = tierPool.filter((q) => !seenSet.has(q.id)).length;
+    const tierUnresolved = tierPool.filter((q) => unresolvedMistakeIds.has(q.id)).length;
+    const isComplete = tierPool.length === 0 || tierCompleted >= tierPool.length;
+    const unlocked = priorTiersComplete;
+    if (!isComplete) {
+      priorTiersComplete = false;
+    }
+    return {
+      difficulty: diff,
+      stageNumber: STAGE_META[diff].stageNumber,
+      stageLabel: STAGE_META[diff].stageLabel,
+      total: tierPool.length,
+      completed: tierCompleted,
+      unseen: tierUnseen,
+      unresolved: tierUnresolved,
+      unlocked,
+      isComplete,
+    };
+  }) as [ProgressiveTierProgress, ProgressiveTierProgress, ProgressiveTierProgress];
+
+  const activeTier = tierList.find((t) => t.total > 0 && !t.isComplete) ?? null;
+
+  const topicMap = new Map<
+    string,
+    {
+      topic: string;
+      total: number;
+      completed: number;
+      answered: number;
+      correct: number;
+      unresolvedMistakes: number;
+    }
+  >();
+
+  for (const q of pool) {
+    const topicName = getQuestionTopic(q);
+    const key = topicKey(topicName);
+    const bucket = topicMap.get(key) ?? {
+      topic: topicName,
+      total: 0,
+      completed: 0,
+      answered: 0,
+      correct: 0,
+      unresolvedMistakes: 0,
+    };
+    bucket.total += 1;
+    if (isCompletedQuestion(q)) bucket.completed += 1;
+    if (answeredSet.has(q.id)) {
+      bucket.answered += 1;
+      if (correctSet.has(q.id)) bucket.correct += 1;
+    }
+    if (unresolvedMistakeIds.has(q.id)) bucket.unresolvedMistakes += 1;
+    topicMap.set(key, bucket);
+  }
+
+  const topicBreakdowns: SkillTopicBreakdown[] = Array.from(topicMap.values())
+    .map((b) => ({
+      topic: b.topic,
+      total: b.total,
+      completed: b.completed,
+      completionPercent: b.total > 0 ? Math.round((b.completed / b.total) * 100) : 0,
+      answered: b.answered,
+      correct: b.correct,
+      accuracyPercent: b.answered > 0 ? Math.round((b.correct / b.answered) * 100) : null,
+      unresolvedMistakes: b.unresolvedMistakes,
+    }))
+    .sort((a, b) => b.unresolvedMistakes - a.unresolvedMistakes || a.topic.localeCompare(b.topic));
+
+  const poolIdSet = new Set(pool.map((q) => q.id));
+  const attemptTrend = state.attempts
+    .map((att) => {
+      const details = (att.questionDetails ?? []).filter((d) => d.skill === skill);
+      if (details.length > 0) {
+        const hits = details.filter((d) => d.isCorrect).length;
+        return {
+          attemptId: att.id,
+          title: att.assignmentTitle,
+          accuracyRatio: hits / details.length,
+          missRatio: (details.length - hits) / details.length,
+        };
+      }
+      const matchingIds = att.questionIds.filter((id) => poolIdSet.has(id));
+      if (matchingIds.length === 0) return null;
+      const wrongSet = new Set(att.wrongQuestionIds);
+      const misses = matchingIds.filter((id) => wrongSet.has(id)).length;
+      return {
+        attemptId: att.id,
+        title: att.assignmentTitle,
+        accuracyRatio: (matchingIds.length - misses) / matchingIds.length,
+        missRatio: misses / matchingIds.length,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+    .slice(-8);
+
+  return {
+    skill,
+    label: meta.label,
+    formatLabel: meta.formatLabel,
+    shortDescription: meta.shortDescription,
+    completionPercent,
+    completedCount,
+    totalCount: pool.length,
+    answeredCount,
+    correctCount,
+    accuracyPercent,
+    unresolvedMistakes,
+    clearedMistakes,
+    blockedSectionsCount,
+    tiers: tierList,
+    activeTier,
+    topicBreakdowns,
+    attemptTrend,
+  };
+}
+
+export function computeWritingAnalytics(state: LanguaLabState): WritingSkillAnalytics {
+  const prompts = state.writingPrompts ?? [];
+  const subs = state.writingSubmissions ?? [];
+  const validSubs = subs.filter((s) => !s.authorship?.flagged);
+  const flaggedSubmissions = subs.length - validSubs.length;
+  const completedPromptIds = new Set(validSubs.map((s) => s.promptId));
+  const completedTopics = prompts.filter((p) => completedPromptIds.has(p.id)).length;
+  const completionPercent =
+    prompts.length > 0 ? Math.round((completedTopics / prompts.length) * 100) : 0;
+  const reviewedSubmissions = validSubs.filter((s) => Boolean(s.teacherFeedback)).length;
+  const originalRatePercent =
+    subs.length > 0 ? Math.round((validSubs.length / subs.length) * 100) : null;
+  const averageWords =
+    validSubs.length > 0
+      ? Math.round(validSubs.reduce((sum, s) => sum + s.wordCount, 0) / validSubs.length)
+      : null;
+
+  return {
+    completionPercent,
+    completedTopics,
+    totalTopics: prompts.length,
+    totalSubmissions: subs.length,
+    verifiedSubmissions: validSubs.length,
+    flaggedSubmissions,
+    reviewedSubmissions,
+    originalRatePercent,
+    averageWords,
+  };
+}
+
+export function computeSpeakingAnalytics(state: LanguaLabState): SpeakingSkillAnalytics {
+  const paragraphs = state.speakingParagraphs ?? [];
+  const attempts = state.speakingAttempts ?? [];
+  const validSessions = attempts.filter((a) => !a.authorship?.flagged);
+  const flaggedSessions = attempts.length - validSessions.length;
+  const qualifiedIds = new Set(
+    validSessions
+      .filter((a) => a.accuracyPercent === null || a.accuracyPercent >= 50)
+      .map((a) => a.paragraphId),
+  );
+  const completedParagraphs = paragraphs.filter((p) => qualifiedIds.has(p.id)).length;
+  const completionPercent =
+    paragraphs.length > 0 ? Math.round((completedParagraphs / paragraphs.length) * 100) : 0;
+  const scored = validSessions.filter((a) => a.accuracyPercent !== null);
+  const avgMatchPercent =
+    scored.length > 0
+      ? Math.round(scored.reduce((sum, a) => sum + (a.accuracyPercent ?? 0), 0) / scored.length)
+      : null;
+  const withWpm = validSessions.filter((a) => a.wordsPerMinute !== null);
+  const avgWpm =
+    withWpm.length > 0
+      ? Math.round(withWpm.reduce((sum, a) => sum + (a.wordsPerMinute ?? 0), 0) / withWpm.length)
+      : null;
+  const reviewedSessions = validSessions.filter((a) => Boolean(a.teacherFeedback)).length;
+
+  return {
+    completionPercent,
+    completedParagraphs,
+    totalParagraphs: paragraphs.length,
+    totalSessions: attempts.length,
+    verifiedSessions: validSessions.length,
+    flaggedSessions,
+    reviewedSessions,
+    avgMatchPercent,
+    avgWpm,
+  };
+}
+
+export function computeAllSkillCards(state: LanguaLabState): UnifiedSkillCardReport[] {
+  const mcqReports = computeSkillLevels(state);
+  const mcqCards: UnifiedSkillCardReport[] = mcqReports.map((item) => {
+    const detail = computeSkillDetailAnalytics(state, item.skill);
+    const stageText = detail.activeTier
+      ? detail.activeTier.stageLabel
+      : detail.totalCount > 0
+        ? 'All stages complete'
+        : 'No questions yet';
+
+    return {
+      skill: item.skill,
+      label: item.label,
+      formatLabel: item.formatLabel,
+      level: item.level,
+      maxLevel: item.maxLevel,
+      tierName: item.tierName,
+      completionPercent: detail.completionPercent,
+      completedCount: detail.completedCount,
+      totalCount: detail.totalCount,
+      stageSummary: stageText,
+      metrics: [
+        `${detail.completedCount} / ${detail.totalCount} completed`,
+        stageText,
+      ],
+      unresolvedMistakes: detail.unresolvedMistakes,
+      statusNote:
+        detail.unresolvedMistakes > 0
+          ? `${detail.unresolvedMistakes} mistake(s) pending clearance.`
+          : detail.completionPercent === 100
+            ? 'All questions mastered.'
+            : `${detail.completedCount} of ${detail.totalCount} questions completed.`,
+      actionLabel: `Open ${item.label}`,
+      metaSummary: `${detail.completedCount}/${detail.totalCount} done`,
+    };
+  });
+
+  const writingPrompts = state.writingPrompts ?? [];
+  const writingSubs = state.writingSubmissions ?? [];
+  const validWritingSubs = writingSubs.filter((s) => !s.authorship?.flagged);
+  const flaggedWritingCount = writingSubs.length - validWritingSubs.length;
+  const distinctWritingTopics = new Set(validWritingSubs.map((s) => s.promptId)).size;
+  const reviewedWriting = validWritingSubs.filter((s) => Boolean(s.teacherFeedback)).length;
+  const writingAnalytics = computeWritingAnalytics(state);
+
+  let writingLevel = 0;
+  if (validWritingSubs.length >= 1) writingLevel = 1;
+  if (validWritingSubs.length >= 2) writingLevel = 2;
+  if (distinctWritingTopics >= 2 || (validWritingSubs.length >= 3 && reviewedWriting >= 1)) {
+    writingLevel = 3;
+  }
+  if (
+    writingPrompts.length > 0 &&
+    distinctWritingTopics >= writingPrompts.length &&
+    validWritingSubs.length >= Math.max(2, writingPrompts.length) &&
+    reviewedWriting >= 1
+  ) {
+    writingLevel = 4;
+  }
+
+  const writingCard: UnifiedSkillCardReport = {
+    skill: 'writing',
+    label: 'Writing',
+    formatLabel: 'Topics & Word Limits',
+    level: writingLevel,
+    maxLevel: 4,
+    tierName: TIER_NAMES[writingLevel],
+    completionPercent: writingAnalytics.completionPercent,
+    completedCount: writingAnalytics.completedTopics,
+    totalCount: writingAnalytics.totalTopics,
+    stageSummary: `${writingAnalytics.completedTopics} / ${writingAnalytics.totalTopics} topics completed`,
+    metrics: [
+      `${writingAnalytics.completedTopics} / ${writingAnalytics.totalTopics} topics`,
+      `${writingAnalytics.verifiedSubmissions} verified`,
+    ],
+    unresolvedMistakes: 0,
+    statusNote:
+      flaggedWritingCount > 0 && validWritingSubs.length === 0
+        ? `${flaggedWritingCount} flagged submission(s) excluded. Type original responses to progress.`
+        : validWritingSubs.length === 0
+          ? 'Open Writing to view topics, analytics, and submit responses.'
+          : writingAnalytics.completionPercent === 100
+            ? 'All assigned writing topics completed.'
+            : `${writingAnalytics.completedTopics} of ${writingAnalytics.totalTopics} topics completed.`,
+    actionLabel: 'Open Writing',
+    metaSummary: `${writingAnalytics.completedTopics}/${writingAnalytics.totalTopics} topics`,
+  };
+
+  const speakingParagraphs = state.speakingParagraphs ?? [];
+  const speakingAttempts = state.speakingAttempts ?? [];
+  const validSpeakingAttempts = speakingAttempts.filter((a) => !a.authorship?.flagged);
+  const scoredSpeaking = validSpeakingAttempts.filter((a) => a.accuracyPercent !== null);
+  const avgSpeakingAccuracy =
+    scoredSpeaking.length > 0
+      ? Math.round(
+          scoredSpeaking.reduce((sum, att) => sum + (att.accuracyPercent ?? 0), 0) /
+            scoredSpeaking.length,
+        )
+      : null;
+  const distinctSpeakingParagraphs = new Set(validSpeakingAttempts.map((a) => a.paragraphId)).size;
+  const speakingAnalytics = computeSpeakingAnalytics(state);
+
+  let speakingLevel = 0;
+  if (validSpeakingAttempts.length >= 1) speakingLevel = 1;
+  if (validSpeakingAttempts.length >= 2 || (avgSpeakingAccuracy !== null && avgSpeakingAccuracy >= 60)) {
+    speakingLevel = 2;
+  }
+  if (
+    validSpeakingAttempts.length >= 2 &&
+    (distinctSpeakingParagraphs >= 2 || (avgSpeakingAccuracy !== null && avgSpeakingAccuracy >= 75))
+  ) {
+    speakingLevel = 3;
+  }
+  if (
+    speakingParagraphs.length > 0 &&
+    distinctSpeakingParagraphs >= speakingParagraphs.length &&
+    avgSpeakingAccuracy !== null &&
+    avgSpeakingAccuracy >= 85
+  ) {
+    speakingLevel = 4;
+  }
+
+  const speakingCard: UnifiedSkillCardReport = {
+    skill: 'speaking',
+    label: 'Speaking',
+    formatLabel: 'Read-Aloud Studio',
+    level: speakingLevel,
+    maxLevel: 4,
+    tierName: TIER_NAMES[speakingLevel],
+    completionPercent: speakingAnalytics.completionPercent,
+    completedCount: speakingAnalytics.completedParagraphs,
+    totalCount: speakingAnalytics.totalParagraphs,
+    stageSummary: `${speakingAnalytics.completedParagraphs} / ${speakingAnalytics.totalParagraphs} paragraphs practiced`,
+    metrics: [
+      `${speakingAnalytics.completedParagraphs} / ${speakingAnalytics.totalParagraphs} paragraphs`,
+      `${speakingAnalytics.verifiedSessions} sessions`,
+    ],
+    unresolvedMistakes: 0,
+    statusNote:
+      validSpeakingAttempts.length === 0
+        ? 'Open Speaking to practice paragraphs and track word match analytics.'
+        : speakingAnalytics.completionPercent === 100
+          ? 'All assigned speaking paragraphs practiced.'
+          : `${speakingAnalytics.completedParagraphs} of ${speakingAnalytics.totalParagraphs} paragraphs practiced.`,
+    actionLabel: 'Open Speaking',
+    metaSummary: `${speakingAnalytics.completedParagraphs}/${speakingAnalytics.totalParagraphs} paragraphs`,
+  };
+
+  return [...mcqCards, writingCard, speakingCard];
 }
 
 export function computeAssignmentStatuses(
@@ -236,7 +720,7 @@ export function buildMistakeReminders(mistakes: readonly MistakeRecord[]): Mista
       sectionNumber: sample.sectionNumber,
       difficulty: sample.difficulty,
       pendingCount: group.length,
-      message: `Clear ${group.length} ${noun} in Section ${sample.sectionNumber} (${sample.difficulty}) of "${sample.assignmentTitle}" to pass this section.`,
+      message: `Clear ${group.length} ${noun} in Section ${sample.sectionNumber} of "${sample.assignmentTitle}" to pass this section.`,
     });
   }
 

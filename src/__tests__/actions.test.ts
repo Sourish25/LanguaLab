@@ -1,16 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../data/seedBank';
 import {
+  authenticateAccessCredential,
   buildAccessCredential,
   DEMO_STUDENT_ID,
+  DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_ID,
+  DEMO_TEACHER_PASSWORD,
+  getStudentsForTeacher,
+  hashPassword,
   resolveAccessCredential,
+  sha256Hex,
+  verifyPassword,
 } from '../domain/accessIds';
 import {
   addAccessCredential,
   addQuestionsToBank,
+  provisionInstituteInState,
   recordAssessmentSubmission,
   removeAccessCredential,
+  updateCredentialPassword,
   updateQuestionInBank,
 } from '../domain/actions';
 import { loadSession, saveSession, SESSION_STORAGE_KEY } from '../domain/storage';
@@ -129,8 +138,10 @@ describe('Question Bank Edit Action & Session Storage', () => {
 
     const studentSession: UserSession = {
       role: 'student',
+      accessId: DEMO_STUDENT_ID,
+      instituteId: '00001',
+      teacherCode: '1',
       displayName: 'Demo Student',
-      handle: '@student',
       signedInAt: '2026-03-01T12:00:00.000Z',
     };
     expect(saveSession(studentSession)).toBeNull();
@@ -138,8 +149,10 @@ describe('Question Bank Edit Action & Session Storage', () => {
 
     const teacherSession: UserSession = {
       role: 'teacher',
+      accessId: DEMO_TEACHER_ID,
+      instituteId: '00001',
+      teacherCode: '1',
       displayName: 'Demo Teacher',
-      handle: '@teacher',
       signedInAt: '2026-03-01T12:05:00.000Z',
     };
     expect(saveSession(teacherSession)).toBeNull();
@@ -155,19 +168,13 @@ describe('Question Bank Edit Action & Session Storage', () => {
 
     window.localStorage.setItem(
       SESSION_STORAGE_KEY,
-      JSON.stringify({ role: 'admin', displayName: 'Invalid', handle: '@admin' }),
+      JSON.stringify({ role: 'admin', displayName: 'Invalid' }),
     );
     expect(loadSession()).toBeNull();
 
     window.localStorage.setItem(
       SESSION_STORAGE_KEY,
-      JSON.stringify({ role: 'student', displayName: '   ', handle: '@student' }),
-    );
-    expect(loadSession()).toBeNull();
-
-    window.localStorage.setItem(
-      SESSION_STORAGE_KEY,
-      JSON.stringify({ role: 'teacher', displayName: 'Teacher', handle: '' }),
+      JSON.stringify({ role: 'student', displayName: '   ' }),
     );
     expect(loadSession()).toBeNull();
   });
@@ -188,32 +195,111 @@ describe('Question Bank Edit Action & Session Storage', () => {
     setItemSpy.mockRestore();
   });
 
-  it('resolves demo Student and Teacher IDs, issues unique role-prefixed IDs, and protects demo IDs from revocation', () => {
+  it('authenticates hierarchical Teacher & Student IDs with SHA-256 salted passwords, supports provisioning, and protects demo IDs', () => {
+    expect(sha256Hex('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+
+    const sampleHash = hashPassword('MyPass#123', 'TCH-00001-1');
+    expect(verifyPassword('MyPass#123', sampleHash)).toBe(true);
+    expect(verifyPassword('WrongPass', sampleHash)).toBe(false);
+
     const base = createInitialState();
 
-    const demoStudent = resolveAccessCredential(base.accessIds, `  ${DEMO_STUDENT_ID.toLowerCase()}  `);
-    const demoTeacher = resolveAccessCredential(base.accessIds, DEMO_TEACHER_ID);
-    expect(demoStudent?.role).toBe('student');
-    expect(demoTeacher?.role).toBe('teacher');
-    expect(resolveAccessCredential(base.accessIds, 'UNKNOWN-1')).toBeNull();
+    const demoStudentAuth = authenticateAccessCredential(
+      base.accessIds,
+      `  ${DEMO_STUDENT_ID.toLowerCase()}  `,
+      DEMO_STUDENT_PASSWORD,
+    );
+    expect(demoStudentAuth.ok).toBe(true);
 
-    const badPrefix = buildAccessCredential(base.accessIds, 'teacher', { customId: 'STU-9999' });
-    expect('error' in badPrefix).toBe(true);
+    const wrongPwAuth = authenticateAccessCredential(base.accessIds, DEMO_TEACHER_ID, 'bad-password');
+    expect(wrongPwAuth.ok).toBe(false);
 
-    const created = buildAccessCredential(base.accessIds, 'teacher', {
-      customId: 'TCH-2025',
-      label: 'Prof. Kim',
+    const demoTeacherAuth = authenticateAccessCredential(
+      base.accessIds,
+      DEMO_TEACHER_ID,
+      DEMO_TEACHER_PASSWORD,
+    );
+    expect(demoTeacherAuth.ok).toBe(true);
+
+    // Teacher 1 should only manage STU-00001-1-* students, not STU-00001-2-1.
+    const teacher1Students = getStudentsForTeacher(base.accessIds, 'TCH-00001-1');
+    expect(teacher1Students.map((s) => s.id)).toEqual([
+      'STU-00001-1-1',
+      'STU-00001-1-2',
+      'STU-00001-1-3',
+    ]);
+    expect(teacher1Students.some((s) => s.id === 'STU-00001-2-1')).toBe(false);
+
+    const mismatchedStudent = buildAccessCredential(base.accessIds, 'student', {
+      teacherId: 'TCH-00001-1',
+      customId: 'STU-00001-2-9',
+      password: 'ValidPass1',
     });
-    expect('credential' in created).toBe(true);
-    if ('credential' in created) {
-      const added = addAccessCredential(base, created.credential);
-      expect(resolveAccessCredential(added.accessIds, 'tch-2025')?.role).toBe('teacher');
+    expect('error' in mismatchedStudent).toBe(true);
+
+    const weakPw = buildAccessCredential(base.accessIds, 'student', {
+      teacherId: 'TCH-00001-1',
+      password: '123',
+    });
+    expect('error' in weakPw).toBe(true);
+
+    const createdStudent = buildAccessCredential(base.accessIds, 'student', {
+      teacherId: 'TCH-00001-1',
+      customId: 'STU-00001-1-4',
+      label: 'Maya Patel',
+      password: 'MayaPass99',
+    });
+    expect('credential' in createdStudent).toBe(true);
+    if ('credential' in createdStudent) {
+      const added = addAccessCredential(base, createdStudent.credential);
+      expect(
+        authenticateAccessCredential(added.accessIds, 'stu-00001-1-4', 'MayaPass99').ok,
+      ).toBe(true);
+
+      const updatedPw = updateCredentialPassword(added, 'STU-00001-1-4', 'NewMaya#2026');
+      expect('nextState' in updatedPw).toBe(true);
+      if ('nextState' in updatedPw) {
+        expect(
+          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-4', 'MayaPass99').ok,
+        ).toBe(false);
+        expect(
+          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-4', 'NewMaya#2026').ok,
+        ).toBe(true);
+      }
 
       const protectedDemo = removeAccessCredential(added, DEMO_TEACHER_ID);
       expect(protectedDemo.accessIds).toHaveLength(added.accessIds.length);
 
-      const revoked = removeAccessCredential(added, 'TCH-2025');
-      expect(resolveAccessCredential(revoked.accessIds, 'TCH-2025')).toBeNull();
+      const revoked = removeAccessCredential(added, 'STU-00001-1-4');
+      expect(resolveAccessCredential(revoked.accessIds, 'STU-00001-1-4')).toBeNull();
+    }
+
+    const provisioned = provisionInstituteInState(base, {
+      instituteId: '00002',
+      instituteName: 'Beacon Institute',
+      teacherCount: 2,
+      studentsPerTeacher: 2,
+      teacherPassword: 'BeaconTeach1',
+      studentPassword: 'BeaconStudy1',
+    });
+    expect('nextState' in provisioned).toBe(true);
+    if ('nextState' in provisioned) {
+      expect(provisioned.receipts.map((r) => r.id)).toEqual([
+        'TCH-00002-1',
+        'STU-00002-1-1',
+        'STU-00002-1-2',
+        'TCH-00002-2',
+        'STU-00002-2-1',
+        'STU-00002-2-2',
+      ]);
+      expect(
+        authenticateAccessCredential(provisioned.nextState.accessIds, 'TCH-00002-2', 'BeaconTeach1').ok,
+      ).toBe(true);
+      expect(
+        authenticateAccessCredential(provisioned.nextState.accessIds, 'STU-00002-2-2', 'BeaconStudy1').ok,
+      ).toBe(true);
     }
   });
 });

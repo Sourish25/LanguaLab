@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { playSound } from '../domain/soundFx';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -71,6 +72,7 @@ export function ConfirmDialog({
   }, [onConfirm, onCancel]);
 
   const closeWithOutcome = (outcome: 'confirm' | 'cancel') => {
+    playSound('click');
     const dialog = dialogRef.current;
     handledRef.current = true;
     if (dialog) {

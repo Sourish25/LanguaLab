@@ -32,18 +32,28 @@
   --accent-white-pill: #FFFFFF;
   --focus-ring: #B8F25A;
 
+  --scrollbar-thumb: #6E6E6E;
+  --scrollbar-track: #0C0C0C;
+
+  --logo-surface: #161616;
+  --logo-border: rgba(255, 255, 255, 0.38);
+  --logo-ink: #FFFFFF;
+  --logo-lime: #B8F25A;
+  --logo-orange: #FF8A1E;
+
   --radius-shell: 0px;
   --radius-shell-mobile: 0px;
-  --radius-card: 22px;
-  --radius-tile: 14px;
-  --radius-control: 12px;
+  --radius-card: 18px;
+  --radius-tile: 12px;
+  --radius-control: 10px;
+  --radius-tag: 8px;
   --radius-pill: 9999px;
 
   --shadow-shell: none;
   --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.85);
   --shadow-alert: 0 14px 34px rgba(0, 0, 0, 0.72);
 
-  /* Legacy semantic aliases mapped 1:1 to dark-bento values */
+  /* Semantic aliases for dark bento tokens */
   --bg-canvas: var(--bg-shell);
   --bg-surface: var(--bg-card);
   --bg-elevated: var(--bg-card-hover);
@@ -67,6 +77,15 @@
   --radius-sm: var(--radius-control);
   --radius-md: var(--radius-tile);
   --radius-lg: var(--radius-card);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: #FFFFFF;
+    --scrollbar-track: #000000;
+    --border-subtle: rgba(255, 255, 255, 0.28);
+    --border-control: rgba(255, 255, 255, 0.45);
+  }
 }
 
 @media (forced-colors: active) {
@@ -93,5 +112,12 @@
     --border-subtle: CanvasText;
     --border-control: ButtonText;
     --focus-ring: Highlight;
+    --scrollbar-thumb: ButtonText;
+    --scrollbar-track: Canvas;
+    --logo-surface: Canvas;
+    --logo-border: ButtonText;
+    --logo-ink: CanvasText;
+    --logo-lime: Highlight;
+    --logo-orange: Highlight;
   }
 }

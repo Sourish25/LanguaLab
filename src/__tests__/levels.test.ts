@@ -4,8 +4,10 @@ import { recordAssessmentSubmission, recordMistakeRetry } from '../domain/action
 import {
   ACTIVE_SKILLS,
   buildMistakeReminders,
+  computeAllSkillCards,
   computeAssignmentStatuses,
   computeAttemptStatuses,
+  computeSkillDetailAnalytics,
   computeSkillLevels,
 } from '../domain/levels';
 import { buildThreeSectionAssessment } from '../domain/picker';
@@ -66,6 +68,7 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
     const reminders = buildMistakeReminders(sub.nextState.mistakes);
     expect(reminders).toHaveLength(1);
     expect(reminders[0].sectionNumber).toBe(3);
+    expect(reminders[0].message).not.toMatch(/easy|medium|hard/i);
 
     const statusBeforeClear = computeAssignmentStatuses(
       sub.nextState.assignments,
@@ -161,5 +164,38 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
       .find((r) => r.attempt.assignmentId === 'custom-drill-99')!;
     expect(afterAttemptStatus.status).toBe('passed');
     expect(afterAttemptStatus.blockingMistakes).toBe(0);
+  });
+
+  it('computes accurate completion percentages and sequential stage analytics per skill', () => {
+    const initial = createInitialState();
+    const initialCards = computeAllSkillCards(initial);
+    expect(initialCards).toHaveLength(6);
+    expect(initialCards.every((c) => c.completionPercent === 0)).toBe(true);
+
+    const easyGrammar = initial.bank.filter((q) => q.skill === 'grammar' && q.difficulty === 'easy');
+    const items = easyGrammar.map((q) => ({ sectionNumber: 1 as const, question: q }));
+    const answers: Record<string, number> = {};
+    for (const item of items) answers[item.question.id] = item.question.correctIndex;
+
+    const afterEasy = recordAssessmentSubmission(initial, {
+      assignmentId: 'gram-easy-done',
+      assignmentTitle: 'Grammar Easy',
+      startedAt: '2026-02-01T10:00:00.000Z',
+      items,
+      answers,
+    }).nextState;
+
+    const gramCard = computeAllSkillCards(afterEasy).find((c) => c.skill === 'grammar')!;
+    expect(gramCard.completedCount).toBe(9);
+    expect(gramCard.totalCount).toBe(26);
+    expect(gramCard.completionPercent).toBe(Math.round((9 / 26) * 100));
+
+    const gramDetail = computeSkillDetailAnalytics(afterEasy, 'grammar');
+    expect(gramDetail.tiers[0].isComplete).toBe(true);
+    expect(gramDetail.tiers[1].unlocked).toBe(true);
+    expect(gramDetail.tiers[1].isComplete).toBe(false);
+    expect(gramDetail.tiers[2].unlocked).toBe(false);
+    expect(gramDetail.activeTier?.difficulty).toBe('medium');
+    expect(gramDetail.accuracyPercent).toBe(100);
   });
 });

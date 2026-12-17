@@ -1,10 +1,13 @@
+import { SKILL_META } from './levels';
 import { getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
   ActiveSkill,
   Assignment,
   Difficulty,
+  MistakeRecord,
   Question,
   SectionNumber,
+  SkillProgressRecord,
 } from '../types/domain';
 
 export interface PickedSection {
@@ -249,5 +252,228 @@ export function buildTopicPracticeAssessment(
     shortages: [],
     totalRequested: allQuestions.length,
     totalSelected: allQuestions.length,
+  };
+}
+
+const PROGRESSIVE_TIERS: readonly Difficulty[] = ['easy', 'medium', 'hard'];
+
+const STAGE_SECTION_META: Record<Difficulty, { sectionNumber: SectionNumber; label: string }> = {
+  easy: { sectionNumber: 1, label: 'Stage 1: Foundation' },
+  medium: { sectionNumber: 2, label: 'Stage 2: Core Proficiency' },
+  hard: { sectionNumber: 3, label: 'Stage 3: Mastery Challenge' },
+};
+
+export function getActiveProgressiveDifficulty(
+  bank: readonly Question[],
+  skill: ActiveSkill,
+  skillStat: SkillProgressRecord,
+  mistakes: readonly MistakeRecord[],
+): Difficulty | null {
+  const correctSet = new Set(skillStat.correctIds);
+  const unresolvedSet = new Set(
+    mistakes
+      .filter((m) => m.skill === skill && m.status === 'unresolved')
+      .map((m) => m.questionId),
+  );
+
+  for (const diff of PROGRESSIVE_TIERS) {
+    const tierPool = bank.filter((q) => q.skill === skill && q.difficulty === diff);
+    if (tierPool.length === 0) continue;
+    const allCompleted = tierPool.every(
+      (q) => correctSet.has(q.id) && !unresolvedSet.has(q.id),
+    );
+    if (!allCompleted) return diff;
+  }
+
+  return null;
+}
+
+function getProgressiveQueueForSkill(
+  bank: readonly Question[],
+  skill: ActiveSkill,
+  skillStat: SkillProgressRecord,
+  mistakes: readonly MistakeRecord[],
+  seenSet: ReadonlySet<string>,
+  rng: () => number,
+): { difficulty: Difficulty; queue: Question[]; totalMatchingBank: number } {
+  const activeDiff = getActiveProgressiveDifficulty(bank, skill, skillStat, mistakes);
+  const correctSet = new Set(skillStat.correctIds);
+  const unresolvedSet = new Set(
+    mistakes
+      .filter((m) => m.skill === skill && m.status === 'unresolved')
+      .map((m) => m.questionId),
+  );
+
+  if (activeDiff !== null) {
+    const tierPool = bank.filter((q) => q.skill === skill && q.difficulty === activeDiff);
+    const uncompleted = tierPool.filter(
+      (q) => !correctSet.has(q.id) || unresolvedSet.has(q.id),
+    );
+    const unseen = shuffleArray(
+      uncompleted.filter((q) => !seenSet.has(q.id)),
+      rng,
+    );
+    const seenUncompleted = shuffleArray(
+      uncompleted.filter((q) => seenSet.has(q.id)),
+      rng,
+    );
+    return {
+      difficulty: activeDiff,
+      queue: [...unseen, ...seenUncompleted],
+      totalMatchingBank: tierPool.length,
+    };
+  }
+
+  // All populated tiers are 100% mastered; offer review from the highest available bank.
+  for (const reviewDiff of ['hard', 'medium', 'easy'] as const) {
+    const reviewPool = bank.filter((q) => q.skill === skill && q.difficulty === reviewDiff);
+    if (reviewPool.length > 0) {
+      return {
+        difficulty: reviewDiff,
+        queue: shuffleArray(reviewPool, rng),
+        totalMatchingBank: reviewPool.length,
+      };
+    }
+  }
+
+  return { difficulty: 'easy', queue: [], totalMatchingBank: 0 };
+}
+
+export function buildProgressiveSkillAssessment(
+  bank: readonly Question[],
+  skill: ActiveSkill,
+  skillStat: SkillProgressRecord,
+  mistakes: readonly MistakeRecord[],
+  seenQuestionIds: readonly string[],
+  maxQuestions = 6,
+  rng: () => number = Math.random,
+): BuiltAssessment {
+  const seenSet = new Set(seenQuestionIds);
+  const { difficulty, queue } = getProgressiveQueueForSkill(
+    bank,
+    skill,
+    skillStat,
+    mistakes,
+    seenSet,
+    rng,
+  );
+  const selected = queue.slice(0, Math.max(0, maxQuestions));
+  const stageMeta = STAGE_SECTION_META[difficulty];
+
+  const allQuestions = selected.map((question) => ({
+    sectionNumber: stageMeta.sectionNumber,
+    question,
+  }));
+
+  return {
+    assignmentId: `skill-${skill}-${Date.now()}`,
+    assignmentTitle: `${SKILL_META[skill].label} Progressive Practice`,
+    sections: [
+      {
+        sectionNumber: stageMeta.sectionNumber,
+        label: stageMeta.label,
+        difficulty,
+        requestedCount: selected.length,
+        questions: selected,
+      },
+    ],
+    allQuestions,
+    shortages: [],
+    totalRequested: selected.length,
+    totalSelected: selected.length,
+  };
+}
+
+export function buildProgressiveCustomAssessment(
+  bank: readonly Question[],
+  skills: readonly ActiveSkill[],
+  skillStats: Record<ActiveSkill, SkillProgressRecord>,
+  mistakes: readonly MistakeRecord[],
+  seenQuestionIds: readonly string[],
+  totalCount: number,
+  title = 'Progressive Custom Practice',
+  rng: () => number = Math.random,
+): BuiltAssessment {
+  const seenSet = new Set(seenQuestionIds);
+  const skillOrder = shuffleArray(skills, rng);
+  const perSkillQueues = new Map<ActiveSkill, Question[]>();
+  const usedIds = new Set<string>();
+
+  for (const skill of skillOrder) {
+    const { queue } = getProgressiveQueueForSkill(
+      bank,
+      skill,
+      skillStats[skill],
+      mistakes,
+      seenSet,
+      rng,
+    );
+    perSkillQueues.set(skill, queue);
+  }
+
+  const pickedBySection = new Map<SectionNumber, Question[]>([
+    [1, []],
+    [2, []],
+    [3, []],
+  ]);
+
+  let totalPicked = 0;
+  let progressed = true;
+  while (totalPicked < totalCount && progressed) {
+    progressed = false;
+    for (const skill of skillOrder) {
+      if (totalPicked >= totalCount) break;
+      const queue = perSkillQueues.get(skill);
+      if (!queue || queue.length === 0) continue;
+      const next = queue.shift();
+      if (next && !usedIds.has(next.id)) {
+        usedIds.add(next.id);
+        const secNum = STAGE_SECTION_META[next.difficulty].sectionNumber;
+        pickedBySection.get(secNum)!.push(next);
+        totalPicked += 1;
+        progressed = true;
+      }
+    }
+  }
+
+  const sections: PickedSection[] = [];
+  const allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }> = [];
+  for (const diff of PROGRESSIVE_TIERS) {
+    const meta = STAGE_SECTION_META[diff];
+    const qs = pickedBySection.get(meta.sectionNumber) ?? [];
+    if (qs.length === 0) continue;
+    sections.push({
+      sectionNumber: meta.sectionNumber,
+      label: meta.label,
+      difficulty: diff,
+      requestedCount: qs.length,
+      questions: qs,
+    });
+    for (const q of qs) {
+      allQuestions.push({ sectionNumber: meta.sectionNumber, question: q });
+    }
+  }
+
+  const shortages: PickShortage[] =
+    totalPicked < totalCount
+      ? [
+          {
+            sectionNumber: 1,
+            difficulty: 'easy',
+            requested: totalCount,
+            selected: totalPicked,
+            totalMatchingBank: totalPicked,
+          },
+        ]
+      : [];
+
+  return {
+    assignmentId: `custom-progressive-${Date.now()}`,
+    assignmentTitle: title.trim() || 'Progressive Custom Practice',
+    sections,
+    allQuestions,
+    shortages,
+    totalRequested: totalCount,
+    totalSelected: totalPicked,
   };
 }

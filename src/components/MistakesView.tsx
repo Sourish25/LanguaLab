@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { buildMistakeReminders } from '../domain/levels';
+import { playSound } from '../domain/soundFx';
 import { getMistakeTopic, resolveTopicResources, topicKey } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
@@ -7,7 +8,6 @@ import type {
   MistakeRecord,
   Question,
   ReminderSettings,
-  SectionNumber,
   TopicMaterial,
 } from '../types/domain';
 import { MistakeIcon } from './Icons';
@@ -41,7 +41,6 @@ export function MistakesView({
 }: MistakesViewProps) {
   const [statusFilter, setStatusFilter] = useState<'unresolved' | 'cleared' | 'all'>('unresolved');
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
-  const [sectionFilter, setSectionFilter] = useState<'all' | SectionNumber>('all');
   const [topicFilter, setTopicFilter] = useState<string>('all');
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [retryFeedback, setRetryFeedback] = useState<Record<string, { ok: boolean; message: string }>>({});
@@ -73,15 +72,14 @@ export function MistakesView({
       const mTopic = getMistakeTopic(m);
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (skillFilter !== 'all' && m.skill !== skillFilter) return false;
-      if (sectionFilter !== 'all' && m.sectionNumber !== sectionFilter) return false;
       if (topicFilter !== 'all' && topicKey(mTopic) !== topicKey(topicFilter)) return false;
       if (normalizedQuery) {
-        const haystack = `${m.prompt} ${m.assignmentTitle} ${m.skill} ${m.difficulty} ${mTopic} ${m.studyNote ?? ''} ${m.explanation}`.toLowerCase();
+        const haystack = `${m.prompt} ${m.assignmentTitle} ${m.skill} ${mTopic} ${m.studyNote ?? ''} ${m.explanation}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [mistakes, statusFilter, skillFilter, sectionFilter, topicFilter, normalizedQuery]);
+  }, [mistakes, statusFilter, skillFilter, topicFilter, normalizedQuery]);
 
   const topicStudyGroups = useMemo(() => {
     const groups = new Map<
@@ -90,7 +88,6 @@ export function MistakesView({
     >();
     const hasNarrowingFilter =
       skillFilter !== 'all' ||
-      sectionFilter !== 'all' ||
       topicFilter !== 'all' ||
       normalizedQuery.length > 0;
     const sourceList =
@@ -121,7 +118,6 @@ export function MistakesView({
     statusFilter,
     unresolvedCount,
     skillFilter,
-    sectionFilter,
     topicFilter,
     normalizedQuery,
   ]);
@@ -159,6 +155,7 @@ export function MistakesView({
   const handleInlineSubmit = (mistake: MistakeRecord) => {
     const chosen = selectedAnswers[mistake.id];
     if (chosen !== 0 && chosen !== 1 && chosen !== 2 && chosen !== 3) {
+      playSound('error');
       setRetryFeedback((prev) => ({
         ...prev,
         [mistake.id]: { ok: false, message: 'Select an answer option before submitting.' },
@@ -169,6 +166,7 @@ export function MistakesView({
     const { cleared } = onRetrySingleMistake(mistake.id, chosen);
     setAttemptedIds((prev) => ({ ...prev, [mistake.id]: true }));
     if (cleared) {
+      playSound('success');
       const remainingInSection = mistakes.filter(
         (m) =>
           m.id !== mistake.id &&
@@ -178,7 +176,7 @@ export function MistakesView({
       ).length;
       setLastClearBanner(
         remainingInSection === 0
-          ? `Cleared. Section ${mistake.sectionNumber} (${mistake.difficulty}) of "${mistake.assignmentTitle}" now has 0 blockers and is Passed.`
+          ? `Cleared. Section ${mistake.sectionNumber} of "${mistake.assignmentTitle}" now has 0 blockers and is Passed.`
           : `Cleared. Section ${mistake.sectionNumber} of "${mistake.assignmentTitle}" progress updated (${remainingInSection} blocker(s) remaining).`,
       );
       setRetryFeedback((prev) => ({
@@ -189,6 +187,7 @@ export function MistakesView({
         },
       }));
     } else {
+      playSound('error');
       setRetryFeedback((prev) => ({
         ...prev,
         [mistake.id]: {
@@ -201,12 +200,12 @@ export function MistakesView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div className="panel-card">
+      <div className="panel-card scroll-reveal">
         <div className="section-header-row">
           <div>
             <h1>Mistake Vault &amp; Section Clearance</h1>
             <p className="muted-copy">
-              Every missed problem is stored here. Clear all mistakes for a section or test to unlock its Passed status.
+              Every missed problem is stored here. Clear all mistakes for a section or test to earn its Passed status.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -214,7 +213,10 @@ export function MistakesView({
               <button
                 type="button"
                 className="btn btn-mistake"
-                onClick={() => onStartMistakeQuiz(pendingFiltered)}
+                onClick={() => {
+                  playSound('start');
+                  onStartMistakeQuiz(pendingFiltered);
+                }}
               >
                 Start Clearance Quiz ({pendingFiltered.length})
               </button>
@@ -419,24 +421,6 @@ export function MistakesView({
           </div>
 
           <div className="field-group">
-            <label htmlFor="filter-mistake-section">Difficulty Section</label>
-            <select
-              id="filter-mistake-section"
-              className="field-control"
-              value={String(sectionFilter)}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSectionFilter(v === 'all' ? 'all' : (Number(v) as SectionNumber));
-              }}
-            >
-              <option value="all">All 3 Sections</option>
-              <option value="1">Section 1 (Easy)</option>
-              <option value="2">Section 2 (Medium)</option>
-              <option value="3">Section 3 (Hard)</option>
-            </select>
-          </div>
-
-          <div className="field-group">
             <label htmlFor="filter-mistake-topic">Topic</label>
             <select
               id="filter-mistake-topic"
@@ -456,7 +440,7 @@ export function MistakesView({
       </div>
 
       {mistakes.length > 0 && topicStudyGroups.length > 0 && (
-        <section className="panel-card" aria-labelledby="topic-study-hub-heading">
+        <section className="panel-card scroll-reveal" aria-labelledby="topic-study-hub-heading">
           <div className="section-header-row" style={{ marginBottom: '12px' }}>
             <div>
               <h2 id="topic-study-hub-heading">Practice &amp; Study Material by Mistake Topic</h2>
@@ -541,7 +525,10 @@ export function MistakesView({
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => onPracticeTopic(group.topic)}
+                      onClick={() => {
+                        playSound('start');
+                        onPracticeTopic(group.topic);
+                      }}
                     >
                       Practice Topic ({group.resources.bankQuestions.length} Qs)
                     </button>
@@ -550,7 +537,10 @@ export function MistakesView({
                     <button
                       type="button"
                       className="btn btn-mistake btn-sm"
-                      onClick={() => onStartMistakeQuiz(group.pending)}
+                      onClick={() => {
+                        playSound('start');
+                        onStartMistakeQuiz(group.pending);
+                      }}
                     >
                       Clear Topic Mistakes ({group.pending.length})
                     </button>
@@ -578,18 +568,11 @@ export function MistakesView({
             const feedback = retryFeedback[mistake.id];
             const selected = selectedAnswers[mistake.id];
             const mistakeTopic = getMistakeTopic(mistake);
-            const topicRes = resolveTopicResources(mistakeTopic, { bank, topicMaterials }, [mistake]);
-            const extraCardLinks = parsedYt
-              ? topicRes.links.filter((link) => {
-                  const linkYt = link.kind === 'youtube' ? parseYouTubeUrl(link.url) : null;
-                  return !linkYt || linkYt.videoId !== parsedYt.videoId;
-                })
-              : topicRes.links;
 
             return (
               <article
                 key={mistake.id}
-                className={`mistake-card ${mistake.status === 'unresolved' ? 'mistake-card-pending' : ''}`}
+                className={`mistake-card scroll-reveal ${mistake.status === 'unresolved' ? 'mistake-card-pending' : ''}`}
               >
                 <div className="mistake-meta-strip">
                   <span
@@ -601,9 +584,7 @@ export function MistakesView({
                   </span>
                   <span className="meta-label">Topic: {mistakeTopic}</span>
                   <span className="meta-label">Skill: {mistake.skill}</span>
-                  <span className="meta-label">
-                    Section {mistake.sectionNumber} ({mistake.difficulty})
-                  </span>
+                  <span className="meta-label">Section {mistake.sectionNumber}</span>
                   <span className="meta-label">{mistake.assignmentTitle}</span>
                   <span className="meta-label">Attempts: {mistake.attemptCount}</span>
                 </div>
@@ -680,43 +661,6 @@ export function MistakesView({
                   )}
                 </div>
 
-                {(topicRes.studyNotes.length > 0 || extraCardLinks.length > 0) && (
-                  <div className="topic-notes-box" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong>Study Material for {mistakeTopic}</strong>
-                      {topicRes.bankQuestions.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => onPracticeTopic(mistakeTopic)}
-                        >
-                          Practice {mistakeTopic} ({topicRes.bankQuestions.length} Qs)
-                        </button>
-                      )}
-                    </div>
-                    {topicRes.studyNotes.length > 0 && (
-                      <p style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>
-                        {topicRes.studyNotes.join(' ')}
-                      </p>
-                    )}
-                    {extraCardLinks.length > 0 && (
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        {extraCardLinks.map((link) => (
-                          <a
-                            key={link.url}
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-secondary btn-sm"
-                          >
-                            {link.kind === 'youtube' ? `YouTube: ${link.title}` : link.title}
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
                 {mistake.status === 'unresolved' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
                     <fieldset className="mcq-fieldset">
@@ -730,9 +674,10 @@ export function MistakesView({
                             name={`retry-${mistake.id}`}
                             value={optIdx}
                             checked={selected === optIdx}
-                            onChange={() =>
-                              setSelectedAnswers((prev) => ({ ...prev, [mistake.id]: optIdx }))
-                            }
+                            onChange={() => {
+                              playSound('select');
+                              setSelectedAnswers((prev) => ({ ...prev, [mistake.id]: optIdx }));
+                            }}
                           />
                           <span>
                             <strong>{OPTION_LETTERS[optIdx]}.</strong> {opt}

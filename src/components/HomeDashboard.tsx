@@ -1,64 +1,37 @@
 import { useMemo, useState } from 'react';
-import { buildMistakeReminders } from '../domain/levels';
-import { countAvailableByDifficulty } from '../domain/picker';
+import { buildMistakeReminders, computeAllSkillCards } from '../domain/levels';
+import { playSound } from '../domain/soundFx';
 import { getMistakeTopic } from '../domain/topics';
 import type {
-  ActiveSkill,
-  Difficulty,
+  AllSkill,
   LanguaLabState,
   MistakeRecord,
-  SkillLevelReport,
-  StudentTab,
   StudentTeacherMessage,
 } from '../types/domain';
-import { BentoCharts } from './BentoCharts';
-import { MistakeIcon, ResetFiltersIcon, SkillIcon, SpeakingIcon, WritingIcon } from './Icons';
+import { MistakeIcon, ResetFiltersIcon, SkillIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
-  skillLevels: SkillLevelReport[];
   teacherMessages?: StudentTeacherMessage[];
   searchQuery: string;
-  onQuickPracticeSkill: (skill: ActiveSkill) => void;
+  onOpenSkill: (skill: AllSkill) => void;
   onStartMistakeClearance: (filter?: { assignmentId?: string; sectionNumber?: 1 | 2 | 3 }) => void;
-  onNavigateTab: (tab: StudentTab) => void;
   onMarkMessageRead?: (messageId: string) => void;
 }
 
 export function HomeDashboard({
   state,
-  skillLevels,
   teacherMessages = [],
   searchQuery,
-  onQuickPracticeSkill,
+  onOpenSkill,
   onStartMistakeClearance,
-  onNavigateTab,
   onMarkMessageRead,
 }: HomeDashboardProps) {
-  const [homeRightTab, setHomeRightTab] = useState<'mistakes' | 'overview'>('mistakes');
-  const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
-  const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
-
-  const handleHomeTabKeyDown = (event: React.KeyboardEvent, current: 'mistakes' | 'overview') => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault();
-      const next = current === 'mistakes' ? 'overview' : 'mistakes';
-      setHomeRightTab(next);
-      document.getElementById(`home-tab-${next}`)?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setHomeRightTab('mistakes');
-      document.getElementById('home-tab-mistakes')?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setHomeRightTab('overview');
-      document.getElementById('home-tab-overview')?.focus();
-    }
-  };
+  const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
 
   const resetFilters = () => {
+    playSound('click');
     setSkillFilter('all');
-    setDifficultyFilter('all');
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -67,40 +40,38 @@ export function HomeDashboard({
   const clearedMistakes = state.mistakes.filter((m) => m.status === 'cleared');
   const reminders = buildMistakeReminders(state.mistakes);
 
-  const visibleSkillLevels = useMemo(
-    () => (skillFilter === 'all' ? skillLevels : skillLevels.filter((s) => s.skill === skillFilter)),
-    [skillLevels, skillFilter],
-  );
+  const allSkillCards = useMemo(() => computeAllSkillCards(state), [state]);
 
-  const visibleWritingPrompts = useMemo(() => {
-    if (!normalizedQuery) return state.writingPrompts ?? [];
-    return (state.writingPrompts ?? []).filter((p) =>
-      `${p.topic} ${p.instructions}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [state.writingPrompts, normalizedQuery]);
+  const visibleSkillCards = useMemo(() => {
+    return allSkillCards.filter((card) => {
+      if (skillFilter !== 'all' && card.skill !== skillFilter) return false;
+      if (normalizedQuery) {
+        const extra =
+          card.skill === 'writing'
+            ? (state.writingPrompts ?? []).map((p) => p.topic).join(' ')
+            : card.skill === 'speaking'
+              ? (state.speakingParagraphs ?? []).map((p) => `${p.title} ${p.topic}`).join(' ')
+              : '';
+        const haystack = `${card.label} ${card.formatLabel} ${card.statusNote} ${extra}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [allSkillCards, skillFilter, normalizedQuery, state.writingPrompts, state.speakingParagraphs]);
 
-  const visibleSpeakingParagraphs = useMemo(() => {
-    if (!normalizedQuery) return state.speakingParagraphs ?? [];
-    return (state.speakingParagraphs ?? []).filter((p) =>
-      `${p.title} ${p.topic} ${p.paragraph}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [state.speakingParagraphs, normalizedQuery]);
-
-  const unseenCounts = countAvailableByDifficulty(
-    state.bank,
-    ['grammar', 'vocabulary', 'listening', 'reading'],
-    state.seenQuestionIds,
-    true,
-  );
-  const totalUnseen = unseenCounts.easy.unseen + unseenCounts.medium.unseen + unseenCounts.hard.unseen;
+  const overallCompletionPercent = useMemo(() => {
+    if (allSkillCards.length === 0) return 0;
+    const sum = allSkillCards.reduce((acc, card) => acc + card.completionPercent, 0);
+    return Math.round(sum / allSkillCards.length);
+  }, [allSkillCards]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
           <h1>Skill Lab</h1>
           <p className="page-subtitle">
-            {state.classroomName} · Active modules rated out of 4
+            {state.classroomName} · {overallCompletionPercent}% overall completion across 6 skills
           </p>
         </div>
 
@@ -111,28 +82,18 @@ export function HomeDashboard({
               id="home-filter-skill"
               className="filter-pill-select"
               value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value as 'all' | ActiveSkill)}
+              onChange={(e) => {
+                playSound('click');
+                setSkillFilter(e.target.value as 'all' | AllSkill);
+              }}
             >
               <option value="all">All</option>
               <option value="grammar">Grammar</option>
               <option value="vocabulary">Vocabulary</option>
               <option value="listening">Listening</option>
               <option value="reading">Reading</option>
-            </select>
-          </label>
-
-          <label className="filter-pill-wrap" htmlFor="home-filter-difficulty">
-            <span className="filter-pill-prefix">Difficulty:</span>
-            <select
-              id="home-filter-difficulty"
-              className="filter-pill-select"
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
-            >
-              <option value="all">All</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
+              <option value="writing">Writing</option>
+              <option value="speaking">Speaking</option>
             </select>
           </label>
 
@@ -149,14 +110,12 @@ export function HomeDashboard({
       </div>
 
       {teacherMessages.length > 0 && (
-        <section className="panel-card panel-card-emphasis" aria-label="Teacher remarks and warnings">
+        <section
+          className="panel-card panel-card-emphasis scroll-reveal"
+          aria-label="Teacher remarks and warnings"
+        >
           <div className="section-header-row" style={{ marginBottom: '12px' }}>
-            <div>
-              <h2>Teacher Remarks &amp; Warnings ({teacherMessages.length})</h2>
-              <p className="muted-copy">
-                Direct feedback and alerts shared by your teacher.
-              </p>
-            </div>
+            <h2>Teacher Remarks &amp; Warnings ({teacherMessages.length})</h2>
           </div>
 
           <ul className="section-breakdown-list">
@@ -174,16 +133,8 @@ export function HomeDashboard({
                     border: `1px solid ${isWarning ? 'var(--accent-orange)' : 'var(--border-control)'}`,
                   }}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className="row-between">
+                    <div className="row-wrap">
                       <span
                         className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
                       >
@@ -194,7 +145,7 @@ export function HomeDashboard({
                         <span className="meta-label">{msg.assignmentTitle}</span>
                       )}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div className="row-wrap">
                       <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
                         {new Date(msg.createdAt).toLocaleString()}
                       </span>
@@ -202,7 +153,10 @@ export function HomeDashboard({
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => onMarkMessageRead(msg.id)}
+                          onClick={() => {
+                            playSound('click');
+                            onMarkMessageRead(msg.id);
+                          }}
                         >
                           Acknowledge
                         </button>
@@ -222,7 +176,7 @@ export function HomeDashboard({
       )}
 
       {unresolvedMistakes.length > 0 && (
-        <section className="reminder-banner" aria-label="Pending mistake reminder">
+        <section className="reminder-banner scroll-reveal" aria-label="Pending mistake reminder">
           <div className="reminder-banner-text">
             <div className="reminder-banner-title">
               <MistakeIcon size={18} />
@@ -233,367 +187,174 @@ export function HomeDashboard({
             </div>
             <p className="reminder-banner-sub">
               {reminders[0]?.message ??
-                'Pending mistakes block completion until answered accurately in the Mistakes tab.'}
+                'Pending mistakes block completion until answered accurately.'}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-mistake"
-              onClick={() => onStartMistakeClearance()}
-            >
-              Clear {unresolvedMistakes.length} Mistake{unresolvedMistakes.length === 1 ? '' : 's'} Now
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onNavigateTab('mistakes')}
-            >
-              Review Mistakes Tab
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-mistake"
+            onClick={() => {
+              playSound('start');
+              onStartMistakeClearance();
+            }}
+          >
+            Clear {unresolvedMistakes.length} Mistake{unresolvedMistakes.length === 1 ? '' : 's'} Now
+          </button>
         </section>
       )}
 
-      <BentoCharts
-        state={state}
-        skillLevels={skillLevels}
-        activeSkillFilter={skillFilter}
-        activeDifficultyFilter={difficultyFilter}
-        onOpenAssessments={() => onNavigateTab('assessments')}
-        onOpenMistakes={() => onNavigateTab('mistakes')}
-      />
-
       <div className="home-hero-grid">
-        <section className="panel-card" aria-labelledby="skills-heading">
+        <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
           <div className="section-header-row">
             <div>
-              <h2 id="skills-heading">Skill Proficiency Levels</h2>
-              <p className="muted-copy">
-                {state.classroomName} · Active modules rated out of 4
+              <h2 id="skills-heading">Skill Progression</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Open any skill to view accuracy analytics and continue progressive practice.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => onNavigateTab('assessments')}
-            >
-              Build Custom 3-Section Test
-            </button>
+            <span className="meta-label">
+              {visibleSkillCards.length} {visibleSkillCards.length === 1 ? 'Skill' : 'Skills'}
+            </span>
           </div>
 
-          <div className="skills-grid">
-            {visibleSkillLevels.map((item) => (
-              <article key={item.skill} className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <SkillIcon skill={item.skill} size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
-                      <span className="skill-format-tag">{item.formatLabel}</span>
-                    </div>
-                  </div>
-                  <div className="skill-level-readout">
-                    <span
-                      className="level-fraction"
-                      aria-label={`${item.label} level ${item.level} out of 4`}
-                    >
-                      {item.level} / {item.maxLevel}
-                    </span>
-                    <span className="level-tier-label">{item.tierName}</span>
-                  </div>
-                </div>
-
-                <div
-                  className="level-segments"
-                  role="progressbar"
-                  aria-label={`${item.label} proficiency out of 4`}
-                  aria-valuenow={item.level}
-                  aria-valuemin={0}
-                  aria-valuemax={4}
-                >
-                  {[1, 2, 3, 4].map((step) => (
-                    <span
-                      key={step}
-                      className={`level-segment ${step <= item.level ? 'filled' : ''}`}
-                    />
-                  ))}
-                </div>
-
-                <div className="skill-metrics-row">
-                  <span>Answered: {item.answeredCount}</span>
-                  <span>
-                    Accuracy: {item.accuracyPercent === null ? 'Not yet rated' : `${item.accuracyPercent}%`}
-                  </span>
-                  <span>Pending mistakes: {item.unresolvedMistakes}</span>
-                </div>
-
-                <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
-                  {item.statusNote}
-                </p>
-
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onQuickPracticeSkill(item.skill)}
-                  >
-                    Practice {item.label}
-                  </button>
-                  {item.unresolvedMistakes > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-mistake btn-sm"
-                      onClick={() => onNavigateTab('mistakes')}
-                    >
-                      Clear {item.unresolvedMistakes} Mistake{item.unresolvedMistakes === 1 ? '' : 's'}
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <aside className="panel-card panel-card-emphasis" aria-label="Home Mistake Vault">
-          <div className="tablist-bar" role="tablist" aria-label="Home workspace tabs">
-            <button
-              type="button"
-              role="tab"
-              id="home-tab-mistakes"
-              aria-controls="home-panel-mistakes"
-              className="tab-btn"
-              aria-selected={homeRightTab === 'mistakes'}
-              tabIndex={homeRightTab === 'mistakes' ? 0 : -1}
-              onKeyDown={(e) => handleHomeTabKeyDown(e, 'mistakes')}
-              onClick={() => setHomeRightTab('mistakes')}
-            >
-              <MistakeIcon size={16} />
-              <span>Mistakes</span>
-              <span
-                className={`count-chip ${unresolvedMistakes.length === 0 ? 'count-chip-clear' : ''}`}
-              >
-                {unresolvedMistakes.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="home-tab-overview"
-              aria-controls="home-panel-overview"
-              className="tab-btn"
-              aria-selected={homeRightTab === 'overview'}
-              tabIndex={homeRightTab === 'overview' ? 0 : -1}
-              onKeyDown={(e) => handleHomeTabKeyDown(e, 'overview')}
-              onClick={() => setHomeRightTab('overview')}
-            >
-              <span>Bank &amp; Progress</span>
-            </button>
-          </div>
-
-          {homeRightTab === 'mistakes' ? (
-            <div id="home-panel-mistakes" role="tabpanel" aria-labelledby="home-tab-mistakes" className="tab-panel-body">
-              {unresolvedMistakes.length === 0 ? (
-                <div className="empty-state-box">
-                  <MistakeIcon size={24} />
-                  <h3>No Pending Mistakes</h3>
-                  <p className="muted-copy">
-                    Any question you miss during a test is stored here automatically until you clear it to pass that section.
-                  </p>
-                  {clearedMistakes.length > 0 && (
-                    <p className="muted-copy">
-                      Cleared history: {clearedMistakes.length} resolved mistake
-                      {clearedMistakes.length === 1 ? '' : 's'}.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => onNavigateTab('mistakes')}
-                  >
-                    View Mistake History
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                  <p className="muted-copy">
-                    {unresolvedMistakes.length} unresolved{' '}
-                    {unresolvedMistakes.length === 1 ? 'problem' : 'problems'} blocking section pass status:
-                  </p>
-
-                  {reminders.map((rem) => (
-                    <div
-                      key={rem.key}
-                      className="alert-inline-error"
-                      style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}
-                    >
-                      <strong style={{ fontSize: '0.9rem' }}>
-                        Section {rem.sectionNumber} ({rem.difficulty}) · {rem.assignmentTitle}
-                      </strong>
-                      <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 400 }}>
-                        {rem.message}
-                      </span>
+          {visibleSkillCards.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Skills Match Current Filter</h3>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                Reset Filters
+              </button>
+            </div>
+          ) : (
+            <div className="skills-grid">
+              {visibleSkillCards.map((item) => (
+                <article key={item.skill} className="skill-card scroll-reveal">
+                  <div className="skill-card-head">
+                    <div className="skill-identity">
+                      <div className="skill-icon-box">
+                        <SkillIcon skill={item.skill} size={18} />
+                      </div>
                       <div>
-                        <button
-                          type="button"
-                          className="btn btn-mistake btn-sm"
-                          onClick={() =>
-                            onStartMistakeClearance({
-                              assignmentId: rem.assignmentId,
-                              sectionNumber: rem.sectionNumber,
-                            })
-                          }
-                        >
-                          Clear Section {rem.sectionNumber} ({rem.pendingCount})
-                        </button>
+                        <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
+                        <span className="skill-format-tag">{item.formatLabel}</span>
                       </div>
                     </div>
-                  ))}
-
-                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
-                    <h3 style={{ fontSize: '0.96rem', marginBottom: '0.45rem' }}>Recent Missed Items</h3>
-                    <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.4rem', fontSize: '0.86rem' }}>
-                      {unresolvedMistakes.slice(0, 3).map((m: MistakeRecord) => (
-                        <li key={m.id}>
-                          <strong>[{m.skill} · {getMistakeTopic(m)}]</strong> {m.prompt.slice(0, 72)}
-                          {m.prompt.length > 72 ? '...' : ''}
-                        </li>
-                      ))}
-                    </ul>
+                    <div className="skill-level-readout">
+                      <span
+                        className="level-fraction"
+                        aria-label={`${item.label} completion ${item.completionPercent}%`}
+                      >
+                        {item.completionPercent}%
+                      </span>
+                      <span className="level-tier-label">Completed</span>
+                    </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => onStartMistakeClearance()}
-                    >
-                      Clear All Pending Mistakes
-                    </button>
+                  <progress
+                    className="skill-progress-bar"
+                    value={item.completionPercent}
+                    max={100}
+                    aria-label={`${item.label} completion progress ${item.completionPercent}%`}
+                  />
+
+                  <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
+                    {item.statusNote}
+                  </p>
+
+                  <div style={{ marginTop: 'auto' }}>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => onNavigateTab('mistakes')}
+                      onClick={() => {
+                        playSound('click');
+                        onOpenSkill(item.skill);
+                      }}
                     >
-                      Open Mistakes Tab
+                      {item.actionLabel}
                     </button>
                   </div>
-                </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <aside className="panel-card panel-card-emphasis scroll-reveal" aria-label="Home Mistake Vault">
+          <div className="section-header-row" style={{ marginBottom: '12px' }}>
+            <div className="row-wrap">
+              <MistakeIcon size={18} />
+              <h2>Mistakes</h2>
+            </div>
+            <span
+              className={`count-chip ${unresolvedMistakes.length === 0 ? 'count-chip-clear' : ''}`}
+            >
+              {unresolvedMistakes.length}
+            </span>
+          </div>
+
+          {unresolvedMistakes.length === 0 ? (
+            <div className="empty-state-box">
+              <MistakeIcon size={24} />
+              <h3>No Pending Mistakes</h3>
+              <p className="muted-copy">
+                Missed questions appear here automatically until cleared.
+              </p>
+              {clearedMistakes.length > 0 && (
+                <p className="muted-copy">
+                  Cleared history: {clearedMistakes.length} resolved mistake
+                  {clearedMistakes.length === 1 ? '' : 's'}.
+                </p>
               )}
             </div>
           ) : (
-            <div id="home-panel-overview" role="tabpanel" aria-labelledby="home-tab-overview" className="tab-panel-body">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                <p className="muted-copy">
-                  Unique unseen questions remaining in bank (zero repetition enforced across tests):
-                </p>
-                <div className="section-pill-row">
-                  <span>Section 1 Pool (Easy)</span>
-                  <strong>
-                    {unseenCounts.easy.unseen} / {unseenCounts.easy.total} unseen
-                  </strong>
-                </div>
-                <div className="section-pill-row">
-                  <span>Section 2 Pool (Medium)</span>
-                  <strong>
-                    {unseenCounts.medium.unseen} / {unseenCounts.medium.total} unseen
-                  </strong>
-                </div>
-                <div className="section-pill-row">
-                  <span>Section 3 Pool (Hard)</span>
-                  <strong>
-                    {unseenCounts.hard.unseen} / {unseenCounts.hard.total} unseen
-                  </strong>
-                </div>
-                <div className="section-pill-row">
-                  <span>Total Unseen Bank Capacity</span>
-                  <strong>
-                    {totalUnseen} / {state.bank.length}
-                  </strong>
-                </div>
-                <p className="muted-copy">
-                  Completed tests: {state.attempts.length} · Resolved mistakes: {clearedMistakes.length}
-                </p>
+            <div className="stack-sm">
+              <div className="stack-xs">
+                <h3 style={{ fontSize: '0.96rem' }}>Blocked Sections</h3>
+                {reminders.map((rem) => (
+                  <div key={rem.key} className="section-pill-row">
+                    <span style={{ fontSize: '0.84rem' }}>
+                      Sec {rem.sectionNumber} · {rem.assignmentTitle}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-mistake btn-sm"
+                      onClick={() => {
+                        playSound('start');
+                        onStartMistakeClearance({
+                          assignmentId: rem.assignmentId,
+                          sectionNumber: rem.sectionNumber,
+                        });
+                      }}
+                    >
+                      Clear ({rem.pendingCount})
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
+                <h3 style={{ fontSize: '0.96rem', marginBottom: '0.45rem' }}>Recent Missed Items</h3>
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: '1.1rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.4rem',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  {unresolvedMistakes.slice(0, 3).map((m: MistakeRecord) => (
+                    <li key={m.id}>
+                      <strong>[{m.skill} · {getMistakeTopic(m)}]</strong> {m.prompt.slice(0, 72)}
+                      {m.prompt.length > 72 ? '...' : ''}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           )}
         </aside>
       </div>
-
-      <section className="panel-card" aria-labelledby="expressive-practice-heading">
-        <div className="section-header-row">
-          <div>
-            <h2 id="expressive-practice-heading">Writing &amp; Speaking Practice</h2>
-            <p className="muted-copy">
-              Practice teacher-assigned writing prompts with word limits and read-aloud speaking paragraphs.
-            </p>
-          </div>
-        </div>
-
-        <div className="skills-grid">
-          <article className="skill-card">
-            <div className="skill-card-head">
-              <div className="skill-identity">
-                <div className="skill-icon-box">
-                  <WritingIcon size={18} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '1.08rem' }}>Writing Practice</h3>
-                  <span className="skill-format-tag">Teacher Topics &amp; Word Limits</span>
-                </div>
-              </div>
-              <span className="status-tag status-tag-neutral">
-                {visibleWritingPrompts.length} Topic{visibleWritingPrompts.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-              Respond to teacher-set topics within the required word range. Completed submissions:{' '}
-              <strong>{(state.writingSubmissions ?? []).length}</strong>.
-            </p>
-            <div style={{ marginTop: 'auto' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onNavigateTab('writing')}
-              >
-                Open Writing Practice
-              </button>
-            </div>
-          </article>
-
-          <article className="skill-card">
-            <div className="skill-card-head">
-              <div className="skill-identity">
-                <div className="skill-icon-box">
-                  <SpeakingIcon size={18} />
-                </div>
-                <div>
-                  <h3 style={{ fontSize: '1.08rem' }}>Speaking Practice</h3>
-                  <span className="skill-format-tag">Read-Aloud Paragraph Studio</span>
-                </div>
-              </div>
-              <span className="status-tag status-tag-neutral">
-                {visibleSpeakingParagraphs.length} Paragraph{visibleSpeakingParagraphs.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-              Read teacher-provided paragraphs out loud with live word coverage and pace tracking. Completed sessions:{' '}
-              <strong>{(state.speakingAttempts ?? []).length}</strong>.
-            </p>
-            <div style={{ marginTop: 'auto' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onNavigateTab('speaking')}
-              >
-                Open Speaking Practice
-              </button>
-            </div>
-          </article>
-        </div>
-      </section>
     </div>
   );
 }

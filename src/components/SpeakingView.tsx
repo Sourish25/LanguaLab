@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { evaluateWritingAuthorship, isBurstInsertion } from '../domain/antiAi';
+import { computeSpeakingAnalytics } from '../domain/levels';
+import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { countWords, evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
@@ -39,11 +42,13 @@ export interface SpeakingViewProps {
   attempts: SpeakingAttempt[];
   classroomName: string;
   searchQuery?: string;
+  onBackToHome?: () => void;
   onSubmitSpeaking: (payload: {
     paragraph: SpeakingParagraph;
     spokenTranscript: string;
     durationMs: number;
     recognitionUsed: boolean;
+    authorship?: SpeakingAttempt['authorship'];
   }) => SpeakingAttempt;
 }
 
@@ -52,6 +57,7 @@ export function SpeakingView({
   attempts,
   classroomName,
   searchQuery = '',
+  onBackToHome,
   onSubmitSpeaking,
 }: SpeakingViewProps) {
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
@@ -78,6 +84,11 @@ export function SpeakingView({
   const latestSessionTranscriptRef = useRef('');
   const fatalRecognitionErrorRef = useRef(false);
   const recognitionRestartCountRef = useRef(0);
+  const keystrokesRef = useRef(0);
+  const burstInsertionsRef = useRef(0);
+  const blockedPasteRef = useRef(0);
+  const isComposingRef = useRef(false);
+  const [integrityNotice, setIntegrityNotice] = useState<string | null>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -185,6 +196,10 @@ export function SpeakingView({
     latestSessionTranscriptRef.current = '';
     fatalRecognitionErrorRef.current = false;
     recognitionRestartCountRef.current = 0;
+    keystrokesRef.current = 0;
+    burstInsertionsRef.current = 0;
+    blockedPasteRef.current = 0;
+    setIntegrityNotice(null);
     setAudioUrl(null);
     setIsReading(false);
     setHasCompletedSession(false);
@@ -196,6 +211,7 @@ export function SpeakingView({
 
   const handleSelectParagraph = (id: string) => {
     if (id === selectedId) return;
+    playSound('click');
     resetCurrentSession();
     setLastSaved(null);
     setSelectedId(id);
@@ -263,6 +279,7 @@ export function SpeakingView({
 
   const handleStartReading = async () => {
     if (!selectedParagraph) return;
+    playSound('start');
     resetCurrentSession();
     setLastSaved(null);
 
@@ -333,6 +350,7 @@ export function SpeakingView({
   };
 
   const handleStopReading = () => {
+    playSound('click');
     const finalElapsed = Math.max(0, Date.now() - startMsRef.current);
     setElapsedMs(finalElapsed);
     cleanupCaptureResources();
@@ -370,12 +388,36 @@ export function SpeakingView({
 
   const handleSaveAttempt = () => {
     if (!selectedParagraph) return;
+    const manualWords = countWords(transcript);
+    const authorship =
+      !recognitionUsed && manualWords > 0
+        ? (() => {
+            const report = evaluateWritingAuthorship(
+              {
+                typedKeystrokes: keystrokesRef.current,
+                burstInsertions: burstInsertionsRef.current,
+                blockedPasteAttempts: blockedPasteRef.current,
+              },
+              manualWords,
+            );
+            return {
+              typedKeystrokes: keystrokesRef.current,
+              burstInsertions: burstInsertionsRef.current,
+              blockedPasteAttempts: blockedPasteRef.current,
+              flagged: report.flagged,
+              summary: report.summary,
+            };
+          })()
+        : undefined;
+
     const saved = onSubmitSpeaking({
       paragraph: selectedParagraph,
       spokenTranscript: transcript,
       durationMs: elapsedMs,
       recognitionUsed,
+      ...(authorship ? { authorship } : {}),
     });
+    playSound('success');
     setLastSaved(saved);
     setHasCompletedSession(false);
   };
@@ -403,16 +445,78 @@ export function SpeakingView({
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined';
 
+  const speakingAnalytics = useMemo(
+    () =>
+      computeSpeakingAnalytics({
+        speakingParagraphs: paragraphs,
+        speakingAttempts: attempts,
+      } as Parameters<typeof computeSpeakingAnalytics>[0]),
+    [paragraphs, attempts],
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="page-header-row">
         <div className="page-title-block">
-          <h1>Speaking Practice</h1>
+          <div className="row-wrap">
+            <h1>Speaking Practice</h1>
+            <span className="status-tag status-tag-passed">
+              {speakingAnalytics.completionPercent}% Complete
+            </span>
+          </div>
           <p className="page-subtitle">
-            {classroomName} · Read teacher-assigned paragraphs out loud with live word coverage &amp; pace tracking
+            {classroomName} · Read-aloud word coverage and pace
           </p>
         </div>
+        {onBackToHome && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              playSound('click');
+              onBackToHome();
+            }}
+          >
+            Back to Skill Lab
+          </button>
+        )}
       </div>
+
+      <section className="skill-analytics-strip" aria-label="Speaking analytics">
+        <article className="bento-card">
+          <span className="kpi-label">Completion</span>
+          <span className="kpi-value">{speakingAnalytics.completionPercent}%</span>
+          <progress
+            className="skill-progress-bar"
+            value={speakingAnalytics.completionPercent}
+            max={100}
+            aria-label={`Speaking completion ${speakingAnalytics.completionPercent}%`}
+          />
+          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+            {speakingAnalytics.completedParagraphs} / {speakingAnalytics.totalParagraphs} paragraphs practiced
+          </span>
+        </article>
+        <article className="bento-card">
+          <span className="kpi-label">Avg Word Match</span>
+          <span className="kpi-value">
+            {speakingAnalytics.avgMatchPercent !== null
+              ? `${speakingAnalytics.avgMatchPercent}%`
+              : '--'}
+          </span>
+          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+            {speakingAnalytics.verifiedSessions} verified session(s) · {speakingAnalytics.flaggedSessions} flagged
+          </span>
+        </article>
+        <article className="bento-card">
+          <span className="kpi-label">Average Pace</span>
+          <span className="kpi-value">
+            {speakingAnalytics.avgWpm !== null ? `${speakingAnalytics.avgWpm} WPM` : '--'}
+          </span>
+          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+            {speakingAnalytics.reviewedSessions} session(s) reviewed by teacher
+          </span>
+        </article>
+      </section>
 
       {paragraphs.length === 0 ? (
         <div className="empty-state-box">
@@ -424,7 +528,7 @@ export function SpeakingView({
         </div>
       ) : (
         <div className="home-hero-grid">
-          <section className="panel-card" aria-labelledby="speaking-stage-heading">
+          <section className="panel-card scroll-reveal" aria-labelledby="speaking-stage-heading">
             {selectedParagraph ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div className="section-header-row" style={{ marginBottom: 0 }}>
@@ -568,8 +672,51 @@ export function SpeakingView({
                         className="field-control"
                         style={{ minBlockSize: '84px' }}
                         value={transcript}
-                        readOnly={(recognitionUsed && isReading) || !hasCompletedSession}
-                        onChange={(e) => setTranscript(e.target.value)}
+                        readOnly={recognitionUsed || !hasCompletedSession}
+                        spellCheck={false}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        translate="no"
+                        data-gramm="false"
+                        data-gramm_editor="false"
+                        data-enable-grammarly="false"
+                        data-ms-editor="false"
+                        onCompositionStart={() => {
+                          isComposingRef.current = true;
+                        }}
+                        onCompositionEnd={() => {
+                          isComposingRef.current = false;
+                        }}
+                        onKeyDown={(e) => {
+                          if (recognitionUsed || !hasCompletedSession || e.ctrlKey || e.metaKey || e.altKey) return;
+                          if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Delete') {
+                            keystrokesRef.current += 1;
+                          }
+                        }}
+                        onBeforeInput={(e) => {
+                          if (recognitionUsed || !hasCompletedSession) return;
+                          const native = e.nativeEvent as InputEvent;
+                          if (
+                            native.inputType === 'insertFromPaste' ||
+                            native.inputType === 'insertFromDrop' ||
+                            native.inputType === 'insertFromPasteAsQuotation'
+                          ) {
+                            e.preventDefault();
+                            blockedPasteRef.current += 1;
+                            playSound('error');
+                            setIntegrityNotice('Paste or drop insertion is blocked in Speaking transcript verification.');
+                          }
+                        }}
+                        onChange={(e) => {
+                          if (recognitionUsed || !hasCompletedSession) return;
+                          const nextVal = e.target.value;
+                          if (isBurstInsertion(transcript, nextVal, isComposingRef.current)) {
+                            burstInsertionsRef.current += 1;
+                            setIntegrityNotice('Bulk transcript insertion without keystrokes was flagged for your teacher.');
+                          }
+                          setTranscript(nextVal);
+                        }}
                         placeholder={
                           isReading
                             ? 'Listening as you read the paragraph out loud...'
@@ -577,6 +724,12 @@ export function SpeakingView({
                         }
                       />
                     </div>
+
+                    {integrityNotice && (
+                      <p role="status" className="alert-inline-error">
+                        {integrityNotice}
+                      </p>
+                    )}
 
                     {audioUrl && (
                       <div className="field-group">
@@ -614,12 +767,9 @@ export function SpeakingView({
             )}
           </section>
 
-          <aside className="panel-card panel-card-emphasis" aria-labelledby="speaking-list-heading">
+          <aside className="panel-card panel-card-emphasis scroll-reveal" aria-labelledby="speaking-list-heading">
             <div className="section-header-row" style={{ marginBottom: '12px' }}>
-              <div>
-                <h2 id="speaking-list-heading">Assigned Paragraphs ({visibleParagraphs.length})</h2>
-                <p className="muted-copy">Choose a teacher-provided paragraph to read aloud.</p>
-              </div>
+              <h2 id="speaking-list-heading">Assigned Paragraphs ({visibleParagraphs.length})</h2>
             </div>
 
             {visibleParagraphs.length === 0 ? (
@@ -694,7 +844,7 @@ export function SpeakingView({
         </div>
       )}
 
-      <section className="panel-card" aria-labelledby="speaking-history-heading">
+      <section className="panel-card scroll-reveal" aria-labelledby="speaking-history-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
             <h2 id="speaking-history-heading">Your Speaking Practice History ({visibleAttempts.length})</h2>
@@ -714,7 +864,7 @@ export function SpeakingView({
         ) : (
           <div className="assignments-stack">
             {visibleAttempts.map((att) => (
-              <article key={att.id} className="assignment-card">
+              <article key={att.id} className="assignment-card scroll-reveal">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div
                     style={{
@@ -726,19 +876,24 @@ export function SpeakingView({
                     }}
                   >
                     <h3>{att.title}</h3>
-                    <span
-                      className={`status-tag ${
-                        att.accuracyPercent === null
-                          ? 'status-tag-neutral'
-                          : att.accuracyPercent >= 60
-                            ? 'status-tag-passed'
-                            : 'status-tag-blocked'
-                      }`}
-                    >
-                      {att.accuracyPercent !== null
-                        ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
-                        : `Completed (${formatDurationLabel(att.durationMs)})`}
-                    </span>
+                    <div className="row-wrap">
+                      {att.authorship?.flagged && (
+                        <span className="status-tag status-tag-blocked">Integrity Flagged</span>
+                      )}
+                      <span
+                        className={`status-tag ${
+                          att.accuracyPercent === null
+                            ? 'status-tag-neutral'
+                            : att.accuracyPercent >= 60
+                              ? 'status-tag-passed'
+                              : 'status-tag-blocked'
+                        }`}
+                      >
+                        {att.accuracyPercent !== null
+                          ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
+                          : `Completed (${formatDurationLabel(att.durationMs)})`}
+                      </span>
+                    </div>
                   </div>
                   <p className="muted-copy" style={{ fontSize: '0.8rem' }}>
                     {new Date(att.submittedAt).toLocaleString()} · Duration:{' '}

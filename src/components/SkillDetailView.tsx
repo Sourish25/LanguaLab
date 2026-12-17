@@ -1,0 +1,516 @@
+import { useMemo } from 'react';
+import { computeSkillDetailAnalytics } from '../domain/levels';
+import { playSound } from '../domain/soundFx';
+import type { ActiveSkill, LanguaLabState } from '../types/domain';
+import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
+
+export interface SkillDetailViewProps {
+  state: LanguaLabState;
+  skill: ActiveSkill;
+  searchQuery?: string;
+  onBackToHome: () => void;
+  onStartProgressivePractice: (skill: ActiveSkill) => void;
+  onStartSkillMistakeClearance: () => void;
+  onPracticeTopic: (topic: string) => void;
+}
+
+export function SkillDetailView({
+  state,
+  skill,
+  searchQuery = '',
+  onBackToHome,
+  onStartProgressivePractice,
+  onStartSkillMistakeClearance,
+  onPracticeTopic,
+}: SkillDetailViewProps) {
+  const detail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const visibleTopics = useMemo(() => {
+    if (!normalizedQuery) return detail.topicBreakdowns;
+    return detail.topicBreakdowns.filter((t) =>
+      t.topic.toLowerCase().includes(normalizedQuery),
+    );
+  }, [detail.topicBreakdowns, normalizedQuery]);
+
+  const pool = useMemo(() => state.bank.filter((q) => q.skill === skill), [state.bank, skill]);
+  const seenSet = useMemo(() => new Set(state.seenQuestionIds), [state.seenQuestionIds]);
+  const correctSet = useMemo(
+    () => new Set(state.skillStats[skill].correctIds),
+    [state.skillStats, skill],
+  );
+  const unresolvedSet = useMemo(
+    () =>
+      new Set(
+        state.mistakes
+          .filter((m) => m.skill === skill && m.status === 'unresolved')
+          .map((m) => m.questionId),
+      ),
+    [state.mistakes, skill],
+  );
+
+  // Build 3 stage columns x 5 bottom-up status dots for this skill's Mistake Matrix.
+  type DotTone = 'dot-orange' | 'dot-lime' | 'dot-white' | 'dot-empty';
+  const matrixCols: DotTone[][] = detail.tiers.map((tier) => {
+    const slotQs = pool.filter((q) => q.difficulty === tier.difficulty);
+    const pending = slotQs.filter((q) => unresolvedSet.has(q.id)).length;
+    const mastered = slotQs.filter((q) => !unresolvedSet.has(q.id) && correctSet.has(q.id)).length;
+    const unseen = slotQs.filter((q) => !seenSet.has(q.id)).length;
+    const scaleUnit = Math.max(1, Math.ceil(slotQs.length / 5));
+
+    const orangeDots =
+      pending > 0 ? Math.min(5, Math.max(1, Math.ceil(pending / scaleUnit))) : 0;
+    const limeDots =
+      mastered > 0
+        ? Math.min(5 - orangeDots, Math.max(1, Math.ceil(mastered / scaleUnit)))
+        : 0;
+    const whiteDots =
+      unseen > 0 ? Math.min(5 - orangeDots - limeDots, Math.ceil(unseen / scaleUnit)) : 0;
+
+    const col: DotTone[] = [];
+    for (let r = 0; r < 5; r++) {
+      if (r < orangeDots) col.push('dot-orange');
+      else if (r < orangeDots + limeDots) col.push('dot-lime');
+      else if (r < orangeDots + limeDots + whiteDots) col.push('dot-white');
+      else col.push('dot-empty');
+    }
+    return col;
+  });
+
+  const matrixGridDots: Array<{ key: string; tone: DotTone }> = [];
+  for (let rowFromTop = 4; rowFromTop >= 0; rowFromTop--) {
+    for (let col = 0; col < matrixCols.length; col++) {
+      matrixGridDots.push({
+        key: `r${rowFromTop}-c${col}`,
+        tone: matrixCols[col]?.[rowFromTop] ?? 'dot-empty',
+      });
+    }
+  }
+
+  const mapPointY = (ratio: number) => {
+    const safe = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+    return Number((48 - safe * 38).toFixed(1));
+  };
+
+  const buildPolyline = (ratios: number[]) => {
+    if (ratios.length < 2) return '';
+    const span = ratios.length - 1;
+    return ratios
+      .map((r, idx) => {
+        const x = Number((12 + (idx / span) * 216).toFixed(1));
+        const y = mapPointY(r);
+        return `${x},${y}`;
+      })
+      .join(' ');
+  };
+
+  const accuracyPoints = detail.attemptTrend.map((t) => t.accuracyRatio);
+  const missPoints = detail.attemptTrend.map((t) => t.missRatio);
+
+  const stageCapsules = detail.tiers.map((tier) => {
+    const slotQs = pool.filter((q) => q.difficulty === tier.difficulty);
+    const pending = slotQs.filter((q) => unresolvedSet.has(q.id)).length;
+    const mastered = slotQs.filter(
+      (q) => !unresolvedSet.has(q.id) && correctSet.has(q.id),
+    ).length;
+    const unseen = Math.max(0, slotQs.length - pending - mastered);
+    return {
+      key: tier.difficulty,
+      label: `Stage ${tier.stageNumber}`,
+      unseen,
+      mastered,
+      pending,
+    };
+  });
+
+  return (
+    <div className="stack-lg">
+      <div className="page-header-row">
+        <div className="page-title-block">
+          <div className="row-wrap">
+            <div className="skill-icon-box">
+              <SkillIcon skill={skill} size={19} />
+            </div>
+            <h1>{detail.label}</h1>
+            <span className="status-tag status-tag-passed">{detail.completionPercent}% Complete</span>
+          </div>
+          <p className="page-subtitle">
+            {detail.formatLabel} · {detail.shortDescription}
+          </p>
+        </div>
+
+        <div className="row-wrap">
+          {detail.unresolvedMistakes > 0 && (
+            <button
+              type="button"
+              className="btn btn-mistake"
+              onClick={() => {
+                playSound('start');
+                onStartSkillMistakeClearance();
+              }}
+            >
+              <MistakeIcon size={16} />
+              <span>Clear {detail.unresolvedMistakes} Mistake{detail.unresolvedMistakes === 1 ? '' : 's'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={detail.totalCount === 0}
+            onClick={() => {
+              playSound('start');
+              onStartProgressivePractice(skill);
+            }}
+          >
+            {detail.activeTier
+              ? `Practice ${detail.label}`
+              : `Review ${detail.label}`}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              playSound('click');
+              onBackToHome();
+            }}
+          >
+            <ArrowLeftIcon size={16} />
+            <span>Back to Skill Lab</span>
+          </button>
+        </div>
+      </div>
+
+      <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 id="skill-progress-heading">Progressive Mastery Path</h2>
+            <p className="muted-copy">
+              {detail.activeTier
+                ? `Currently advancing through ${detail.activeTier.stageLabel}. Higher question banks unlock automatically once the current bank is completed.`
+                : 'All progression banks in this skill are 100% completed.'}
+            </p>
+          </div>
+          <span className="bento-total-readout">
+            <strong>{detail.completedCount}</strong> / {detail.totalCount} mastered ({detail.completionPercent}%)
+          </span>
+        </div>
+
+        <progress
+          className="skill-progress-bar skill-progress-bar-lg"
+          value={detail.completionPercent}
+          max={100}
+          aria-label={`${detail.label} overall completion ${detail.completionPercent}%`}
+        />
+
+        <div className="progressive-stages-grid">
+          {detail.tiers.map((tier) => {
+            const pct = tier.total > 0 ? Math.round((tier.completed / tier.total) * 100) : 0;
+            const isActive = detail.activeTier?.stageNumber === tier.stageNumber;
+            return (
+              <article
+                key={tier.difficulty}
+                className={`stage-progress-card ${isActive ? 'is-active' : ''} ${
+                  !tier.unlocked ? 'is-locked' : ''
+                }`}
+              >
+                <div className="row-between">
+                  <strong>{tier.stageLabel}</strong>
+                  <span
+                    className={`status-tag ${
+                      tier.isComplete
+                        ? 'status-tag-passed'
+                        : isActive
+                          ? 'status-tag-neutral'
+                          : 'status-tag-neutral'
+                    }`}
+                  >
+                    {tier.isComplete
+                      ? 'Completed'
+                      : isActive
+                        ? 'Active Bank'
+                        : 'Locked'}
+                  </span>
+                </div>
+                <progress
+                  className="skill-progress-bar"
+                  value={pct}
+                  max={100}
+                  aria-label={`${tier.stageLabel} ${pct}% complete`}
+                />
+                <div className="row-between" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  <span>
+                    {tier.completed} / {tier.total} completed
+                  </span>
+                  <span style={{ fontFamily: 'var(--font-mono)' }}>{pct}%</span>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="bento-charts-grid" aria-label={`${detail.label} detailed analytics`}>
+        <div className="bento-left-column">
+          <div className="bento-top-pair">
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Skill Accuracy</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>Hit</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Miss</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">
+                    {detail.accuracyPercent !== null ? `${detail.accuracyPercent}%` : '--'}
+                  </span>
+                  <span className="kpi-label">Accuracy Rate</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">{detail.unresolvedMistakes}</span>
+                  <span className="kpi-label">Pending Clear</span>
+                </div>
+              </div>
+
+              <div className="sparkline-wrap">
+                {detail.attemptTrend.length === 0 ? (
+                  <p className="sparkline-empty">
+                    Complete a {detail.label.toLowerCase()} practice to plot attempt trends
+                  </p>
+                ) : detail.attemptTrend.length === 1 ? (
+                  <div
+                    className="single-attempt-bars"
+                    role="img"
+                    aria-label={`Latest attempt: ${Math.round(accuracyPoints[0] * 100)}% accuracy`}
+                  >
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Hit</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-lime"
+                          style={{ width: `${Math.max(6, Math.round(accuracyPoints[0] * 100))}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{Math.round(accuracyPoints[0] * 100)}%</span>
+                    </div>
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Miss</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-orange"
+                          style={{ width: `${Math.max(6, Math.round(missPoints[0] * 100))}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{Math.round(missPoints[0] * 100)}%</span>
+                    </div>
+                  </div>
+                ) : (
+                  <svg
+                    className="sparkline-svg"
+                    viewBox="0 0 240 56"
+                    preserveAspectRatio="none"
+                    role="img"
+                    aria-label={`Accuracy and error trend across ${detail.attemptTrend.length} attempts`}
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="#B8F25A"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={buildPolyline(accuracyPoints)}
+                    />
+                    <polyline
+                      fill="none"
+                      stroke="#FF8A1E"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={buildPolyline(missPoints)}
+                    />
+                  </svg>
+                )}
+              </div>
+            </article>
+
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Mistake Matrix</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>OK</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Due</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">{detail.clearedMistakes}</span>
+                  <span className="kpi-label">Cleared</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">{detail.blockedSectionsCount}</span>
+                  <span className="kpi-label">Blocked Sections</span>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  className="dot-matrix-grid"
+                  style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+                  role="img"
+                  aria-label={`Mistake matrix for ${detail.label}: ${detail.clearedMistakes} cleared, ${detail.unresolvedMistakes} pending`}
+                >
+                  {matrixGridDots.map((dot) => (
+                    <span key={dot.key} className={`matrix-dot ${dot.tone}`} />
+                  ))}
+                </div>
+                <div
+                  className="matrix-col-headers"
+                  style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+                  aria-hidden="true"
+                >
+                  <span>STG 1</span>
+                  <span>STG 2</span>
+                  <span>STG 3</span>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <article className="bento-card scroll-reveal">
+            <div className="bento-card-head">
+              <h2 className="bento-card-title">Question Bank Mix</h2>
+              <span className="bento-total-readout">
+                Total: <strong>{detail.totalCount}</strong>
+              </span>
+            </div>
+
+            <div className="capsule-chart-cols" role="img" aria-label={`${detail.label} question bank mix`}>
+              {stageCapsules.map((col) => (
+                <div key={col.key} className="capsule-col">
+                  <div className="capsule-track">
+                    {col.unseen > 0 && (
+                      <span className="capsule-pill capsule-white" title={`${col.unseen} unseen`}>
+                        {col.unseen}
+                      </span>
+                    )}
+                    {col.mastered > 0 && (
+                      <span className="capsule-pill capsule-lime" title={`${col.mastered} mastered`}>
+                        {col.mastered}
+                      </span>
+                    )}
+                    {col.pending > 0 && (
+                      <>
+                        <span className="capsule-dot-sep" aria-hidden="true" />
+                        <span className="capsule-pill capsule-orange" title={`${col.pending} pending`}>
+                          {col.pending}
+                        </span>
+                      </>
+                    )}
+                    {col.unseen === 0 && col.mastered === 0 && col.pending === 0 && (
+                      <span className="capsule-pill capsule-white">0</span>
+                    )}
+                  </div>
+                  <span className="capsule-col-label">{col.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="bento-legend-row">
+              <div className="legend-items">
+                <span className="legend-item">
+                  <span className="legend-ring ring-white" aria-hidden="true" />
+                  <span>Unseen</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-lime" aria-hidden="true" />
+                  <span>Mastered</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-orange" aria-hidden="true" />
+                  <span>Pending</span>
+                </span>
+              </div>
+              <span className="bento-total-readout">
+                Answered: <strong>{detail.answeredCount}</strong>
+              </span>
+            </div>
+          </article>
+        </div>
+
+        <article className="bento-card bento-card-tall scroll-reveal">
+          <div className="bento-card-head">
+            <h2 className="bento-card-title">Topic Breakdown</h2>
+            <span className="bento-total-readout">
+              <strong>{visibleTopics.length}</strong> Topic{visibleTopics.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {visibleTopics.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Topics Match Search</h3>
+              <p className="muted-copy">Clear your search filter to inspect all {detail.label} topics.</p>
+            </div>
+          ) : (
+            <ul className="section-breakdown-list">
+              {visibleTopics.map((tb) => (
+                <li
+                  key={tb.topic}
+                  className="section-pill-row"
+                  style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
+                >
+                  <div className="row-between">
+                    <strong>{tb.topic}</strong>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
+                      {tb.completionPercent}% ({tb.completed}/{tb.total})
+                    </span>
+                  </div>
+                  <progress
+                    className="skill-progress-bar"
+                    value={tb.completionPercent}
+                    max={100}
+                    aria-label={`${tb.topic} completion ${tb.completionPercent}%`}
+                  />
+                  <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    <span>
+                      Accuracy: {tb.accuracyPercent !== null ? `${tb.accuracyPercent}%` : 'Not rated'}
+                      {tb.unresolvedMistakes > 0 ? ` · ${tb.unresolvedMistakes} pending` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        playSound('start');
+                        onPracticeTopic(tb.topic);
+                      }}
+                    >
+                      Practice Topic
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </article>
+      </section>
+    </div>
+  );
+}

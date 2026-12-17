@@ -1,4 +1,11 @@
-import { normalizeAccessId } from './accessIds';
+import {
+  hashPassword,
+  normalizeAccessId,
+  provisionInstituteAccounts,
+  validatePasswordStrength,
+  type ProvisionInstituteInput,
+  type ProvisionedAccountReceipt,
+} from './accessIds';
 import { DIFFICULTY_WEIGHT } from './levels';
 import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
@@ -89,10 +96,11 @@ export interface SubmittedAssessmentPayload {
   answers: Record<string, number>;
   questionTimingsMs?: Record<string, number>;
   totalDurationMs?: number;
+  integrityFlags?: string[];
   student?: {
     accessId?: string;
     displayName: string;
-    handle: string;
+    handle?: string;
   };
 }
 
@@ -115,7 +123,7 @@ export function recordAssessmentSubmission(
     ? normalizeAccessId(payload.student.accessId)
     : undefined;
   const studentNameClean = payload.student?.displayName.trim() || undefined;
-  const studentHandleClean = payload.student?.handle.trim() || undefined;
+  const studentHandleClean = payload.student?.handle?.trim() || undefined;
   const nextStudentSeen = studentIdNormalized
     ? new Set(state.seenQuestionIdsByStudent?.[studentIdNormalized] ?? [])
     : null;
@@ -293,6 +301,9 @@ export function recordAssessmentSubmission(
     wrongQuestionIds,
     questionDetails,
     sectionSummaries,
+    ...(payload.integrityFlags && payload.integrityFlags.length > 0
+      ? { integrityFlags: payload.integrityFlags }
+      : {}),
   };
 
   const nextSeenByStudent =
@@ -629,6 +640,52 @@ export function removeAccessCredential(state: LanguaLabState, credentialId: stri
   };
 }
 
+export function updateCredentialPassword(
+  state: LanguaLabState,
+  credentialId: string,
+  newPassword: string,
+): { nextState: LanguaLabState } | { error: string } {
+  const normId = normalizeAccessId(credentialId);
+  const strengthError = validatePasswordStrength(newPassword);
+  if (strengthError) {
+    return { error: strengthError };
+  }
+  const target = state.accessIds.find((c) => normalizeAccessId(c.id) === normId);
+  if (!target) {
+    return { error: `ID "${normId}" was not found.` };
+  }
+  const nextHash = hashPassword(newPassword, normId);
+  return {
+    nextState: {
+      ...state,
+      accessIds: state.accessIds.map((c) =>
+        normalizeAccessId(c.id) === normId ? { ...c, passwordHash: nextHash } : c,
+      ),
+    },
+  };
+}
+
+export function provisionInstituteInState(
+  state: LanguaLabState,
+  input: ProvisionInstituteInput,
+):
+  | {
+      nextState: LanguaLabState;
+      receipts: ProvisionedAccountReceipt[];
+    }
+  | { error: string } {
+  const res = provisionInstituteAccounts(state.accessIds, state.institutes ?? [], input);
+  if ('error' in res) return res;
+  return {
+    nextState: {
+      ...state,
+      accessIds: res.accessIds,
+      institutes: res.institutes,
+    },
+    receipts: res.receipts,
+  };
+}
+
 export function upsertTopicMaterial(
   state: LanguaLabState,
   material: TopicMaterial,
@@ -757,10 +814,11 @@ export interface RecordWritingSubmissionPayload {
   prompt: WritingPrompt;
   responseText: string;
   timeSpentMs: number;
+  authorship?: WritingSubmission['authorship'];
   student?: {
     accessId?: string;
     displayName: string;
-    handle: string;
+    handle?: string;
   };
 }
 
@@ -773,6 +831,7 @@ export function recordWritingSubmission(
   const studentIdNorm = payload.student?.accessId
     ? normalizeAccessId(payload.student.accessId)
     : undefined;
+  const studentHandle = payload.student?.handle?.trim();
   const submission: WritingSubmission = {
     id: `wsub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     promptId: payload.prompt.id,
@@ -781,11 +840,12 @@ export function recordWritingSubmission(
     maxWords: payload.prompt.maxWords,
     ...(studentIdNorm ? { studentId: studentIdNorm } : {}),
     studentName: payload.student?.displayName.trim() || 'Student',
-    ...(payload.student?.handle.trim() ? { studentHandle: payload.student.handle.trim() } : {}),
+    ...(studentHandle ? { studentHandle } : {}),
     responseText: cleanText,
     wordCount,
     timeSpentMs: Math.max(0, Math.round(payload.timeSpentMs)),
     submittedAt: new Date().toISOString(),
+    ...(payload.authorship ? { authorship: payload.authorship } : {}),
   };
 
   return {
@@ -839,10 +899,11 @@ export interface RecordSpeakingAttemptPayload {
   spokenTranscript: string;
   durationMs: number;
   recognitionUsed: boolean;
+  authorship?: SpeakingAttempt['authorship'];
   student?: {
     accessId?: string;
     displayName: string;
-    handle: string;
+    handle?: string;
   };
 }
 
@@ -860,6 +921,7 @@ export function recordSpeakingAttempt(
   const studentIdNorm = payload.student?.accessId
     ? normalizeAccessId(payload.student.accessId)
     : undefined;
+  const studentHandle = payload.student?.handle?.trim();
 
   const attempt: SpeakingAttempt = {
     id: `spk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -874,9 +936,10 @@ export function recordSpeakingAttempt(
     durationMs: safeDuration,
     wordsPerMinute: evalResult.wordsPerMinute,
     recognitionUsed: payload.recognitionUsed,
+    ...(payload.authorship ? { authorship: payload.authorship } : {}),
     ...(studentIdNorm ? { studentId: studentIdNorm } : {}),
     studentName: payload.student?.displayName.trim() || 'Student',
-    ...(payload.student?.handle.trim() ? { studentHandle: payload.student.handle.trim() } : {}),
+    ...(studentHandle ? { studentHandle } : {}),
     submittedAt: new Date().toISOString(),
   };
 

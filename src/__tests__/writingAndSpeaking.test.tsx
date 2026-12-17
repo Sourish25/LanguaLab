@@ -6,6 +6,12 @@ import { SpeakingView } from '../components/SpeakingView';
 import { WritingView } from '../components/WritingView';
 import { createInitialState } from '../data/seedBank';
 import {
+  DEMO_STUDENT_ID,
+  DEMO_STUDENT_PASSWORD,
+  DEMO_TEACHER_ID,
+  DEMO_TEACHER_PASSWORD,
+} from '../domain/accessIds';
+import {
   recordSpeakingAttempt,
   recordWritingSubmission,
   scopeStateForStudent,
@@ -24,8 +30,14 @@ function expectNoEmDashesInUi() {
 
 async function signInWithId(user: ReturnType<typeof userEvent.setup>, id: string) {
   const input = screen.getByLabelText(/Student or Teacher ID/i);
+  const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(input);
   await user.type(input, id);
+  await user.clear(pwInput);
+  await user.type(
+    pwInput,
+    id.toUpperCase().startsWith('TCH-') ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
+  );
   await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 }
 
@@ -112,7 +124,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       prompt,
       responseText: 'One two three four five six',
       timeSpentMs: 8000,
-      student: { accessId: 'STU-1001', displayName: 'Maya', handle: '@maya' },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Maya' },
     }).nextState;
 
     const afterSpeak = recordSpeakingAttempt(afterWrite, {
@@ -120,11 +132,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       spokenTranscript: 'Consistent sleep schedules',
       durationMs: 12000,
       recognitionUsed: true,
-      student: { accessId: 'STU-1001', displayName: 'Maya', handle: '@maya' },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Maya' },
     }).nextState;
 
-    const stu1 = scopeStateForStudent(afterSpeak, 'STU-1001');
-    const stu2 = scopeStateForStudent(afterSpeak, 'STU-1002');
+    const stu1 = scopeStateForStudent(afterSpeak, DEMO_STUDENT_ID);
+    const stu2 = scopeStateForStudent(afterSpeak, 'STU-00001-1-2');
     expect(stu1.writingSubmissions).toHaveLength(1);
     expect(stu1.speakingAttempts).toHaveLength(1);
     expect(stu2.writingSubmissions).toHaveLength(0);
@@ -135,8 +147,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    // Teacher creates a Writing topic with strict word limit (5 to 10 words)
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Writing/i }));
 
     fireEvent.change(screen.getByLabelText(/^Writing Topic$/i), {
@@ -162,27 +173,24 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'STU-1001');
+    await signInWithId(user, DEMO_STUDENT_ID);
 
-    // Home must NOT show Classroom 3-Section Assessments or Excluded note
     expect(screen.queryByRole('heading', { name: /Classroom 3-Section Assessments/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Excluded for now:/i)).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    // Navigate to Writing via Home quick card
-    await user.click(screen.getByRole('button', { name: /Open Writing Practice/i }));
+    await user.click(screen.getByRole('button', { name: /Open Writing/i }));
+    expect(screen.getByRole('region', { name: /Writing analytics/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /Writing Practice/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Urban Gardens in Schools' })).toBeInTheDocument();
 
     const responseBox = screen.getByLabelText(/Your Written Response/i);
 
-    // Under minimum (3 words)
     fireEvent.change(responseBox, { target: { value: 'Gardens help students' } });
     expect(screen.getByTestId('writing-word-count')).toHaveTextContent('Word Count: 3 / 5-10');
     await user.click(screen.getByRole('button', { name: /Submit Writing Response/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Add 2 more words/i);
 
-    // Over maximum (12 words)
     fireEvent.change(responseBox, {
       target: {
         value: 'One two three four five six seven eight nine ten eleven twelve',
@@ -192,7 +200,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Submit Writing Response/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Reduce by 2 words/i);
 
-    // Within limit (7 words)
     fireEvent.change(responseBox, {
       target: { value: 'School gardens teach biology through daily care.' },
     });
@@ -202,12 +209,10 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('heading', { name: /Your Writing Submissions \(1\)/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    // Teacher reviews submission and student sees feedback
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Writing/i }));
     expect(screen.getByText(/Student Writing Submissions \(1\)/i)).toBeInTheDocument();
-    // Clicking Save Feedback with blank text warns instead of silently doing nothing
     await user.click(screen.getByRole('button', { name: /Save Feedback/i }));
     expect(screen.getByRole('status')).toHaveTextContent(/Enter feedback before saving/i);
     fireEvent.change(screen.getByLabelText(/Feedback for Demo Student on Urban Gardens in Schools/i), {
@@ -217,13 +222,12 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/Feedback saved for student/i);
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'STU-1001');
-    await user.click(screen.getByRole('button', { name: /Open Writing Practice/i }));
+    await signInWithId(user, DEMO_STUDENT_ID);
+    await user.click(screen.getByRole('button', { name: /Open Writing/i }));
     expect(screen.getByText(/Concise and clear sentence structure!/i)).toBeInTheDocument();
 
-    // Teacher can also remove a published writing topic with confirmation
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Writing/i }));
     expect(screen.getByRole('heading', { name: /Published Writing Topics \(3\)/i })).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Topic/i })[0]);
@@ -236,7 +240,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
   it('lets Teacher set a Speaking paragraph and lets Student read aloud with live speech recognition and fallback', async () => {
     const user = userEvent.setup({ delay: null });
 
-    // Mock Web Speech API
     let latestRec: {
       onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
       start: () => void;
@@ -258,8 +261,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     render(<App />);
 
-    // Teacher adds a Speaking paragraph
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Speaking/i }));
     fireEvent.change(screen.getByLabelText(/Paragraph Title/i), {
       target: { value: 'Solar Power Basics' },
@@ -277,11 +279,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByText(/Published speaking paragraph "Solar Power Basics"/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'STU-1001');
+    await signInWithId(user, DEMO_STUDENT_ID);
 
-    // First test with SpeechRecognition available
     vi.stubGlobal('SpeechRecognition', MockSpeechRecognition);
-    await user.click(screen.getByRole('button', { name: /Open Speaking Practice/i }));
+    await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
+    expect(screen.getByRole('region', { name: /Speaking analytics/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /Speaking Practice/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Solar Power Basics' })).toBeInTheDocument();
 
@@ -299,7 +301,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/Saved speaking practice for "Solar Power Basics"/i);
     expect(screen.getByRole('heading', { name: /Your Speaking Practice History \(1\)/i })).toBeInTheDocument();
 
-    // Now test graceful fallback when SpeechRecognition is unavailable
     vi.unstubAllGlobals();
     await user.click(screen.getByRole('button', { name: /Read Aloud Again/i }));
     expect(screen.getByRole('status')).toHaveTextContent(/Live speech recognition is not supported/i);
@@ -308,9 +309,8 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('heading', { name: /Your Speaking Practice History \(2\)/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    // Teacher sees speaking practice log and can add feedback and remove paragraphs
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Speaking/i }));
     expect(screen.getByText(/Student Speaking Practice Logs \(2\)/i)).toBeInTheDocument();
     const fbInputs = screen.getAllByLabelText(/Feedback for Demo Student on Solar Power Basics/i);
@@ -329,7 +329,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
   it('prevents getUserMedia race after Stop, restarts SpeechRecognition across pauses, and resets Writing timer on new prompt arrival', async () => {
     const user = userEvent.setup({ delay: null });
 
-    // 1. SpeechRecognition mid-session onend auto-restart + getUserMedia cancellation after Stop
     const instances: Array<{
       onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
       onend: (() => void) | null;
@@ -386,7 +385,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
     expect(instances).toHaveLength(1);
 
-    // Emit partial speech, then browser ends recognition on a pause while still reading
+    // Simulate a browser pause ending recognition while reading remains active
     act(() => {
       instances[0].onresult?.({
         results: [{ 0: { transcript: 'Consistent sleep schedules' } }],
@@ -394,7 +393,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       instances[0].onend?.();
     });
 
-    // Must have restarted a second SpeechRecognition instance and preserved prior transcript
     expect(instances).toHaveLength(2);
     act(() => {
       instances[1].onresult?.({
@@ -405,7 +403,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       'Consistent sleep schedules strengthen memory retention',
     );
 
-    // Stop BEFORE getUserMedia resolves
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     await act(async () => {
       resolveMic({
@@ -416,7 +413,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(trackStop).toHaveBeenCalledTimes(1);
     expect(recorderStart).not.toHaveBeenCalled();
 
-    // 2. WritingView timer resets cleanly when transitioning from empty prompts to a newly published prompt
     vi.useFakeTimers();
     try {
       const { rerender } = render(

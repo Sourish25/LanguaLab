@@ -1,37 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
+import { playSound } from '../domain/soundFx';
 import type { StudentTab, TeacherTab, UserSession } from '../types/domain';
 import {
   AssessmentsIcon,
-  BankIcon,
   BrandSealIcon,
-  DistributeIcon,
-  EditIcon,
+  ClassroomIcon,
   HomeIcon,
+  KeyIcon,
   MistakeIcon,
   SearchIcon,
   SignOutIcon,
-  SpeakingIcon,
-  StudentsIcon,
-  UploadIcon,
-  WritingIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
-  teacherTab: TeacherTab;
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
-  studentAttemptCount?: number;
-  writingPromptCount?: number;
-  speakingParagraphCount?: number;
   isTesting: boolean;
   searchQuery: string;
+  scrollProgress?: number;
+  isScrolled?: boolean;
   onSearchChange: (query: string) => void;
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
   onOpenReminders: () => void;
+  onOpenPasswordChange?: () => void;
   onExitTest: () => void;
   onSignOut: () => void;
 }
@@ -46,19 +41,18 @@ function getInitials(displayName: string): string {
 export function HeaderNav({
   session,
   studentTab,
-  teacherTab,
   unresolvedMistakeCount,
   reminderCount,
   teacherBankCount,
-  studentAttemptCount = 0,
-  writingPromptCount = 0,
-  speakingParagraphCount = 0,
   isTesting,
   searchQuery,
+  scrollProgress = 0,
+  isScrolled = false,
   onSearchChange,
   onSelectStudentTab,
   onSelectTeacherTab,
   onOpenReminders,
+  onOpenPasswordChange,
   onExitTest,
   onSignOut,
 }: HeaderNavProps) {
@@ -73,6 +67,7 @@ export function HeaderNav({
   }, [searchOpen, isTesting]);
 
   const handleBrandClick = () => {
+    playSound('click');
     if (isTesting) {
       onExitTest();
       return;
@@ -87,7 +82,7 @@ export function HeaderNav({
   const initials = getInitials(session.displayName);
 
   return (
-    <header className="top-header">
+    <header className={`top-header ${isScrolled ? 'is-scrolled' : ''}`}>
       <a href="#main-content" className="skip-link visually-hidden">
         Skip to main content
       </a>
@@ -100,7 +95,7 @@ export function HeaderNav({
             onClick={handleBrandClick}
             aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to LanguaLab home'}
           >
-            <BrandSealIcon size={22} />
+            <BrandSealIcon size={28} variant="disc" />
           </button>
 
           {isTesting ? (
@@ -109,7 +104,10 @@ export function HeaderNav({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={onExitTest}
+                onClick={() => {
+                  playSound('click');
+                  onExitTest();
+                }}
               >
                 Exit Test
               </button>
@@ -122,7 +120,10 @@ export function HeaderNav({
                     type="button"
                     className="nav-tab-btn"
                     aria-current={studentTab === 'home' ? 'page' : undefined}
-                    onClick={() => onSelectStudentTab('home')}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('home');
+                    }}
                   >
                     <HomeIcon size={16} />
                     <span>Home</span>
@@ -131,7 +132,10 @@ export function HeaderNav({
                     type="button"
                     className="nav-tab-btn"
                     aria-current={studentTab === 'mistakes' ? 'page' : undefined}
-                    onClick={() => onSelectStudentTab('mistakes')}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('mistakes');
+                    }}
                   >
                     <MistakeIcon size={16} />
                     <span>Mistakes</span>
@@ -146,132 +150,20 @@ export function HeaderNav({
                     type="button"
                     className="nav-tab-btn"
                     aria-current={studentTab === 'assessments' ? 'page' : undefined}
-                    onClick={() => onSelectStudentTab('assessments')}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('assessments');
+                    }}
                   >
                     <AssessmentsIcon size={16} />
                     <span>Assessments</span>
                   </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={studentTab === 'writing' ? 'page' : undefined}
-                    onClick={() => onSelectStudentTab('writing')}
-                  >
-                    <WritingIcon size={16} />
-                    <span>Writing</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${writingPromptCount} writing topics`}
-                    >
-                      {writingPromptCount}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={studentTab === 'speaking' ? 'page' : undefined}
-                    onClick={() => onSelectStudentTab('speaking')}
-                  >
-                    <SpeakingIcon size={16} />
-                    <span>Speaking</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${speakingParagraphCount} speaking paragraphs`}
-                    >
-                      {speakingParagraphCount}
-                    </span>
-                  </button>
                 </nav>
               ) : (
-                <nav className="nav-tabs" aria-label="Teacher workspace">
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'distribute' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('distribute')}
-                  >
-                    <DistributeIcon size={16} />
-                    <span>Distribute</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'author' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('author')}
-                  >
-                    <EditIcon size={16} />
-                    <span>Set Question</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'upload' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('upload')}
-                  >
-                    <UploadIcon size={16} />
-                    <span>Bulk Upload</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'bank' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('bank')}
-                  >
-                    <BankIcon size={16} />
-                    <span>Bank</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${teacherBankCount} bank questions`}
-                    >
-                      {teacherBankCount}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'writing' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('writing')}
-                  >
-                    <WritingIcon size={16} />
-                    <span>Writing</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${writingPromptCount} writing topics`}
-                    >
-                      {writingPromptCount}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'speaking' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('speaking')}
-                  >
-                    <SpeakingIcon size={16} />
-                    <span>Speaking</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${speakingParagraphCount} speaking paragraphs`}
-                    >
-                      {speakingParagraphCount}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'students' ? 'page' : undefined}
-                    onClick={() => onSelectTeacherTab('students')}
-                  >
-                    <StudentsIcon size={16} />
-                    <span>Students</span>
-                    <span
-                      className="count-chip count-chip-neutral"
-                      aria-label={`${studentAttemptCount} student submissions`}
-                    >
-                      {studentAttemptCount}
-                    </span>
-                  </button>
-                </nav>
+                <div className="testing-session-pill" aria-label="Active workspace">
+                  <ClassroomIcon size={16} />
+                  <span>Instructor Workspace</span>
+                </div>
               )}
 
               <div className={`search-pill-wrap ${searchOpen ? 'is-open' : ''}`}>
@@ -282,6 +174,7 @@ export function HeaderNav({
                   aria-expanded={searchOpen}
                   aria-label={searchOpen ? 'Close workspace search' : 'Search workspace'}
                   onClick={() => {
+                    playSound('click');
                     if (searchOpen && !searchQuery) {
                       setSearchOpen(false);
                     } else if (searchOpen) {
@@ -348,11 +241,8 @@ export function HeaderNav({
           <div className="profile-chip">
             <div className="profile-meta">
               <span className="profile-name">{session.displayName}</span>
-              <span className="profile-handle">{session.handle}</span>
               {session.accessId && (
-                <span className="profile-handle" style={{ fontSize: '0.68rem', opacity: 0.85 }}>
-                  {session.accessId}
-                </span>
+                <span className="profile-handle">{session.accessId}</span>
               )}
             </div>
 
@@ -360,7 +250,10 @@ export function HeaderNav({
               <button
                 type="button"
                 className="avatar-badge-btn"
-                onClick={onOpenReminders}
+                onClick={() => {
+                  playSound('click');
+                  onOpenReminders();
+                }}
                 aria-label={`Open mistake reminders (${reminderCount} active)`}
               >
                 <span aria-hidden="true">{initials}</span>
@@ -372,7 +265,10 @@ export function HeaderNav({
               <button
                 type="button"
                 className="avatar-badge-btn"
-                onClick={() => onSelectTeacherTab('bank')}
+                onClick={() => {
+                  playSound('click');
+                  onSelectTeacherTab('bank');
+                }}
                 aria-label={`Open question bank (${teacherBankCount} questions)`}
               >
                 <span aria-hidden="true">{initials}</span>
@@ -383,11 +279,41 @@ export function HeaderNav({
             )}
           </div>
 
-          <button type="button" className="signout-btn" onClick={onSignOut}>
+          {!isTesting && onOpenPasswordChange && (
+            <button
+              type="button"
+              className="icon-action-btn"
+              aria-label="Change password"
+              title="Change password"
+              onClick={() => {
+                playSound('click');
+                onOpenPasswordChange();
+              }}
+            >
+              <KeyIcon size={16} />
+              <span>Password</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="signout-btn"
+            onClick={() => {
+              playSound('signout');
+              onSignOut();
+            }}
+          >
             <SignOutIcon size={16} />
             <span>Sign Out</span>
           </button>
         </div>
+      </div>
+
+      <div className="scroll-progress-track" aria-hidden="true">
+        <div
+          className="scroll-progress-fill"
+          style={{ '--scroll-progress': scrollProgress } as React.CSSProperties}
+        />
       </div>
     </header>
   );

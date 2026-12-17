@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import '../styles/app.css';
 import App from '../App';
 import { createInitialState, SEED_QUESTIONS } from '../data/seedBank';
+import {
+  DEMO_STUDENT_ID,
+  DEMO_STUDENT_PASSWORD,
+  DEMO_TEACHER_ID,
+  DEMO_TEACHER_PASSWORD,
+} from '../domain/accessIds';
 import { addTopicQuestionSet, recordAssessmentSubmission } from '../domain/actions';
 import { parseTeacherUpload, SAMPLE_CSV_TEMPLATE } from '../domain/importer';
 import { buildTopicPracticeAssessment } from '../domain/picker';
@@ -14,10 +20,17 @@ function expectNoEmDashesInUi() {
   expect(document.body.textContent ?? '').not.toContain('\u2014');
 }
 
-async function signInWithId(user: ReturnType<typeof userEvent.setup>, id: string) {
+async function signInWithId(
+  user: ReturnType<typeof userEvent.setup>,
+  id: string,
+  password = id.startsWith('TCH-') ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
+) {
   const input = screen.getByLabelText(/Student or Teacher ID/i);
+  const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(input);
   await user.type(input, id);
+  await user.clear(pwInput);
+  await user.type(pwInput, password);
   await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 }
 
@@ -78,33 +91,46 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     });
   });
 
-  it('removes classroom code UI, removes Easy/Med/Hard rows from 3-Section Progress, and shows all 3 difficulties per skill', async () => {
+  it('removes classroom code and Home analytics clutter, shows 6 skill completion %, and puts deeper analytics inside each skill view', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
     expect(screen.queryByLabelText(/Classroom Code/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Handle/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    await signInWithId(user, 'STU-1001');
+    await signInWithId(user, DEMO_STUDENT_ID);
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Skill Accuracy/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Mistake Matrix/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Question Bank Mix/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Difficulty:/i)).not.toBeInTheDocument();
 
-    const progressHeading = screen.getByRole('heading', { name: /3-Section Progress/i });
-    const progressCard = progressHeading.closest('article') as HTMLElement;
+    const progressHeading = screen.getByRole('heading', { name: /Skill Progression/i });
+    const progressCard = progressHeading.closest('section') as HTMLElement;
     expect(within(progressCard).queryByText(/Sec 1 · Easy/i)).not.toBeInTheDocument();
     expect(within(progressCard).queryByText(/Sec 2 · Med/i)).not.toBeInTheDocument();
     expect(within(progressCard).queryByText(/Sec 3 · Hard/i)).not.toBeInTheDocument();
 
-    expect(within(progressCard).getByText('Grammar')).toBeInTheDocument();
-    expect(within(progressCard).getByText('Vocabulary')).toBeInTheDocument();
-    expect(within(progressCard).getByText('Listening')).toBeInTheDocument();
-    expect(within(progressCard).getByText('Reading')).toBeInTheDocument();
-    expect(within(progressCard).getAllByText('9E · 9M · 8H')).toHaveLength(2);
-    expect(within(progressCard).getAllByText('8E · 8M · 8H')).toHaveLength(2);
+    for (const skillName of ['Grammar', 'Vocabulary', 'Listening', 'Reading', 'Writing', 'Speaking']) {
+      expect(within(progressCard).getByText(skillName)).toBeInTheDocument();
+      expect(
+        within(progressCard).getByLabelText(new RegExp(`${skillName} completion 0%`, 'i')),
+      ).toBeInTheDocument();
+    }
+    expectNoEmDashesInUi();
+
+    await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
+    expect(screen.getByRole('heading', { name: /^Grammar$/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Skill Accuracy/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Mistake Matrix/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Question Bank Mix/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Progressive Mastery Path/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     expect(screen.queryByText(/LL-ENG-204/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Classroom LL-/i)).not.toBeInTheDocument();
   });
@@ -113,7 +139,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const user = userEvent.setup({ delay: null });
     const firstRender = render(<App />);
 
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Set Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
@@ -154,7 +180,6 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
       target: { value: 'Modal auxiliaries never take third-person -s.' },
     });
 
-    // Add a second question (grammar) in the same set
     await user.click(screen.getByRole('button', { name: /\+ Add Question to Set/i }));
     const skillSelects = screen.getAllByLabelText(/^Skill$/i);
     await user.selectOptions(skillSelects[1], 'grammar');
@@ -175,7 +200,6 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     await user.click(screen.getByRole('button', { name: /Insert Question Set to Bank \(2 Qs\)/i }));
     expect(screen.getByText(/Inserted 2 question\(s\) for topic "Modal Verbs Mastery"/i)).toBeInTheDocument();
 
-    // Verify both questions appear in Question Bank with the Topic column
     await user.click(screen.getByRole('tab', { name: /Question Bank \(102\)/i }));
     expect(screen.getAllByText('Modal Verbs Mastery').length).toBeGreaterThanOrEqual(2);
     expectNoEmDashesInUi();
@@ -198,7 +222,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     firstRender.unmount();
 
     render(<App />);
-    await signInWithId(user, 'STU-1001');
+    await signInWithId(user, DEMO_STUDENT_ID);
 
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Mistakes/i }));
@@ -215,12 +239,11 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
       'https://learnenglish.britishcouncil.org/grammar',
     );
 
-    // Mistake card explanation still stays hidden before retry
+    // Explanation remains gated behind a retry attempt
     const firstCard = document.querySelector('.mistake-card') as HTMLElement;
     expect(firstCard.textContent).not.toContain('Modal auxiliaries never take third-person -s.');
     expectNoEmDashesInUi();
 
-    // Launch Topic Practice directly from the Mistakes tab
     await user.click(screen.getByRole('button', { name: /Practice Topic \(2 Qs\)/i }));
     expect(screen.getByRole('heading', { name: /Topic Practice: Modal Verbs Mastery/i })).toBeInTheDocument();
     expect(screen.getByText(/Topic Study Material \(Modal Verbs Mastery\)/i)).toBeInTheDocument();
@@ -310,7 +333,9 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expect(state.bank[0].topic).toBe('Subject-Verb Agreement');
     expect(state.mistakes[0].topic).toBe('Subject-Verb Agreement');
     expect(state.topicMaterials.length).toBeGreaterThan(0);
-    expect(state.accessIds.length).toBeGreaterThan(0);
+    expect(state.accessIds.some((c) => c.id === DEMO_TEACHER_ID && Boolean(c.passwordHash))).toBe(true);
+    expect(state.accessIds.some((c) => c.id === DEMO_STUDENT_ID && Boolean(c.passwordHash))).toBe(true);
+    expect((state.institutes ?? []).length).toBeGreaterThan(0);
 
     const session = loadSession();
     expect(session).toEqual({
@@ -344,7 +369,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    await signInWithId(user, 'TCH-1001');
+    await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('tab', { name: /Set Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
@@ -434,9 +459,8 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const loginGrid = loginShell.querySelector('.login-hero-grid')!;
     expect(loginGrid.contains(loginTopbar)).toBe(false);
 
-    await signInWithId(user, 'STU-1001');
+    await signInWithId(user, DEMO_STUDENT_ID);
 
-    // Student Home, Mistakes, Assessments, TestRunner: .top-header and .workspace-rail sit outside .main-container
     const assertFixedChrome = () => {
       const appShell = document.querySelector('.app-shell')!;
       const topHeader = appShell.querySelector('.top-header')!;
@@ -461,10 +485,10 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     assertFixedChrome();
 
     await user.click(within(nav).getByRole('button', { name: /^Home$/i }));
+    await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
     await user.click(screen.getByRole('button', { name: /Practice Grammar/i }));
     assertFixedChrome();
 
-    // Verify computed CSS locks shell to 100dvh without scrolling top-header or workspace-rail
     const appShell = document.querySelector('.app-shell') as HTMLElement;
     const mainEl = appShell.querySelector('.main-container') as HTMLElement;
     const shellStyle = window.getComputedStyle(appShell);

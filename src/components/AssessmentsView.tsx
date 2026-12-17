@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { ACTIVE_SKILLS, computeAttemptStatuses, SKILL_META } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
+import { playSound } from '../domain/soundFx';
 import type {
   ActiveSkill,
   Assignment,
   AssignmentStatusReport,
-  Difficulty,
   LanguaLabState,
 } from '../types/domain';
 import { ResetFiltersIcon } from './Icons';
@@ -15,6 +15,11 @@ export interface AssessmentsViewProps {
   assignmentStatuses: Map<string, AssignmentStatusReport>;
   searchQuery?: string;
   onStartAssignment: (assignment: Assignment) => void;
+  onStartCustomProgressive: (payload: {
+    title: string;
+    skills: ActiveSkill[];
+    questionCount: number;
+  }) => void;
   onStartMistakeClearance: (assignmentId: string) => void;
   onResetSeenCycle: (skills?: ActiveSkill[]) => void;
 }
@@ -24,19 +29,17 @@ export function AssessmentsView({
   assignmentStatuses,
   searchQuery = '',
   onStartAssignment,
+  onStartCustomProgressive,
   onStartMistakeClearance,
   onResetSeenCycle,
 }: AssessmentsViewProps) {
   const [selectedSkills, setSelectedSkills] = useState<ActiveSkill[]>([...ACTIVE_SKILLS]);
-  const [sec1Count, setSec1Count] = useState(4);
-  const [sec2Count, setSec2Count] = useState(4);
-  const [sec3Count, setSec3Count] = useState(4);
-  const [customTitle, setCustomTitle] = useState('Custom 3-Section Practice');
+  const [questionCount, setQuestionCount] = useState(12);
+  const [customTitle, setCustomTitle] = useState('Progressive Custom Practice');
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
   const [cycleNotice, setCycleNotice] = useState<string | null>(null);
 
   const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
-  const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'blocked' | 'passed' | 'not-started'>('all');
 
   const available = countAvailableByDifficulty(
@@ -45,6 +48,10 @@ export function AssessmentsView({
     state.seenQuestionIds,
     true,
   );
+  const availableTotalUnseen =
+    available.easy.unseen + available.medium.unseen + available.hard.unseen;
+  const availableTotalBank =
+    available.easy.total + available.medium.total + available.hard.total;
   const attemptReports = useMemo(
     () => computeAttemptStatuses(state.attempts, state.mistakes),
     [state.attempts, state.mistakes],
@@ -67,23 +74,17 @@ export function AssessmentsView({
   }, [state.assignments]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || statusFilter !== 'all';
+  const hasActiveFilters = skillFilter !== 'all' || statusFilter !== 'all';
 
   const resetFilters = () => {
+    playSound('click');
     setSkillFilter('all');
-    setDifficultyFilter('all');
     setStatusFilter('all');
   };
 
   const visibleAssignments = useMemo(() => {
     return state.assignments.filter((assignment) => {
       if (skillFilter !== 'all' && !assignment.skills.includes(skillFilter)) {
-        return false;
-      }
-      if (
-        difficultyFilter !== 'all' &&
-        !assignment.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
-      ) {
         return false;
       }
       if (statusFilter !== 'all') {
@@ -96,7 +97,7 @@ export function AssessmentsView({
       }
       return true;
     });
-  }, [state.assignments, skillFilter, difficultyFilter, statusFilter, assignmentStatuses, normalizedQuery]);
+  }, [state.assignments, skillFilter, statusFilter, assignmentStatuses, normalizedQuery]);
 
   const visibleAttemptReports = useMemo(() => {
     return attemptReports.filter((report) => {
@@ -110,36 +111,30 @@ export function AssessmentsView({
         const matchesTitle = attempt.assignmentTitle.toLowerCase().includes(skillFilter);
         if (!hasSkillInQuestions && !hasSkillInAssignment && !matchesTitle) return false;
       }
-      if (
-        difficultyFilter !== 'all' &&
-        !sectionStatuses.some((sec) => sec.difficulty === difficultyFilter && sec.totalQuestions > 0)
-      ) {
-        return false;
-      }
       if (statusFilter !== 'all') {
         if (statusFilter === 'not-started') return false;
         if (status !== statusFilter) return false;
       }
       if (normalizedQuery) {
-        const sectionText = sectionStatuses.map((s) => `section ${s.sectionNumber} ${s.difficulty}`).join(' ');
+        const sectionText = sectionStatuses.map((s) => `section ${s.sectionNumber}`).join(' ');
         const haystack = `${attempt.assignmentTitle} ${status} ${sectionText}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [attemptReports, skillFilter, difficultyFilter, statusFilter, normalizedQuery, questionSkillById, assignmentById]);
+  }, [attemptReports, skillFilter, statusFilter, normalizedQuery, questionSkillById, assignmentById]);
 
   const toggleSkill = (skill: ActiveSkill) => {
+    playSound('select');
     setValidationMsg(null);
     setSelectedSkills((prev) =>
       prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
     );
   };
 
-  const applyPreset = (eCount: number, mCount: number, hCount: number, label: string) => {
-    setSec1Count(eCount);
-    setSec2Count(mCount);
-    setSec3Count(hCount);
+  const applyPreset = (count: number, label: string) => {
+    playSound('select');
+    setQuestionCount(count);
     setCustomTitle(label);
     setValidationMsg(null);
   };
@@ -147,31 +142,22 @@ export function AssessmentsView({
   const handleLaunchCustom = (event: React.FormEvent) => {
     event.preventDefault();
     if (selectedSkills.length === 0) {
+      playSound('error');
       setValidationMsg('Select at least one skill (Grammar, Vocabulary, Listening, or Reading).');
       return;
     }
-    const total = sec1Count + sec2Count + sec3Count;
-    if (total <= 0) {
-      setValidationMsg('Distribute at least 1 question across the 3 sections.');
+    if (questionCount <= 0) {
+      playSound('error');
+      setValidationMsg('Select at least 1 question for your custom practice.');
       return;
     }
+    playSound('start');
 
-    const customAssignment: Assignment = {
-      id: `custom-${Date.now()}`,
-      title: customTitle.trim() || 'Custom 3-Section Practice',
-      description: `Student-configured 3-section test (${sec1Count} Easy / ${sec2Count} Medium / ${sec3Count} Hard) drawn without repetition.`,
+    onStartCustomProgressive({
+      title: customTitle.trim() || 'Progressive Custom Practice',
       skills: selectedSkills,
-      sections: [
-        { sectionNumber: 1, label: 'Section 1: Foundation', difficulty: 'easy', questionCount: sec1Count },
-        { sectionNumber: 2, label: 'Section 2: Core Proficiency', difficulty: 'medium', questionCount: sec2Count },
-        { sectionNumber: 3, label: 'Section 3: Mastery Challenge', difficulty: 'hard', questionCount: sec3Count },
-      ],
-      createdBy: 'curriculum',
-      createdAt: new Date().toISOString(),
-      preventRepeat: true,
-    };
-
-    onStartAssignment(customAssignment);
+      questionCount,
+    });
   };
 
   const handleResetHistory = () => {
@@ -183,9 +169,9 @@ export function AssessmentsView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="page-header-row">
         <div className="page-title-block">
-          <h1>3-Section Tests</h1>
+          <h1>Assessments</h1>
           <p className="page-subtitle">
-            {state.classroomName} · Custom builder, classroom assignments, and pass history
+            {state.classroomName} · Progressive practice, classroom tests, and pass history
           </p>
         </div>
 
@@ -203,21 +189,6 @@ export function AssessmentsView({
               <option value="vocabulary">Vocabulary</option>
               <option value="listening">Listening</option>
               <option value="reading">Reading</option>
-            </select>
-          </label>
-
-          <label className="filter-pill-wrap" htmlFor="assessments-filter-difficulty">
-            <span className="filter-pill-prefix">Difficulty:</span>
-            <select
-              id="assessments-filter-difficulty"
-              className="filter-pill-select"
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
-            >
-              <option value="all">All</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
             </select>
           </label>
 
@@ -250,53 +221,76 @@ export function AssessmentsView({
         </div>
       </div>
 
-      <section className="panel-card" aria-labelledby="custom-builder-heading">
+      <section className="panel-card scroll-reveal" aria-labelledby="custom-builder-heading">
         <div className="section-header-row">
           <div>
             <h2 id="custom-builder-heading" tabIndex={-1} style={{ textTransform: 'uppercase' }}>
-              3-Section Assessment Builder
+              Progressive Practice Builder
             </h2>
             <p className="muted-copy">
-              Distribute questions across Section 1 (Easy), Section 2 (Medium), and Section 3 (Hard). Questions are picked from the bank with zero repetition.
+              Questions advance automatically based on your skill progression, unlocking higher banks after lower banks are completed.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => applyPreset(4, 4, 4, 'Quick 12-Problem 3-Section Mix')}
+              onClick={() => applyPreset(12, 'Quick 12-Problem Practice')}
             >
-              Preset: 12 Qs (4 / 4 / 4)
+              Preset: 12 Qs
             </button>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => applyPreset(10, 10, 10, 'Standard 30-Problem Assessment')}
+              onClick={() => applyPreset(30, 'Standard 30-Problem Assessment')}
             >
-              Preset: 30 Qs (10 / 10 / 10)
+              Preset: 30 Qs
             </button>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => applyPreset(34, 34, 32, 'Full 100-Problem Challenge')}
+              onClick={() => applyPreset(60, 'Extended 60-Problem Challenge')}
             >
-              Preset: 100 Qs (34 / 34 / 32)
+              Preset: 60 Qs
             </button>
           </div>
         </div>
 
         <form onSubmit={handleLaunchCustom} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-          <div className="field-group">
-            <label htmlFor="custom-test-title">Session Title</label>
-            <input
-              id="custom-test-title"
-              type="text"
-              className="field-control"
-              value={customTitle}
-              onChange={(e) => setCustomTitle(e.target.value)}
-              required
-            />
+          <div className="responsive-two-col">
+            <div className="field-group">
+              <label htmlFor="custom-test-title">Session Title</label>
+              <input
+                id="custom-test-title"
+                type="text"
+                className="field-control"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="custom-question-count">Question Count</label>
+              <input
+                id="custom-question-count"
+                type="number"
+                min={1}
+                max={200}
+                className="field-control"
+                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+                value={questionCount}
+                onChange={(e) => setQuestionCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
+              />
+            </div>
           </div>
+
+          <span
+            className="field-hint"
+            style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+          >
+            Unseen questions across selected skills: {availableTotalUnseen} / {availableTotalBank}
+          </span>
 
           <fieldset
             style={{
@@ -315,7 +309,7 @@ export function AssessmentsView({
                 padding: '0 6px',
               }}
             >
-              Active 3-Section MCQ Skills Included
+              MCQ Skills Included
             </legend>
             <div className="responsive-two-col" style={{ marginTop: '6px' }}>
               {ACTIVE_SKILLS.map((skill) => {
@@ -359,74 +353,6 @@ export function AssessmentsView({
             </div>
           </fieldset>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))',
-              gap: '1rem',
-            }}
-          >
-            <div className="field-group">
-              <label htmlFor="sec1-count">Section 1 (Easy) Count</label>
-              <span
-                className="field-hint"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-              >
-                Unseen available: {available.easy.unseen} / {available.easy.total}
-              </span>
-              <input
-                id="sec1-count"
-                type="number"
-                min={0}
-                max={200}
-                className="field-control"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-                value={sec1Count}
-                onChange={(e) => setSec1Count(Math.max(0, Number(e.target.value) || 0))}
-              />
-            </div>
-
-            <div className="field-group">
-              <label htmlFor="sec2-count">Section 2 (Medium) Count</label>
-              <span
-                className="field-hint"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-              >
-                Unseen available: {available.medium.unseen} / {available.medium.total}
-              </span>
-              <input
-                id="sec2-count"
-                type="number"
-                min={0}
-                max={200}
-                className="field-control"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-                value={sec2Count}
-                onChange={(e) => setSec2Count(Math.max(0, Number(e.target.value) || 0))}
-              />
-            </div>
-
-            <div className="field-group">
-              <label htmlFor="sec3-count">Section 3 (Hard) Count</label>
-              <span
-                className="field-hint"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-              >
-                Unseen available: {available.hard.unseen} / {available.hard.total}
-              </span>
-              <input
-                id="sec3-count"
-                type="number"
-                min={0}
-                max={200}
-                className="field-control"
-                style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
-                value={sec3Count}
-                onChange={(e) => setSec3Count(Math.max(0, Number(e.target.value) || 0))}
-              />
-            </div>
-          </div>
-
           {validationMsg && (
             <p role="alert" className="alert-inline-error">
               {validationMsg}
@@ -440,7 +366,7 @@ export function AssessmentsView({
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="submit" className="btn btn-primary">
-              Launch 3-Section Practice ({sec1Count + sec2Count + sec3Count} Requested)
+              Launch Progressive Practice ({questionCount} Requested)
             </button>
             <button type="button" className="btn btn-secondary" onClick={handleResetHistory}>
               Start New Question Cycle ({state.seenQuestionIds.length} seen)
@@ -456,7 +382,7 @@ export function AssessmentsView({
               Published Classroom Tests
             </h2>
             <p className="muted-copy">
-              Teacher-assigned and curriculum tests distributed across 3 difficulty tiers.
+              Teacher-assigned and curriculum tests organized across sequential progression sections.
             </p>
           </div>
         </div>
@@ -487,7 +413,7 @@ export function AssessmentsView({
               const total = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
 
               return (
-                <article key={assignment.id} className="assignment-card">
+                <article key={assignment.id} className="assignment-card scroll-reveal">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                     <div
                       style={{
@@ -529,9 +455,7 @@ export function AssessmentsView({
                           <li key={sec.sectionNumber} className="section-pill-row">
                             <span>{sec.label}</span>
                             <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                              <strong>
-                                {sec.questionCount} {sec.difficulty} Qs
-                              </strong>
+                              <strong>{sec.questionCount} Qs</strong>
                               {secStat?.status === 'blocked' && (
                                 <span
                                   style={{
@@ -565,7 +489,10 @@ export function AssessmentsView({
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => onStartAssignment(assignment)}
+                      onClick={() => {
+                        playSound('start');
+                        onStartAssignment(assignment);
+                      }}
                     >
                       Start Assessment
                     </button>
@@ -573,7 +500,10 @@ export function AssessmentsView({
                       <button
                         type="button"
                         className="btn btn-mistake"
-                        onClick={() => onStartMistakeClearance(assignment.id)}
+                        onClick={() => {
+                          playSound('start');
+                          onStartMistakeClearance(assignment.id);
+                        }}
                       >
                         Clear Blocking Mistakes ({report.blockingMistakes})
                       </button>
@@ -620,7 +550,7 @@ export function AssessmentsView({
         ) : (
           <div className="assignments-stack">
             {visibleAttemptReports.map(({ attempt, blockingMistakes, status, sectionStatuses }) => (
-              <article key={attempt.id} className="assignment-card">
+              <article key={attempt.id} className="assignment-card scroll-reveal">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                   <div
                     style={{
@@ -651,7 +581,7 @@ export function AssessmentsView({
                     {sectionStatuses.map((sec) => (
                       <li key={sec.sectionNumber} className="section-pill-row">
                         <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                          Sec {sec.sectionNumber} ({sec.difficulty}): {sec.correctCount}/{sec.totalQuestions}
+                          Sec {sec.sectionNumber}: {sec.correctCount}/{sec.totalQuestions}
                         </span>
                         <span
                           style={{

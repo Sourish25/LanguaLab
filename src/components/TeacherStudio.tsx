@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildAccessCredential, generateNextAccessId } from '../domain/accessIds';
+import {
+  buildAccessCredential,
+  DEMO_TEACHER_ID,
+  generateNextStudentId,
+  getStudentsForTeacher,
+  getTeacherSeatUsage,
+  parseAccessId,
+} from '../domain/accessIds';
 import type { SendTeacherMessagePayload } from '../domain/actions';
 import {
   exportQuestionsToJson,
@@ -9,6 +16,7 @@ import {
 } from '../domain/importer';
 import { ACTIVE_SKILLS, SKILL_META } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
+import { playSound } from '../domain/soundFx';
 import {
   dedupeStudyLinks,
   getQuestionTopic,
@@ -26,7 +34,6 @@ import { parseYouTubeUrl } from '../domain/youtube';
 import type {
   AccessCredential,
   ActiveSkill,
-  AppRole,
   Assignment,
   Difficulty,
   LanguaLabState,
@@ -57,6 +64,7 @@ export interface TeacherStudioProps {
   onDeleteAssignment: (assignmentId: string) => void;
   onAddAccessId: (credential: AccessCredential) => void;
   onRemoveAccessId: (credentialId: string) => void;
+  onResetCredentialPassword: (credentialId: string, newPassword: string) => { ok: boolean; error?: string };
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
   onRemoveTeacherMessage: (messageId: string) => void;
   onAddWritingPrompt: (prompt: WritingPrompt) => void;
@@ -124,6 +132,7 @@ export function TeacherStudio({
   onDeleteAssignment,
   onAddAccessId,
   onRemoveAccessId,
+  onResetCredentialPassword,
   onSendTeacherMessage,
   onRemoveTeacherMessage,
   onAddWritingPrompt,
@@ -199,11 +208,13 @@ export function TeacherStudio({
   const uploadRequestSeqRef = useRef(0);
   const prevTabRef = useRef<TeacherTab>(activeTab);
 
-  const [newIdRole, setNewIdRole] = useState<AppRole>('student');
   const [newIdLabel, setNewIdLabel] = useState('');
   const [newIdCustom, setNewIdCustom] = useState('');
+  const [newIdPassword, setNewIdPassword] = useState('');
   const [idFeedback, setIdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
 
   const [writingTopic, setWritingTopic] = useState('');
   const [writingInstructions, setWritingInstructions] = useState('');
@@ -280,7 +291,22 @@ export function TeacherStudio({
     resetTopicSetForm();
     setAuthorFeedback(null);
     setSetFeedback(null);
-  }, [session.role, session.handle, session.signedInAt]);
+  }, [session.role, session.accessId, session.signedInAt]);
+
+  const currentTeacherId = session.accessId || DEMO_TEACHER_ID;
+  const parsedTeacher = useMemo(() => parseAccessId(currentTeacherId), [currentTeacherId]);
+  const assignedStudents = useMemo(
+    () => getStudentsForTeacher(state.accessIds, currentTeacherId),
+    [state.accessIds, currentTeacherId],
+  );
+  const teacherSeatUsage = useMemo(
+    () => getTeacherSeatUsage(state.accessIds, currentTeacherId),
+    [state.accessIds, currentTeacherId],
+  );
+  const instituteTeachers = useMemo(() => {
+    const inst = parsedTeacher?.instituteId ?? '00001';
+    return state.accessIds.filter((c) => c.role === 'teacher' && c.instituteId === inst);
+  }, [state.accessIds, parsedTeacher?.instituteId]);
 
   const resetFilters = () => {
     setSkillFilter('all');
@@ -488,6 +514,7 @@ export function TeacherStudio({
     };
 
     onPublishAssignment(newAssignment);
+    playSound('success');
     setAssignTitle('');
     setAssignDescription('');
     setAssignFeedback({
@@ -1013,9 +1040,12 @@ export function TeacherStudio({
 
   const handleIssueAccessId = (event: React.FormEvent) => {
     event.preventDefault();
-    const result = buildAccessCredential(state.accessIds, newIdRole, {
+    const result = buildAccessCredential(state.accessIds, 'student', {
+      teacherId: currentTeacherId,
+      instituteId: parsedTeacher?.instituteId,
       customId: newIdCustom,
       label: newIdLabel,
+      password: newIdPassword || undefined,
     });
     if ('error' in result) {
       setIdFeedback({ ok: false, text: result.error });
@@ -1024,10 +1054,25 @@ export function TeacherStudio({
     onAddAccessId(result.credential);
     setNewIdLabel('');
     setNewIdCustom('');
+    setNewIdPassword('');
     setIdFeedback({
       ok: true,
-      text: `Issued ${result.credential.role} ID "${result.credential.id}" (${result.credential.label}). Share it with the user to sign in.`,
+      text: `Issued student ID "${result.credential.id}" (${result.credential.label}) with password "${result.plainPassword}". Share both with the student to sign in.`,
     });
+  };
+
+  const handleSavePasswordReset = (credentialId: string) => {
+    const res = onResetCredentialPassword(credentialId, resetPasswordInput);
+    if (!res.ok) {
+      setIdFeedback({ ok: false, text: res.error ?? 'Could not update password.' });
+      return;
+    }
+    setIdFeedback({
+      ok: true,
+      text: `Password updated for ${credentialId}. New password: "${resetPasswordInput}"`,
+    });
+    setResetTargetId(null);
+    setResetPasswordInput('');
   };
 
   const handleCopyAccessId = async (id: string) => {
@@ -1085,11 +1130,12 @@ export function TeacherStudio({
       minWords: minVal,
       maxWords: maxVal,
       createdBy: 'teacher',
-      teacherId: session.accessId ?? 'TCH-1001',
+      teacherId: session.accessId ?? DEMO_TEACHER_ID,
       teacherName: session.displayName,
       createdAt: new Date().toISOString(),
     };
     onAddWritingPrompt(prompt);
+    playSound('success');
     setWritingTopic('');
     setWritingInstructions('');
     setWritingFeedbackMsg({
@@ -1123,11 +1169,12 @@ export function TeacherStudio({
       paragraph: cleanParagraph,
       ...(speakingCueNote.trim() ? { cueNote: speakingCueNote.trim() } : {}),
       createdBy: 'teacher',
-      teacherId: session.accessId ?? 'TCH-1001',
+      teacherId: session.accessId ?? DEMO_TEACHER_ID,
       teacherName: session.displayName,
       createdAt: new Date().toISOString(),
     };
     onAddSpeakingParagraph(paragraph);
+    playSound('success');
     setSpeakingTitle('');
     setSpeakingTopic('');
     setSpeakingParagraphText('');
@@ -1241,7 +1288,7 @@ export function TeacherStudio({
       </div>
 
       <div className="bento-top-pair" aria-label="Classroom question bank summary">
-        <article className="bento-card">
+        <article className="bento-card scroll-reveal">
           <div className="bento-card-head">
             <h2 className="bento-card-title">Bank Skill Distribution</h2>
             <span className="status-tag status-tag-neutral">{state.bank.length} Qs</span>
@@ -1266,7 +1313,7 @@ export function TeacherStudio({
           </div>
         </article>
 
-        <article className="bento-card">
+        <article className="bento-card scroll-reveal">
           <div className="bento-card-head">
             <h2 className="bento-card-title">3-Section Pool Capacity</h2>
             <span className="status-tag status-tag-passed">{state.assignments.length} Tests</span>
@@ -1288,7 +1335,7 @@ export function TeacherStudio({
         </article>
       </div>
 
-      <section className="panel-card" aria-label="Teacher Classroom Studio Workspace">
+      <section className="panel-card scroll-reveal" aria-label="Teacher Classroom Studio Workspace">
         <div className="tablist-bar" role="tablist" aria-label="Teacher Classroom Sections">
           <button
             type="button"
@@ -1299,7 +1346,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'distribute'}
             tabIndex={activeTab === 'distribute' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'distribute')}
-            onClick={() => onChangeTab('distribute')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('distribute');
+            }}
           >
             3-Section Distribution
           </button>
@@ -1312,7 +1362,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'author'}
             tabIndex={activeTab === 'author' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'author')}
-            onClick={() => onChangeTab('author')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('author');
+            }}
           >
             {isEditing ? 'Edit Question' : 'Set Question'}
           </button>
@@ -1325,7 +1378,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'upload'}
             tabIndex={activeTab === 'upload' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'upload')}
-            onClick={() => onChangeTab('upload')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('upload');
+            }}
           >
             Bulk Upload (CSV / JSON)
           </button>
@@ -1338,7 +1394,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'bank'}
             tabIndex={activeTab === 'bank' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'bank')}
-            onClick={() => onChangeTab('bank')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('bank');
+            }}
           >
             Question Bank ({state.bank.length})
           </button>
@@ -1351,7 +1410,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'writing'}
             tabIndex={activeTab === 'writing' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'writing')}
-            onClick={() => onChangeTab('writing')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('writing');
+            }}
           >
             Writing ({(state.writingPrompts ?? []).length})
           </button>
@@ -1364,7 +1426,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'speaking'}
             tabIndex={activeTab === 'speaking' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'speaking')}
-            onClick={() => onChangeTab('speaking')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('speaking');
+            }}
           >
             Speaking ({(state.speakingParagraphs ?? []).length})
           </button>
@@ -1377,7 +1442,10 @@ export function TeacherStudio({
             aria-selected={activeTab === 'students'}
             tabIndex={activeTab === 'students' ? 0 : -1}
             onKeyDown={(e) => handleTabKeyDown(e, 'students')}
-            onClick={() => onChangeTab('students')}
+            onClick={() => {
+              playSound('click');
+              onChangeTab('students');
+            }}
           >
             Student Reports &amp; Remarks ({state.attempts.length})
           </button>
@@ -1647,30 +1715,22 @@ export function TeacherStudio({
                 }}
               >
                 <div className="bento-card-head">
-                  <h2 className="bento-card-title">Issued Student &amp; Teacher IDs</h2>
-                  <span className="status-tag status-tag-neutral">{state.accessIds.length} IDs</span>
+                  <h2 className="bento-card-title">Assigned Student IDs</h2>
+                  <span className="status-tag status-tag-neutral">
+                    {teacherSeatUsage.used} / {teacherSeatUsage.limit} Seats
+                  </span>
                 </div>
                 <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                  Users sign in with an ID instead of selecting role tabs. Share Student IDs (STU-...) or Teacher IDs (TCH-...) below.
+                  Teacher <strong>{currentTeacherId}</strong> (Institute{' '}
+                  {parsedTeacher?.instituteId ?? '00001'}) manages student IDs formatted{' '}
+                  <code>
+                    STU-{parsedTeacher?.instituteId ?? '00001'}-{parsedTeacher?.teacherCode ?? '1'}-&lt;NUM&gt;
+                  </code>
+                  .
                 </p>
 
                 <form onSubmit={handleIssueAccessId} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div className="responsive-two-col">
-                    <div className="field-group">
-                      <label htmlFor="issue-id-role">ID Role</label>
-                      <select
-                        id="issue-id-role"
-                        className="field-control"
-                        value={newIdRole}
-                        onChange={(e) => {
-                          setNewIdRole(e.target.value as AppRole);
-                          setIdFeedback(null);
-                        }}
-                      >
-                        <option value="student">Student ID (STU-...)</option>
-                        <option value="teacher">Teacher ID (TCH-...)</option>
-                      </select>
-                    </div>
                     <div className="field-group">
                       <label htmlFor="issue-id-label">Assigned Name (Optional)</label>
                       <input
@@ -1679,19 +1739,31 @@ export function TeacherStudio({
                         className="field-control"
                         value={newIdLabel}
                         onChange={(e) => setNewIdLabel(e.target.value)}
-                        placeholder={newIdRole === 'student' ? 'e.g., Maya Patel' : 'e.g., Prof. Alvarez'}
+                        placeholder="e.g., Maya Patel"
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="issue-id-custom">Custom Student ID (Optional)</label>
+                      <input
+                        id="issue-id-custom"
+                        type="text"
+                        className="field-control"
+                        value={newIdCustom}
+                        onChange={(e) => setNewIdCustom(e.target.value)}
+                        placeholder={`Auto-generates ${generateNextStudentId(state.accessIds, currentTeacherId)} if blank`}
                       />
                     </div>
                   </div>
                   <div className="field-group">
-                    <label htmlFor="issue-id-custom">Custom ID (Optional)</label>
+                    <label htmlFor="issue-id-password">Initial Password (Optional)</label>
                     <input
-                      id="issue-id-custom"
-                      type="text"
+                      id="issue-id-password"
+                      type="password"
                       className="field-control"
-                      value={newIdCustom}
-                      onChange={(e) => setNewIdCustom(e.target.value)}
-                      placeholder={`Auto-generates ${generateNextAccessId(state.accessIds, newIdRole)} if blank`}
+                      value={newIdPassword}
+                      onChange={(e) => setNewIdPassword(e.target.value)}
+                      placeholder="Auto-generates secure password if blank (min 6 chars)"
+                      autoComplete="new-password"
                     />
                   </div>
                   {idFeedback && (
@@ -1701,51 +1773,99 @@ export function TeacherStudio({
                   )}
                   <div>
                     <button type="submit" className="btn btn-secondary btn-sm">
-                      Issue New {newIdRole === 'student' ? 'Student' : 'Teacher'} ID
+                      Issue New Student ID
                     </button>
                   </div>
                 </form>
 
-                <ul className="section-breakdown-list" aria-label="Issued access IDs">
-                  {state.accessIds.map((cred) => (
+                <ul className="section-breakdown-list" aria-label="Assigned student access IDs">
+                  {assignedStudents.map((cred) => (
                     <li
                       key={cred.id}
                       className="section-pill-row"
-                      style={{ flexWrap: 'wrap', gap: '8px' }}
+                      style={{ flexWrap: 'wrap', gap: '8px', flexDirection: 'column', alignItems: 'stretch' }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontFamily: 'var(--font-mono)' }}>{cred.id}</strong>
-                        <span
-                          className={`status-tag ${cred.role === 'teacher' ? 'status-tag-passed' : 'status-tag-neutral'}`}
-                        >
-                          {cred.role === 'teacher' ? 'Teacher' : 'Student'}
-                        </span>
-                        <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                          {cred.label}
-                          {cred.isDemo ? ' (Demo)' : ''}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCopyAccessId(cred.id)}
-                        >
-                          {copiedId === cred.id ? 'Copied' : 'Copy ID'}
-                        </button>
-                        {!cred.isDemo && (
+                      <div className="row-between">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong style={{ fontFamily: 'var(--font-mono)' }}>{cred.id}</strong>
+                          <span className="status-tag status-tag-neutral">Student</span>
+                          <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                            {cred.label}
+                            {cred.isDemo ? ' (Demo)' : ''}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => onRemoveAccessId(cred.id)}
+                            onClick={() => handleCopyAccessId(cred.id)}
                           >
-                            Revoke
+                            {copiedId === cred.id ? 'Copied' : 'Copy ID'}
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setResetTargetId((prev) => (prev === cred.id ? null : cred.id));
+                              setResetPasswordInput('');
+                            }}
+                          >
+                            Reset Password
+                          </button>
+                          {!cred.isDemo && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => onRemoveAccessId(cred.id)}
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      {resetTargetId === cred.id && (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                          <label className="visually-hidden" htmlFor={`reset-pw-${cred.id}`}>
+                            New password for {cred.id}
+                          </label>
+                          <input
+                            id={`reset-pw-${cred.id}`}
+                            type="password"
+                            className="field-control"
+                            style={{ flex: '1 1 180px' }}
+                            value={resetPasswordInput}
+                            onChange={(e) => setResetPasswordInput(e.target.value)}
+                            placeholder="New password (min 6 chars)"
+                            autoComplete="new-password"
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleSavePasswordReset(cred.id)}
+                          >
+                            Save Password
+                          </button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
+
+                {instituteTeachers.length > 0 && (
+                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
+                    <span className="muted-copy" style={{ fontSize: '0.8rem', display: 'block', marginBottom: '6px' }}>
+                      Teachers in Institute {parsedTeacher?.instituteId ?? '00001'}:
+                    </span>
+                    <div className="row-wrap">
+                      {instituteTeachers.map((t) => (
+                        <span key={t.id} className="meta-label" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}>
+                          {t.id} ({t.label})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -3093,6 +3213,18 @@ export function TeacherStudio({
                           {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
                         </span>
                       </div>
+                      {sub.authorship && (
+                        <div className="row-wrap">
+                          <span
+                            className={`status-tag ${sub.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                          >
+                            {sub.authorship.flagged ? 'Integrity Flagged' : 'Original Typing Verified'}
+                          </span>
+                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                            {sub.authorship.summary}
+                          </span>
+                        </div>
+                      )}
                       <p
                         style={{
                           fontSize: '0.88rem',
@@ -3378,6 +3510,18 @@ export function TeacherStudio({
                             : 'Timed Read-Aloud'}
                         </span>
                       </div>
+                      {att.authorship && (
+                        <div className="row-wrap">
+                          <span
+                            className={`status-tag ${att.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                          >
+                            {att.authorship.flagged ? 'Integrity Flagged' : 'Transcript Verified'}
+                          </span>
+                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                            {att.authorship.summary}
+                          </span>
+                        </div>
+                      )}
                       {att.spokenTranscript && (
                         <p
                           style={{

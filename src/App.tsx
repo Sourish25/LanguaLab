@@ -5,6 +5,8 @@ import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
+import { PasswordChangeDialog } from './components/PasswordChangeDialog';
+import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
@@ -18,6 +20,7 @@ import {
   addTopicQuestionSet,
   addWritingPrompt,
   markTeacherMessageRead,
+  provisionInstituteInState,
   recordAssessmentSubmission,
   recordMistakeRetry,
   recordSpeakingAttempt,
@@ -34,21 +37,33 @@ import {
   scopeStateForStudent,
   sendTeacherMessage,
   type SendTeacherMessagePayload,
+  updateCredentialPassword,
   updateQuestionInBank,
   updateReminderSettings,
   upsertTopicMaterial,
 } from './domain/actions';
-import { normalizeAccessId } from './domain/accessIds';
+import {
+  normalizeAccessId,
+  resolveAccessCredential,
+  type ProvisionInstituteInput,
+} from './domain/accessIds';
 import {
   buildMistakeReminders,
   computeAssignmentStatuses,
-  computeSkillLevels,
+  SKILL_META,
 } from './domain/levels';
 import {
+  buildProgressiveCustomAssessment,
+  buildProgressiveSkillAssessment,
   buildThreeSectionAssessment,
   buildTopicPracticeAssessment,
   type BuiltAssessment,
 } from './domain/picker';
+import {
+  isSoundEnabled,
+  playSound,
+  setSoundEnabled,
+} from './domain/soundFx';
 import {
   broadcastWorkspaceUpdate,
   createSyncChannel,
@@ -61,18 +76,21 @@ import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
 import type {
   AccessCredential,
   ActiveSkill,
+  AllSkill,
   Assignment,
   LanguaLabState,
   MistakeRecord,
   Question,
   ReminderSettings,
   SectionNumber,
+  SpeakingAttempt,
   SpeakingParagraph,
   StudentTab,
   TeacherTab,
   TopicMaterial,
   UserSession,
   WritingPrompt,
+  WritingSubmission,
 } from './types/domain';
 
 type ActiveRunner =
@@ -83,6 +101,7 @@ type ActiveRunner =
 interface ClearanceRequest {
   assignmentId?: string;
   sectionNumber?: SectionNumber;
+  skill?: ActiveSkill;
 }
 
 type PendingExitAction = 'exit-test' | 'sign-out' | null;
@@ -100,16 +119,22 @@ export function App() {
   sessionRoleRef.current = session?.role ?? null;
 
   const [studentTab, setStudentTab] = useState<StudentTab>('home');
+  const [selectedSkill, setSelectedSkill] = useState<ActiveSkill>('grammar');
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('distribute');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [activeReminderToast, setActiveReminderToast] = useState<string | null>(null);
   const [pendingClearancePrompt, setPendingClearancePrompt] = useState<{
     open: boolean;
     filter?: ClearanceRequest;
   }>({ open: false });
   const [pendingExitAction, setPendingExitAction] = useState<PendingExitAction>(null);
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const mainContainerRef = useRef<HTMLElement | null>(null);
 
   const commitState = useCallback((nextState: LanguaLabState) => {
     stateRef.current = nextState;
@@ -150,7 +175,101 @@ export function App() {
     commitState(nextState);
   }, [commitState]);
 
-  const copyGuard = useCopyPasteGuard(session?.role ?? null, handleBlockedIntegrityAttempt);
+  const handleFocusLossAttempt = useCallback(() => {
+    const currentSession = sessionRef.current;
+    const studentKey =
+      currentSession?.role === 'student' && currentSession.accessId
+        ? normalizeAccessId(currentSession.accessId)
+        : '';
+    if (!studentKey) return;
+    const prev = stateRef.current;
+    const prevFocus = prev.focusLossByStudent ?? {};
+    commitState({
+      ...prev,
+      focusLossByStudent: {
+        ...prevFocus,
+        [studentKey]: (prevFocus[studentKey] ?? 0) + 1,
+      },
+    });
+  }, [commitState]);
+
+  const isTaskFocused =
+    session?.role === 'student' &&
+    ((runner?.kind === 'assessment' && !runner.submitted) ||
+      studentTab === 'writing' ||
+      studentTab === 'speaking');
+
+  const copyGuard = useCopyPasteGuard(session?.role ?? null, handleBlockedIntegrityAttempt, {
+    activeSession: isTaskFocused,
+    onFocusLoss: handleFocusLossAttempt,
+  });
+
+  const isScrolledRef = useRef(false);
+
+  useEffect(() => {
+    const scroller = mainContainerRef.current;
+    if (!scroller) return;
+
+    const supportsScrollTimeline =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('animation-timeline', 'scroll()');
+
+    const handleScroll = () => {
+      const top = scroller.scrollTop;
+      const nextScrolled = top > 8;
+      if (nextScrolled !== isScrolledRef.current) {
+        isScrolledRef.current = nextScrolled;
+        setIsScrolled(nextScrolled);
+      }
+      if (!supportsScrollTimeline) {
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        setScrollProgress(maxScroll > 0 ? Math.min(1, top / maxScroll) : 0);
+      }
+    };
+
+    handleScroll();
+    scroller.addEventListener('scroll', handleScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', handleScroll);
+  }, [session, studentTab, teacherTab, runner]);
+
+  useEffect(() => {
+    const scroller = mainContainerRef.current;
+    if (!scroller || typeof window === 'undefined') return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const supportsViewTimeline =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('(animation-timeline: view()) and (animation-range: entry)');
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (supportsViewTimeline || prefersReduced) {
+      return;
+    }
+
+    const targets = Array.from(scroller.querySelectorAll('.scroll-reveal'));
+    if (targets.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-in-view');
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { root: scroller, threshold: 0.08 },
+    );
+
+    for (const el of targets) {
+      observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [session, studentTab, teacherTab, runner]);
 
   useEffect(() => {
     return createSyncChannel(() => {
@@ -168,7 +287,6 @@ export function App() {
     [state, session?.role, session?.accessId],
   );
 
-  const skillLevels = useMemo(() => computeSkillLevels(studentScopedState), [studentScopedState]);
   const assignmentStatuses = useMemo(
     () =>
       computeAssignmentStatuses(
@@ -271,14 +389,16 @@ export function App() {
       document.title = `Mistakes (${unresolvedMistakes.length}) | LanguaLab`;
     } else if (studentTab === 'assessments') {
       document.title = 'Assessments | LanguaLab';
+    } else if (studentTab === 'skill') {
+      document.title = `${SKILL_META[selectedSkill].label} | LanguaLab`;
     } else if (studentTab === 'writing') {
       document.title = 'Writing Practice | LanguaLab';
     } else if (studentTab === 'speaking') {
       document.title = 'Speaking Practice | LanguaLab';
     } else {
-      document.title = 'LanguaLab | Language Mastery & Mistake Clearance Studio';
+      document.title = 'LanguaLab | Beyond Words, Towards Excellence.';
     }
-  }, [session, runner, studentTab, unresolvedMistakes.length]);
+  }, [session, runner, studentTab, selectedSkill, unresolvedMistakes.length]);
 
   const isAssessmentInProgress =
     runner?.kind === 'assessment' && !runner.submitted && runner.built.allQuestions.length > 0;
@@ -292,6 +412,7 @@ export function App() {
     setStudentTab('home');
     setTeacherTab('distribute');
     setRemindersOpen(false);
+    setPasswordModalOpen(false);
     setActiveReminderToast(null);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
@@ -306,6 +427,7 @@ export function App() {
     setStudentTab('home');
     setTeacherTab('distribute');
     setRemindersOpen(false);
+    setPasswordModalOpen(false);
     setActiveReminderToast(null);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
@@ -370,22 +492,56 @@ export function App() {
     setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
   };
 
-  const handleQuickPracticeSkill = (skill: ActiveSkill) => {
-    const quickAssignment: Assignment = {
-      id: `skill-${skill}-${Date.now()}`,
-      title: `${skill.charAt(0).toUpperCase() + skill.slice(1)} 3-Section Drill`,
-      description: `Targeted ${skill} questions distributed across Easy, Medium, and Hard sections.`,
-      skills: [skill],
-      sections: [
-        { sectionNumber: 1, label: 'Section 1: Foundation', difficulty: 'easy', questionCount: 2 },
-        { sectionNumber: 2, label: 'Section 2: Core Proficiency', difficulty: 'medium', questionCount: 2 },
-        { sectionNumber: 3, label: 'Section 3: Mastery Challenge', difficulty: 'hard', questionCount: 2 },
-      ],
-      createdBy: 'curriculum',
-      createdAt: new Date().toISOString(),
-      preventRepeat: true,
-    };
-    handleStartAssignment(quickAssignment);
+  const handleOpenSkill = (skill: AllSkill) => {
+    setPendingClearancePrompt({ open: false });
+    setRunner(null);
+    if (skill === 'writing') {
+      setStudentTab('writing');
+    } else if (skill === 'speaking') {
+      setStudentTab('speaking');
+    } else {
+      setSelectedSkill(skill);
+      setStudentTab('skill');
+    }
+  };
+
+  const handleStartProgressiveSkillPractice = (skill: ActiveSkill) => {
+    if (session?.role !== 'student') return;
+    const scoped = scopeStateForStudent(stateRef.current, session.accessId);
+    const built = buildProgressiveSkillAssessment(
+      scoped.bank,
+      skill,
+      scoped.skillStats[skill],
+      scoped.mistakes,
+      scoped.seenQuestionIds,
+      6,
+    );
+    const sessionKey = ++runnerSeqRef.current;
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+    setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
+  };
+
+  const handleStartCustomProgressive = (payload: {
+    title: string;
+    skills: ActiveSkill[];
+    questionCount: number;
+  }) => {
+    if (session?.role !== 'student') return;
+    const scoped = scopeStateForStudent(stateRef.current, session.accessId);
+    const built = buildProgressiveCustomAssessment(
+      scoped.bank,
+      payload.skills,
+      scoped.skillStats,
+      scoped.mistakes,
+      scoped.seenQuestionIds,
+      payload.questionCount,
+      payload.title,
+    );
+    const sessionKey = ++runnerSeqRef.current;
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+    setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
   };
 
   const launchMistakeClearance = (filter?: ClearanceRequest) => {
@@ -395,6 +551,7 @@ export function App() {
       if (m.status !== 'unresolved') return false;
       if (filter?.assignmentId && m.assignmentId !== filter.assignmentId) return false;
       if (filter?.sectionNumber && m.sectionNumber !== filter.sectionNumber) return false;
+      if (filter?.skill && m.skill !== filter.skill) return false;
       return true;
     });
     setActiveReminderToast(null);
@@ -417,10 +574,29 @@ export function App() {
     launchMistakeClearance(filter);
   };
 
+  const handleToggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    setSoundEnabled(next);
+    if (next) {
+      playSound('select');
+    }
+  };
+
+  const handleScrollToTop = () => {
+    const el = mainContainerRef.current;
+    if (!el) return;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      el.scrollTop = 0;
+    }
+  };
+
   const handleSubmitAssessment = (
     answers: Record<string, number>,
     startedAt: string,
-    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number },
+    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number; integrityFlags?: string[] },
   ) => {
     if (!runner || runner.kind !== 'assessment') {
       throw new Error('No active assessment session.');
@@ -433,6 +609,7 @@ export function App() {
       answers,
       questionTimingsMs: timing?.questionTimingsMs,
       totalDurationMs: timing?.totalDurationMs,
+      integrityFlags: timing?.integrityFlags,
       student: session
         ? {
             accessId: session.accessId,
@@ -495,6 +672,25 @@ export function App() {
     updateState((prev) => removeAccessCredential(prev, credentialId));
   };
 
+  const handleResetCredentialPassword = (
+    credentialId: string,
+    newPassword: string,
+  ): { ok: boolean; error?: string } => {
+    const res = updateCredentialPassword(stateRef.current, credentialId, newPassword);
+    if ('error' in res) {
+      return { ok: false, error: res.error };
+    }
+    commitState(res.nextState);
+    return { ok: true };
+  };
+
+  const handleProvisionInstitute = (input: ProvisionInstituteInput) => {
+    const res = provisionInstituteInState(stateRef.current, input);
+    if ('error' in res) return res;
+    commitState(res.nextState);
+    return { receipts: res.receipts };
+  };
+
   const handleUpsertTopicMaterial = (material: TopicMaterial) => {
     updateState((prev) => upsertTopicMaterial(prev, material));
   };
@@ -530,6 +726,7 @@ export function App() {
     prompt: WritingPrompt;
     responseText: string;
     timeSpentMs: number;
+    authorship?: WritingSubmission['authorship'];
   }) => {
     const res = recordWritingSubmission(stateRef.current, {
       ...payload,
@@ -562,6 +759,7 @@ export function App() {
     spokenTranscript: string;
     durationMs: number;
     recognitionUsed: boolean;
+    authorship?: SpeakingAttempt['authorship'];
   }) => {
     const res = recordSpeakingAttempt(stateRef.current, {
       ...payload,
@@ -595,28 +793,43 @@ export function App() {
     setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
   };
 
+  const activeCredential = useMemo(() => {
+    if (!session?.accessId) return null;
+    return resolveAccessCredential(state.accessIds, session.accessId);
+  }, [session?.accessId, state.accessIds]);
+
   if (session === null) {
-    return <LoginScreen state={state} onSignIn={handleSignIn} />;
+    return (
+      <LoginScreen
+        state={state}
+        onSignIn={handleSignIn}
+        onProvisionInstitute={handleProvisionInstitute}
+      />
+    );
   }
 
   return (
-    <div className={`app-shell ${session.role === 'student' ? 'student-protected' : ''}`}>
+    <div
+      className={`app-shell ${session.role === 'student' ? 'student-protected' : ''}`}
+      {...(session.role === 'student'
+        ? { translate: 'no' as const, 'data-nosnippet': '' }
+        : {})}
+    >
       <HeaderNav
         session={session}
         studentTab={studentTab}
-        teacherTab={teacherTab}
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={reminders.length}
         teacherBankCount={state.bank.length}
-        studentAttemptCount={state.attempts.length}
-        writingPromptCount={(state.writingPrompts ?? []).length}
-        speakingParagraphCount={(state.speakingParagraphs ?? []).length}
         isTesting={runner !== null}
         searchQuery={searchQuery}
+        scrollProgress={scrollProgress}
+        isScrolled={isScrolled}
         onSearchChange={setSearchQuery}
         onSelectStudentTab={handleSelectStudentTab}
         onSelectTeacherTab={handleSelectTeacherTab}
         onOpenReminders={() => setRemindersOpen(true)}
+        onOpenPasswordChange={() => setPasswordModalOpen(true)}
         onExitTest={handleRequestExitTest}
         onSignOut={handleRequestSignOut}
       />
@@ -624,16 +837,15 @@ export function App() {
       <div className="shell-workspace-body">
         <WorkspaceRail
           role={session.role}
-          studentTab={studentTab}
-          teacherTab={teacherTab}
           isTesting={runner !== null}
-          onSelectStudentTab={handleSelectStudentTab}
-          onSelectTeacherTab={handleSelectTeacherTab}
-          onOpenReminders={() => setRemindersOpen(true)}
+          soundEnabled={soundOn}
+          canScrollTop={isScrolled}
+          onToggleSound={handleToggleSound}
+          onScrollTop={handleScrollToTop}
           onQuickAction={handleQuickAction}
         />
 
-        <main id="main-content" className="main-container" tabIndex={-1}>
+        <main ref={mainContainerRef} id="main-content" className="main-container" tabIndex={-1}>
           {(storageWarning || saveError) && (
             <div role="alert" className="alert-inline-error">
               {saveError ?? storageWarning}
@@ -703,6 +915,7 @@ export function App() {
               onDeleteAssignment={handleDeleteAssignment}
               onAddAccessId={handleAddAccessId}
               onRemoveAccessId={handleRemoveAccessId}
+              onResetCredentialPassword={handleResetCredentialPassword}
               onSendTeacherMessage={handleSendTeacherMessage}
               onRemoveTeacherMessage={handleRemoveTeacherMessage}
               onAddWritingPrompt={handleAddWritingPrompt}
@@ -722,9 +935,13 @@ export function App() {
                 topicMaterials={state.topicMaterials}
                 onSubmitAssessment={handleSubmitAssessment}
                 onExit={() => {
+                  const wasSubmitted = runner.submitted;
                   setPendingClearancePrompt({ open: false });
                   setPendingExitAction(null);
                   setRunner(null);
+                  if (wasSubmitted) {
+                    setStudentTab('home');
+                  }
                 }}
                 onGoToClearMistakes={(assignmentId) => {
                   const scoped = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
@@ -761,13 +978,23 @@ export function App() {
           ) : studentTab === 'home' ? (
             <HomeDashboard
               state={studentScopedState}
-              skillLevels={skillLevels}
               teacherMessages={studentTeacherMessages}
               searchQuery={searchQuery}
-              onQuickPracticeSkill={handleQuickPracticeSkill}
+              onOpenSkill={handleOpenSkill}
               onStartMistakeClearance={handleStartMistakeClearance}
-              onNavigateTab={setStudentTab}
               onMarkMessageRead={handleMarkMessageRead}
+            />
+          ) : studentTab === 'skill' ? (
+            <SkillDetailView
+              state={studentScopedState}
+              skill={selectedSkill}
+              searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
+              onStartProgressivePractice={handleStartProgressiveSkillPractice}
+              onStartSkillMistakeClearance={() =>
+                handleStartMistakeClearance({ skill: selectedSkill })
+              }
+              onPracticeTopic={handlePracticeTopic}
             />
           ) : studentTab === 'mistakes' ? (
             <MistakesView
@@ -794,6 +1021,7 @@ export function App() {
               submissions={studentScopedState.writingSubmissions ?? []}
               classroomName={studentScopedState.classroomName}
               searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
               onSubmitWriting={handleSubmitWriting}
             />
           ) : studentTab === 'speaking' ? (
@@ -802,6 +1030,7 @@ export function App() {
               attempts={studentScopedState.speakingAttempts ?? []}
               classroomName={studentScopedState.classroomName}
               searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
               onSubmitSpeaking={handleSubmitSpeaking}
             />
           ) : (
@@ -810,6 +1039,7 @@ export function App() {
               assignmentStatuses={assignmentStatuses}
               searchQuery={searchQuery}
               onStartAssignment={handleStartAssignment}
+              onStartCustomProgressive={handleStartCustomProgressive}
               onStartMistakeClearance={(assignmentId) =>
                 handleStartMistakeClearance({ assignmentId })
               }
@@ -956,6 +1186,17 @@ export function App() {
           </ConfirmDialog>
         </>
       )}
+
+      <PasswordChangeDialog
+        open={passwordModalOpen}
+        credential={activeCredential}
+        onUpdatePassword={(newPw) =>
+          activeCredential
+            ? handleResetCredentialPassword(activeCredential.id, newPw)
+            : { ok: false, error: 'Account not found.' }
+        }
+        onClose={() => setPasswordModalOpen(false)}
+      />
 
       <ConfirmDialog
         open={pendingExitAction !== null}

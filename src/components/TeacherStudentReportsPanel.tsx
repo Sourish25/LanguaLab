@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeAccessId } from '../domain/accessIds';
+import {
+  DEMO_TEACHER_ID,
+  getStudentsForTeacher,
+  normalizeAccessId,
+} from '../domain/accessIds';
 import { scopeStateForStudent, type SendTeacherMessagePayload } from '../domain/actions';
-import { computeSkillLevels, SKILL_META } from '../domain/levels';
+import { computeAllSkillCards, SKILL_META, type UnifiedSkillCardReport } from '../domain/levels';
+import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import type {
   LanguaLabState,
-  SkillLevelReport,
   StudentTeacherMessage,
   TeacherMessageKind,
   TestAttempt,
@@ -35,7 +39,9 @@ interface StudentSummary {
   unresolvedMistakes: number;
   clearedMistakes: number;
   integrityBlockedCount: number;
-  skillLevels: SkillLevelReport[];
+  focusLossCount: number;
+  flaggedExpressiveCount: number;
+  skillLevels: UnifiedSkillCardReport[];
   messages: StudentTeacherMessage[];
 }
 
@@ -46,10 +52,19 @@ export function TeacherStudentReportsPanel({
   onSendTeacherMessage,
   onRemoveTeacherMessage,
 }: TeacherStudentReportsPanelProps) {
+  const teacherId = session.accessId ?? DEMO_TEACHER_ID;
+  const assignedStudentList = useMemo(
+    () => getStudentsForTeacher(state.accessIds, teacherId),
+    [state.accessIds, teacherId],
+  );
+  const assignedIdSet = useMemo(
+    () => new Set(assignedStudentList.map((s) => normalizeAccessId(s.id))),
+    [assignedStudentList],
+  );
+
   const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
   const [formStudentId, setFormStudentId] = useState<string>(() => {
-    const firstStudent = state.accessIds.find((c) => c.role === 'student');
-    return firstStudent?.id ?? '';
+    return assignedStudentList[0]?.id ?? '';
   });
   const [messageKind, setMessageKind] = useState<TeacherMessageKind>('remark');
   const [relatedAssignmentId, setRelatedAssignmentId] = useState<string>('');
@@ -58,42 +73,40 @@ export function TeacherStudentReportsPanel({
   const messageTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const studentRoster = useMemo(() => {
-    const map = new Map<string, { studentId: string; displayName: string; handle: string }>();
+    const map = new Map<string, { studentId: string; displayName: string }>();
 
-    for (const cred of state.accessIds) {
-      if (cred.role !== 'student') continue;
+    for (const cred of assignedStudentList) {
       const norm = normalizeAccessId(cred.id);
       map.set(norm, {
         studentId: norm,
         displayName: cred.label,
-        handle: cred.defaultHandle,
       });
     }
 
     for (const attempt of state.attempts) {
       if (!attempt.studentId) continue;
       const norm = normalizeAccessId(attempt.studentId);
+      if (!assignedIdSet.has(norm)) continue;
       const existing = map.get(norm);
       map.set(norm, {
         studentId: norm,
         displayName: attempt.studentName || existing?.displayName || norm,
-        handle: attempt.studentHandle || existing?.handle || `@${norm.toLowerCase()}`,
       });
     }
 
     for (const msg of state.teacherMessages ?? []) {
       const norm = normalizeAccessId(msg.studentId);
+      if (!assignedIdSet.has(norm)) continue;
       if (!map.has(norm)) {
         map.set(norm, {
           studentId: norm,
           displayName: msg.studentName || norm,
-          handle: `@${norm.toLowerCase()}`,
         });
       }
     }
 
     return Array.from(map.values());
-  }, [state.accessIds, state.attempts, state.teacherMessages]);
+  }, [assignedStudentList, assignedIdSet, state.attempts, state.teacherMessages]);
 
   useEffect(() => {
     if (
@@ -107,6 +120,7 @@ export function TeacherStudentReportsPanel({
   const studentSummaries: StudentSummary[] = useMemo(() => {
     const messages = state.teacherMessages ?? [];
     const blockedMap = state.integrityBlockedByStudent ?? {};
+    const focusMap = state.focusLossByStudent ?? {};
 
     return studentRoster.map((student) => {
       const attempts = state.attempts
@@ -152,12 +166,15 @@ export function TeacherStudentReportsPanel({
             : null;
 
       const studentScoped = scopeStateForStudent(state, student.studentId);
-      const skillLevels = computeSkillLevels(studentScoped);
+      const skillLevels = computeAllSkillCards(studentScoped);
+      const flaggedExpressiveCount =
+        (studentScoped.writingSubmissions ?? []).filter((w) => w.authorship?.flagged).length +
+        (studentScoped.speakingAttempts ?? []).filter((s) => s.authorship?.flagged).length;
 
       return {
         studentId: student.studentId,
         displayName: student.displayName,
-        handle: student.handle,
+        handle: '',
         attempts,
         totalQuestions,
         totalCorrect,
@@ -167,11 +184,21 @@ export function TeacherStudentReportsPanel({
         unresolvedMistakes,
         clearedMistakes,
         integrityBlockedCount: blockedMap[student.studentId] ?? 0,
+        focusLossCount: focusMap[student.studentId] ?? 0,
+        flaggedExpressiveCount,
         skillLevels,
         messages: studentMessages,
       };
     });
-  }, [studentRoster, state, state.attempts, state.mistakes, state.teacherMessages, state.integrityBlockedByStudent]);
+  }, [
+    studentRoster,
+    state,
+    state.attempts,
+    state.mistakes,
+    state.teacherMessages,
+    state.integrityBlockedByStudent,
+    state.focusLossByStudent,
+  ]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -193,10 +220,13 @@ export function TeacherStudentReportsPanel({
   }, [studentSummaries, normalizedQuery]);
 
   const visibleAttempts = useMemo(() => {
+    const scopedToTeacher = state.attempts.filter(
+      (a) => !a.studentId || assignedIdSet.has(normalizeAccessId(a.studentId)),
+    );
     const base =
       selectedStudentId === 'all'
-        ? state.attempts.slice().reverse()
-        : state.attempts
+        ? scopedToTeacher.slice().reverse()
+        : scopedToTeacher
             .filter((a) => a.studentId && normalizeAccessId(a.studentId) === selectedStudentId)
             .slice()
             .reverse();
@@ -206,13 +236,15 @@ export function TeacherStudentReportsPanel({
       const detailText = (a.questionDetails ?? [])
         .map((d) => `${d.skill} ${d.topic} ${d.prompt}`)
         .join(' ');
-      const haystack = `${a.assignmentTitle} ${a.studentId ?? ''} ${a.studentName ?? ''} ${a.studentHandle ?? ''} ${detailText}`.toLowerCase();
+      const haystack = `${a.assignmentTitle} ${a.studentId ?? ''} ${a.studentName ?? ''} ${detailText}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [state.attempts, selectedStudentId, normalizedQuery]);
+  }, [state.attempts, assignedIdSet, selectedStudentId, normalizedQuery]);
 
   const visibleMessages = useMemo(() => {
-    const all = state.teacherMessages ?? [];
+    const all = (state.teacherMessages ?? []).filter((m) =>
+      assignedIdSet.has(normalizeAccessId(m.studentId)),
+    );
     const scoped =
       selectedStudentId === 'all'
         ? all
@@ -222,7 +254,7 @@ export function TeacherStudentReportsPanel({
       const haystack = `${m.studentId} ${m.studentName} ${m.kind} ${m.message} ${m.assignmentTitle ?? ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [state.teacherMessages, selectedStudentId, normalizedQuery]);
+  }, [state.teacherMessages, assignedIdSet, selectedStudentId, normalizedQuery]);
 
   const totalTimedQuestions = useMemo(
     () =>
@@ -254,6 +286,7 @@ export function TeacherStudentReportsPanel({
 
     const cleanBody = messageBody.trim();
     if (cleanBody.length < 3) {
+      playSound('error');
       setFormFeedback({ ok: false, text: 'Enter at least 3 characters for your remark or warning.' });
       return;
     }
@@ -265,7 +298,7 @@ export function TeacherStudentReportsPanel({
     onSendTeacherMessage({
       studentId: target.studentId,
       studentName: target.displayName,
-      teacherId: session.accessId ?? 'TCH-1001',
+      teacherId: session.accessId ?? DEMO_TEACHER_ID,
       teacherName: session.displayName,
       kind: messageKind,
       message: cleanBody,
@@ -274,6 +307,7 @@ export function TeacherStudentReportsPanel({
         : {}),
     });
 
+    playSound('success');
     setMessageBody('');
     setFormFeedback({
       ok: true,
@@ -380,7 +414,7 @@ export function TeacherStudentReportsPanel({
                     <div>
                       <strong style={{ fontSize: '1.02rem' }}>{student.displayName}</strong>
                       <div className="muted-copy" style={{ fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-                        {student.studentId} · {student.handle}
+                        {student.studentId}
                       </div>
                     </div>
                     <span
@@ -420,9 +454,11 @@ export function TeacherStudentReportsPanel({
                       </strong>
                     </div>
                     <div className="section-pill-row">
-                      <span>Integrity Alerts / Messages</span>
+                      <span>Integrity Alerts / Focus Switches</span>
                       <strong>
-                        {student.integrityBlockedCount} blocked · {student.messages.length} msg(s)
+                        {student.integrityBlockedCount} blocked · {student.focusLossCount} tab switch(es)
+                        {student.flaggedExpressiveCount > 0 ? ` · ${student.flaggedExpressiveCount} flagged essay/speech` : ''}
+                        {' · '}{student.messages.length} msg(s)
                       </strong>
                     </div>
                   </div>
@@ -431,7 +467,6 @@ export function TeacherStudentReportsPanel({
                     {student.skillLevels.map((sk) => (
                       <span key={sk.skill} className="meta-label" style={{ fontSize: '0.74rem' }}>
                         {sk.label}: {sk.level}/4
-                        {sk.accuracyPercent !== null ? ` (${sk.accuracyPercent}%)` : ''}
                       </span>
                     ))}
                   </div>
@@ -712,8 +747,7 @@ export function TeacherStudentReportsPanel({
                       <strong>
                         {attempt.studentName || 'Student'} ({attempt.studentId || 'Unattributed'})
                       </strong>{' '}
-                      {attempt.studentHandle ? `· ${attempt.studentHandle}` : ''} · Started{' '}
-                      {new Date(attempt.startedAt).toLocaleString()} · Submitted{' '}
+                      · Started {new Date(attempt.startedAt).toLocaleString()} · Submitted{' '}
                       {new Date(attempt.completedAt).toLocaleString()}
                     </p>
                   </div>
@@ -726,6 +760,11 @@ export function TeacherStudentReportsPanel({
                     <span className="status-tag status-tag-neutral">
                       Total Time: {formatDurationLabel(attempt.totalDurationMs)}
                     </span>
+                    {attempt.integrityFlags && attempt.integrityFlags.length > 0 && (
+                      <span className="status-tag status-tag-blocked">
+                        Integrity Flag: {attempt.integrityFlags.join('; ')}
+                      </span>
+                    )}
                   </div>
                 </div>
 

@@ -1,12 +1,14 @@
 export type ActiveSkill = 'grammar' | 'vocabulary' | 'listening' | 'reading';
 
+export type AllSkill = ActiveSkill | 'writing' | 'speaking';
+
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export type SectionNumber = 1 | 2 | 3;
 
 export type AppRole = 'student' | 'teacher';
 
-export type StudentTab = 'home' | 'mistakes' | 'assessments' | 'writing' | 'speaking';
+export type StudentTab = 'home' | 'mistakes' | 'assessments' | 'skill' | 'writing' | 'speaking';
 
 export type TeacherTab =
   | 'distribute'
@@ -37,11 +39,25 @@ export type HomeFocusTab = 'overview' | 'mistakes';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
+export interface InstituteRecord {
+  id: string;
+  name: string;
+  purchasedTeacherSeats: number;
+  purchasedStudentSeats: number;
+  createdAt: string;
+}
+
 export interface AccessCredential {
   id: string;
   role: AppRole;
+  instituteId: string;
+  teacherCode: string;
+  studentCode?: string;
+  assignedTeacherId?: string;
+  studentSeatLimit?: number;
   label: string;
-  defaultHandle: string;
+  passwordHash: string;
+  defaultHandle?: string;
   isDemo?: boolean;
   createdAt: string;
 }
@@ -49,8 +65,10 @@ export interface AccessCredential {
 export interface UserSession {
   role: AppRole;
   accessId?: string;
+  instituteId?: string;
+  teacherCode?: string;
   displayName: string;
-  handle: string;
+  handle?: string;
   signedInAt: string;
 }
 
@@ -196,6 +214,7 @@ export interface TestAttempt {
   wrongQuestionIds: string[];
   questionDetails?: QuestionAttemptDetail[];
   sectionSummaries: SectionResultSummary[];
+  integrityFlags?: string[];
 }
 
 export interface SkillProgressRecord {
@@ -237,6 +256,13 @@ export interface WritingSubmission {
   wordCount: number;
   timeSpentMs: number;
   submittedAt: string;
+  authorship?: {
+    typedKeystrokes: number;
+    burstInsertions: number;
+    blockedPasteAttempts: number;
+    flagged: boolean;
+    summary: string;
+  };
   teacherFeedback?: string;
   reviewedAt?: string;
 }
@@ -270,6 +296,13 @@ export interface SpeakingAttempt {
   studentName: string;
   studentHandle?: string;
   submittedAt: string;
+  authorship?: {
+    typedKeystrokes: number;
+    burstInsertions: number;
+    blockedPasteAttempts: number;
+    flagged: boolean;
+    summary: string;
+  };
   teacherFeedback?: string;
   reviewedAt?: string;
 }
@@ -277,6 +310,7 @@ export interface SpeakingAttempt {
 export interface LanguaLabState {
   schemaVersion: number;
   classroomName: string;
+  institutes?: InstituteRecord[];
   accessIds: AccessCredential[];
   bank: Question[];
   topicMaterials: TopicMaterial[];
@@ -290,6 +324,7 @@ export interface LanguaLabState {
   reminderSettings: ReminderSettings;
   integrityBlockedCount: number;
   integrityBlockedByStudent?: Record<string, number>;
+  focusLossByStudent?: Record<string, number>;
   teacherMessages: StudentTeacherMessage[];
   writingPrompts: WritingPrompt[];
   writingSubmissions: WritingSubmission[];

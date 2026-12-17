@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { detectAutomationSignals, detectRapidPacingAnomaly } from '../domain/antiAi';
 import { SKILL_META } from '../domain/levels';
 import type { BuiltAssessment } from '../domain/picker';
+import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { getMistakeTopic, getQuestionTopic, resolveTopicResources } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
@@ -23,7 +25,7 @@ interface AssessmentRunnerProps {
   onSubmitAssessment: (
     answers: Record<string, number>,
     startedAt: string,
-    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number },
+    timing?: { questionTimingsMs: Record<string, number>; totalDurationMs: number; integrityFlags?: string[] },
   ) => {
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
@@ -73,7 +75,12 @@ function QuestionMediaBlock({
   return (
     <>
       {question.passage && (
-        <article className="reading-passage-box" aria-label={`Reading passage: ${question.passage.title}`}>
+        <article
+          className="reading-passage-box"
+          aria-label={`Reading passage: ${question.passage.title}`}
+          translate="no"
+          data-nosnippet=""
+        >
           <div
             style={{
               display: 'flex',
@@ -190,6 +197,11 @@ function AssessmentSessionRunner({
   );
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [humanSubmitGateOpen, setHumanSubmitGateOpen] = useState(false);
+  const [humanGateReason, setHumanGateReason] = useState('');
+  const [humanHoldProgress, setHumanHoldProgress] = useState(0);
+  const humanHoldTimerRef = useRef<number | null>(null);
+  const humanHoldStartRef = useRef<number>(0);
   const [submittedResult, setSubmittedResult] = useState<{
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
@@ -239,7 +251,19 @@ function AssessmentSessionRunner({
   );
   const unansweredCount = items.length - answeredCount;
 
-  const finalizeSubmission = () => {
+  const stopSubmissionHold = (reset = true) => {
+    if (humanHoldTimerRef.current !== null) {
+      window.clearInterval(humanHoldTimerRef.current);
+      humanHoldTimerRef.current = null;
+    }
+    if (reset) setHumanHoldProgress(0);
+  };
+
+  useEffect(() => {
+    return () => stopSubmissionHold(false);
+  }, []);
+
+  const collectTimingSnapshot = () => {
     const now = Date.now();
     const activeId = activeQuestionIdRef.current;
     if (activeId) {
@@ -255,18 +279,63 @@ function AssessmentSessionRunner({
       );
     }
     const totalDurationMs = Math.max(0, now - assessmentStartRef.current);
+    return { questionTimingsMs, totalDurationMs };
+  };
+
+  const finalizeSubmission = (bypassHumanGate = false) => {
+    const { questionTimingsMs, totalDurationMs } = collectTimingSnapshot();
+    const integrityFlags: string[] = [];
+    const automation = detectAutomationSignals();
+    const rapidPacing = detectRapidPacingAnomaly(questionTimingsMs, answeredCount);
+    if (automation.detected) {
+      integrityFlags.push('Automated browser detected during test');
+    }
+    if (rapidPacing) {
+      integrityFlags.push('Rapid pacing (<450ms/item) flagged');
+    }
+
+    if (!bypassHumanGate && (automation.detected || rapidPacing)) {
+      playSound('error');
+      setHumanGateReason(
+        automation.detected
+          ? automation.reasons[0]
+          : 'Unusually rapid response pacing (<450ms per question) detected',
+      );
+      setHumanHoldProgress(0);
+      setHumanSubmitGateOpen(true);
+      return;
+    }
+
     const res = onSubmitAssessment(answers, startedAt, {
       questionTimingsMs,
       totalDurationMs,
+      integrityFlags,
     });
+    playSound(res.newMistakes.length === 0 ? 'success' : 'click');
+    setHumanSubmitGateOpen(false);
     setSubmittedResult(res);
   };
 
+  const startSubmissionHold = () => {
+    stopSubmissionHold(false);
+    humanHoldStartRef.current = Date.now();
+    humanHoldTimerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - humanHoldStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / 1200) * 100));
+      setHumanHoldProgress(pct);
+      if (elapsed >= 1200) {
+        stopSubmissionHold(false);
+        finalizeSubmission(true);
+      }
+    }, 40);
+  };
+
   const handleRequestSubmit = () => {
+    playSound('click');
     if (unansweredCount > 0) {
       setConfirmSubmitOpen(true);
     } else {
-      finalizeSubmission();
+      finalizeSubmission(false);
     }
   };
 
@@ -275,7 +344,7 @@ function AssessmentSessionRunner({
       <div className="empty-state-box">
         <h1>No Unseen Questions Remaining</h1>
         <p className="muted-copy">
-          Every question matching your selected skills and difficulty levels has already been seen in previous runs (zero repetition enforced). Reset your question cycle or upload more questions in Teacher mode.
+          Every question in this skill stage has already been seen in previous runs. Reset your question cycle or upload more questions in Teacher mode.
         </p>
         <button type="button" className="btn btn-primary" onClick={onExit}>
           Return to Dashboard
@@ -295,7 +364,7 @@ function AssessmentSessionRunner({
           <div>
             <h1 id="result-heading">Assessment Summary: {attempt.assignmentTitle}</h1>
             <p className="muted-copy">
-              Completed {attempt.totalQuestions} unique questions across {attempt.sectionSummaries.length} difficulty section(s).
+              Completed {attempt.totalQuestions} unique questions across {attempt.sectionSummaries.length} section(s).
             </p>
           </div>
           <span className={`status-tag ${totalPending > 0 ? 'status-tag-blocked' : 'status-tag-passed'}`}>
@@ -376,7 +445,7 @@ function AssessmentSessionRunner({
         </div>
 
         <h2 style={{ fontSize: '1.15rem', marginBottom: '12px', textTransform: 'uppercase' }}>
-          3-Section Pass Gate Breakdown
+          Section Pass Gate Breakdown
         </h2>
         <ul className="section-breakdown-list" style={{ marginBottom: '20px' }}>
           {attempt.sectionSummaries.map((sec) => (
@@ -391,7 +460,7 @@ function AssessmentSessionRunner({
             >
               <span>
                 <strong style={{ color: 'var(--text-primary)' }}>
-                  Section {sec.sectionNumber} ({sec.difficulty})
+                  Section {sec.sectionNumber}
                 </strong>{' '}
                 <span
                   style={{
@@ -451,7 +520,10 @@ function AssessmentSessionRunner({
 
   const jumpToSection = (sectionNumber: SectionNumber) => {
     const idx = items.findIndex((i) => i.sectionNumber === sectionNumber);
-    if (idx !== -1) setCurrentIndex(idx);
+    if (idx !== -1) {
+      playSound('click');
+      setCurrentIndex(idx);
+    }
   };
 
   return (
@@ -521,7 +593,7 @@ function AssessmentSessionRunner({
                   marginBottom: '8px',
                 }}
               >
-                3-Section Distribution
+                Section Navigation
               </strong>
               <ul className="section-breakdown-list">
                 {assessment.sections.map((sec) => {
@@ -543,9 +615,7 @@ function AssessmentSessionRunner({
                         disabled={sec.questions.length === 0}
                         onClick={() => jumpToSection(sec.sectionNumber)}
                       >
-                        <span>
-                          Sec {sec.sectionNumber}: {sec.difficulty}
-                        </span>
+                        <span>{sec.label}</span>
                         <strong
                           style={{
                             fontFamily: 'var(--font-mono)',
@@ -576,7 +646,10 @@ function AssessmentSessionRunner({
                       type="button"
                       className={`q-dot ${isCurrent ? 'current' : isAnswered ? 'answered' : ''}`}
                       aria-label={`Question ${idx + 1}, Section ${item.sectionNumber}${isAnswered ? ', answered' : ''}`}
-                      onClick={() => setCurrentIndex(idx)}
+                      onClick={() => {
+                        playSound('click');
+                        setCurrentIndex(idx);
+                      }}
                     >
                       {idx + 1}
                     </button>
@@ -596,10 +669,10 @@ function AssessmentSessionRunner({
           </div>
         </aside>
 
-        <section className="question-stage" aria-live="off">
+        <section className="question-stage scroll-reveal" aria-live="off" translate="no" data-nosnippet="">
           <div className="mistake-meta-strip">
             <span className="status-tag status-tag-neutral">
-              Section {currentItem.sectionNumber} ({currentItem.question.difficulty})
+              Section {currentItem.sectionNumber}
             </span>
             <span className="meta-label">
               Skill: {SKILL_META[currentItem.question.skill].label}
@@ -663,12 +736,13 @@ function AssessmentSessionRunner({
                     name={`q-${currentItem.question.id}`}
                     value={optIdx}
                     checked={checked}
-                    onChange={() =>
+                    onChange={() => {
+                      playSound('select');
                       setAnswers((prev) => ({
                         ...prev,
                         [currentItem.question.id]: optIdx,
-                      }))
-                    }
+                      }));
+                    }}
                   />
                   <span>
                     <strong style={{ fontFamily: 'var(--font-mono)' }}>{LETTERS[optIdx]}.</strong>{' '}
@@ -694,7 +768,10 @@ function AssessmentSessionRunner({
               type="button"
               className="btn btn-secondary"
               disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+              onClick={() => {
+                playSound('click');
+                setCurrentIndex((i) => Math.max(0, i - 1));
+              }}
             >
               Previous Question
             </button>
@@ -703,7 +780,10 @@ function AssessmentSessionRunner({
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
+                onClick={() => {
+                  playSound('click');
+                  setCurrentIndex((i) => Math.min(items.length - 1, i + 1));
+                }}
               >
                 Next Question
               </button>
@@ -724,13 +804,66 @@ function AssessmentSessionRunner({
         confirmTone="mistake"
         onConfirm={() => {
           setConfirmSubmitOpen(false);
-          finalizeSubmission();
+          finalizeSubmission(false);
         }}
         onCancel={() => setConfirmSubmitOpen(false)}
       >
         <p className="muted-copy">
           You have <strong>{unansweredCount}</strong> unanswered question(s). Any blank item will be graded as a mistake and saved in your Mistakes tab until you clear it.
         </p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={humanSubmitGateOpen}
+        title="Human Submission Verification"
+        confirmLabel="Return to Questions"
+        showCancel={false}
+        onConfirm={() => {
+          stopSubmissionHold(true);
+          setHumanSubmitGateOpen(false);
+        }}
+        onCancel={() => {
+          stopSubmissionHold(true);
+          setHumanSubmitGateOpen(false);
+        }}
+      >
+        <div className="stack-sm">
+          <p className="muted-copy">
+            Automated submission protection triggered ({humanGateReason}). Press and hold below to verify human presence and submit this assessment.
+          </p>
+          <button
+            type="button"
+            className="hold-verify-btn"
+            onPointerDown={startSubmissionHold}
+            onPointerUp={() => stopSubmissionHold(true)}
+            onPointerLeave={() => stopSubmissionHold(true)}
+            onPointerCancel={() => stopSubmissionHold(true)}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                e.preventDefault();
+                startSubmissionHold();
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                stopSubmissionHold(true);
+              }
+            }}
+          >
+            {humanHoldProgress > 0 && (
+              <span
+                className="hold-verify-fill"
+                style={{ width: `${humanHoldProgress}%` }}
+                aria-hidden="true"
+              />
+            )}
+            <span className="hold-verify-label">
+              {humanHoldProgress > 0
+                ? `Verifying (${humanHoldProgress}%)...`
+                : 'Hold to Verify Human Submission'}
+            </span>
+          </button>
+        </div>
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -814,12 +947,14 @@ function MistakeClearanceRunner({
     setNowMs(Date.now());
     const result = onRetryMistake(current.id, selected);
     if (result.cleared) {
+      playSound('success');
       setClearedCount((c) => c + 1);
       setFeedback({
         cleared: true,
         message: `Cleared. Section ${current.sectionNumber} blocker removed for this question.`,
       });
     } else {
+      playSound('error');
       setFeedback({
         cleared: false,
         message: 'Incorrect again. Study the explanation below and retry or proceed to the next item.',
@@ -828,6 +963,7 @@ function MistakeClearanceRunner({
   };
 
   const handleNext = () => {
+    playSound('click');
     if (index < queue.length - 1) {
       const now = Date.now();
       setIndex((i) => i + 1);
@@ -841,7 +977,7 @@ function MistakeClearanceRunner({
   };
 
   return (
-    <section className="question-stage" aria-labelledby="clearance-heading">
+    <section className="question-stage scroll-reveal" aria-labelledby="clearance-heading" translate="no" data-nosnippet="">
       <div className="section-header-row" style={{ marginBottom: 0 }}>
         <div>
           <span className="status-tag status-tag-blocked">
@@ -866,9 +1002,7 @@ function MistakeClearanceRunner({
       <div className="mistake-meta-strip">
         <span className="meta-label">Topic: {currentTopic}</span>
         <span className="meta-label">Skill: {current.skill}</span>
-        <span className="meta-label">
-          Section {current.sectionNumber} ({current.difficulty})
-        </span>
+        <span className="meta-label">Section {current.sectionNumber}</span>
         <span className="meta-label">{current.assignmentTitle}</span>
         <span
           className="question-timer-pill"
@@ -911,7 +1045,10 @@ function MistakeClearanceRunner({
               value={optIdx}
               checked={selected === optIdx}
               disabled={feedback?.cleared === true}
-              onChange={() => setSelected(optIdx)}
+              onChange={() => {
+                playSound('select');
+                setSelected(optIdx);
+              }}
             />
             <span>
               <strong style={{ fontFamily: 'var(--font-mono)' }}>{LETTERS[optIdx]}.</strong>{' '}

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, SEED_ASSIGNMENTS, SEED_QUESTIONS } from '../data/seedBank';
-import { buildThreeSectionAssessment } from '../domain/picker';
+import {
+  buildProgressiveCustomAssessment,
+  buildProgressiveSkillAssessment,
+  buildThreeSectionAssessment,
+  getActiveProgressiveDifficulty,
+} from '../domain/picker';
 import { parseYouTubeUrl } from '../domain/youtube';
 
 describe('Question Bank & 3-Section Non-Repetition Picker', () => {
@@ -76,5 +81,132 @@ describe('Question Bank & 3-Section Non-Repetition Picker', () => {
     expect(run3.totalSelected).toBe(2);
     expect(run3.shortages.length).toBeGreaterThan(0);
     expect(run3.sections[2].questions.map((q) => q.id).sort()).toEqual(['gram-h-01', 'vocab-h-01']);
+  });
+
+  it('strictly unlocks higher difficulty banks only after the lower bank is 100% completed', () => {
+    const state = createInitialState();
+    const easyGrammar = state.bank.filter((q) => q.skill === 'grammar' && q.difficulty === 'easy');
+    const medGrammar = state.bank.filter((q) => q.skill === 'grammar' && q.difficulty === 'medium');
+    const hardGrammar = state.bank.filter((q) => q.skill === 'grammar' && q.difficulty === 'hard');
+
+    expect(easyGrammar).toHaveLength(9);
+    expect(medGrammar).toHaveLength(9);
+    expect(hardGrammar).toHaveLength(8);
+
+    // Initially active tier is easy.
+    expect(
+      getActiveProgressiveDifficulty(state.bank, 'grammar', state.skillStats.grammar, state.mistakes),
+    ).toBe('easy');
+    const batch1 = buildProgressiveSkillAssessment(
+      state.bank,
+      'grammar',
+      state.skillStats.grammar,
+      state.mistakes,
+      [],
+      6,
+    );
+    expect(batch1.allQuestions).toHaveLength(6);
+    expect(batch1.allQuestions.every((i) => i.question.difficulty === 'easy')).toBe(true);
+
+    // Even when 8 of 9 easy questions are completed, the next batch must pick ONLY the 1 remaining easy question (not spill into medium).
+    const partialEasyIds = easyGrammar.slice(0, 8).map((q) => q.id);
+    const stat8Easy = {
+      answeredIds: [...partialEasyIds],
+      correctIds: [...partialEasyIds],
+      weightedPointsEarned: 8,
+      weightedPointsPossible: 8,
+    };
+    const batch2 = buildProgressiveSkillAssessment(
+      state.bank,
+      'grammar',
+      stat8Easy,
+      [],
+      partialEasyIds,
+      6,
+    );
+    expect(batch2.allQuestions).toHaveLength(1);
+    expect(batch2.allQuestions[0].question.id).toBe(easyGrammar[8].id);
+    expect(batch2.allQuestions[0].question.difficulty).toBe('easy');
+
+    // If all 9 easy are seen/correct EXCEPT 1 has an unresolved mistake, easy remains active.
+    const allEasyIds = easyGrammar.map((q) => q.id);
+    const statAllEasy = {
+      answeredIds: [...allEasyIds],
+      correctIds: [...allEasyIds],
+      weightedPointsEarned: 9,
+      weightedPointsPossible: 9,
+    };
+    const unresolvedEasyMistake = [
+      {
+        id: 'm-easy-block',
+        questionId: easyGrammar[0].id,
+        skill: 'grammar' as const,
+        difficulty: 'easy' as const,
+        sectionNumber: 1 as const,
+        assignmentId: 'a1',
+        assignmentTitle: 'Test',
+        prompt: easyGrammar[0].prompt,
+        options: easyGrammar[0].options,
+        correctIndex: easyGrammar[0].correctIndex,
+        lastWrongIndex: 0 as const,
+        explanation: easyGrammar[0].explanation,
+        attemptCount: 1,
+        status: 'unresolved' as const,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    expect(
+      getActiveProgressiveDifficulty(state.bank, 'grammar', statAllEasy, unresolvedEasyMistake),
+    ).toBe('easy');
+
+    // Once all 9 easy questions are mastered with zero unresolved mistakes, medium unlocks.
+    expect(getActiveProgressiveDifficulty(state.bank, 'grammar', statAllEasy, [])).toBe('medium');
+    const medBatch = buildProgressiveSkillAssessment(
+      state.bank,
+      'grammar',
+      statAllEasy,
+      [],
+      allEasyIds,
+      6,
+    );
+    expect(medBatch.allQuestions).toHaveLength(6);
+    expect(medBatch.allQuestions.every((i) => i.question.difficulty === 'medium')).toBe(true);
+
+    // Once medium is also completed, hard unlocks.
+    const easyAndMedIds = [...allEasyIds, ...medGrammar.map((q) => q.id)];
+    const statEasyMed = {
+      answeredIds: easyAndMedIds,
+      correctIds: easyAndMedIds,
+      weightedPointsEarned: 27,
+      weightedPointsPossible: 27,
+    };
+    expect(getActiveProgressiveDifficulty(state.bank, 'grammar', statEasyMed, [])).toBe('hard');
+    const hardBatch = buildProgressiveSkillAssessment(
+      state.bank,
+      'grammar',
+      statEasyMed,
+      [],
+      easyAndMedIds,
+      6,
+    );
+    expect(hardBatch.allQuestions).toHaveLength(6);
+    expect(hardBatch.allQuestions.every((i) => i.question.difficulty === 'hard')).toBe(true);
+
+    // Multi-skill progressive custom assessment draws each skill from its active progressive tier.
+    const mixedProgressive = buildProgressiveCustomAssessment(
+      state.bank,
+      ['grammar', 'vocabulary'],
+      { ...state.skillStats, grammar: statEasyMed },
+      [],
+      easyAndMedIds,
+      8,
+    );
+    const gramQs = mixedProgressive.allQuestions.filter((i) => i.question.skill === 'grammar');
+    const vocabQs = mixedProgressive.allQuestions.filter((i) => i.question.skill === 'vocabulary');
+    expect(gramQs.length).toBeGreaterThan(0);
+    expect(vocabQs.length).toBeGreaterThan(0);
+    expect(gramQs.every((i) => i.question.difficulty === 'hard')).toBe(true);
+    expect(vocabQs.every((i) => i.question.difficulty === 'easy')).toBe(true);
   });
 });

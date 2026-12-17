@@ -1,4 +1,4 @@
-import { DEFAULT_ACCESS_IDS } from '../domain/accessIds';
+import { DEFAULT_ACCESS_IDS, DEFAULT_INSTITUTES } from '../domain/accessIds';
 import type {
   Assignment,
   LanguaLabState,
@@ -121,6 +121,7 @@ export function createInitialState(): LanguaLabState {
   return {
     schemaVersion: 1,
     classroomName: 'English Proficiency Lab (Cohort A)',
+    institutes: DEFAULT_INSTITUTES.map((inst) => ({ ...inst })),
     accessIds: DEFAULT_ACCESS_IDS.map((c) => ({ ...c })),
     bank: [...SEED_QUESTIONS],
     topicMaterials: SEED_TOPIC_MATERIALS.map((m) => ({
