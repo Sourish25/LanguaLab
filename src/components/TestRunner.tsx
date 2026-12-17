@@ -273,20 +273,24 @@ function AssessmentSessionRunner({
       activeQuestionStartRef.current = now;
     }
     const questionTimingsMs: Record<string, number> = {};
+    const answeredTimingsMs: Record<string, number> = {};
     for (const item of items) {
-      questionTimingsMs[item.question.id] = Math.round(
-        questionElapsedMsRef.current[item.question.id] ?? 0,
-      );
+      const elapsed = Math.round(questionElapsedMsRef.current[item.question.id] ?? 0);
+      questionTimingsMs[item.question.id] = elapsed;
+      if (answers[item.question.id] !== undefined) {
+        answeredTimingsMs[item.question.id] = elapsed;
+      }
     }
     const totalDurationMs = Math.max(0, now - assessmentStartRef.current);
-    return { questionTimingsMs, totalDurationMs };
+    return { questionTimingsMs, answeredTimingsMs, totalDurationMs };
   };
 
   const finalizeSubmission = (bypassHumanGate = false) => {
-    const { questionTimingsMs, totalDurationMs } = collectTimingSnapshot();
+    const { questionTimingsMs, answeredTimingsMs, totalDurationMs } = collectTimingSnapshot();
     const integrityFlags: string[] = [];
     const automation = detectAutomationSignals();
-    const rapidPacing = detectRapidPacingAnomaly(questionTimingsMs, answeredCount);
+    // Evaluate pacing strictly against answered items so skipped 0ms items do not skew detection.
+    const rapidPacing = detectRapidPacingAnomaly(answeredTimingsMs, answeredCount);
     if (automation.detected) {
       integrityFlags.push('Automated browser detected during test');
     }
@@ -541,8 +545,17 @@ function AssessmentSessionRunner({
             fontSize: '0.88rem',
           }}
         >
-          <strong>No-repetition pool notice:</strong> Selected {assessment.totalSelected} of{' '}
-          {assessment.totalRequested} requested questions because remaining unseen questions in the bank are exhausted for some tiers.
+          {assessment.assignmentId.startsWith('custom-progressive-') ? (
+            <>
+              <strong>Progressive pool notice:</strong> Selected {assessment.totalSelected} of{' '}
+              {assessment.totalRequested} requested questions from your currently unlocked stage(s). Complete remaining questions and clear pending mistakes to unlock higher difficulty banks.
+            </>
+          ) : (
+            <>
+              <strong>No-repetition pool notice:</strong> Selected {assessment.totalSelected} of{' '}
+              {assessment.totalRequested} requested questions because remaining unseen questions in the bank are exhausted for some tiers.
+            </>
+          )}
         </div>
       )}
 

@@ -2608,6 +2608,19 @@ dialog.modal-dialog::backdrop {
     color: Highlight;
     border-color: Highlight;
   }
+
+  .skill-progress-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .skill-progress-bar::-webkit-progress-value {
+    background: Highlight;
+  }
+
+  .skill-progress-bar::-moz-progress-bar {
+    background: Highlight;
+  }
 }
 
 .skill-progress-bar {
@@ -2711,7 +2724,8 @@ dialog.modal-dialog::backdrop {
 }
 
 .stage-progress-card.is-locked {
-  opacity: 0.72;
+  border-style: dashed;
+  background: var(--bg-card);
 }
 
 .skill-analytics-strip {

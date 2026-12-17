@@ -68,7 +68,39 @@ export function ConfirmDialog({
     };
 
     dialog.addEventListener('close', handleClose);
-    return () => dialog.removeEventListener('close', handleClose);
+
+    // Fallback light-dismiss for browsers without HTMLDialogElement.prototype.closedBy (e.g., Safari).
+    const handleBackdropClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const insideContent =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!insideContent) {
+        handledRef.current = true;
+        if (typeof dialog.close === 'function' && dialog.open) {
+          dialog.returnValue = 'cancel';
+          dialog.close('cancel');
+        } else {
+          dialog.removeAttribute('open');
+        }
+        onCancel();
+      }
+    };
+    const needsClosedByFallback =
+      typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype);
+    if (needsClosedByFallback) {
+      dialog.addEventListener('click', handleBackdropClick);
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      if (needsClosedByFallback) {
+        dialog.removeEventListener('click', handleBackdropClick);
+      }
+    };
   }, [onConfirm, onCancel]);
 
   const closeWithOutcome = (outcome: 'confirm' | 'cancel') => {

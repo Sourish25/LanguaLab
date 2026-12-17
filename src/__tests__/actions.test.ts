@@ -177,6 +177,12 @@ describe('Question Bank Edit Action & Session Storage', () => {
       JSON.stringify({ role: 'student', displayName: '   ' }),
     );
     expect(loadSession()).toBeNull();
+
+    window.localStorage.setItem(
+      SESSION_STORAGE_KEY,
+      JSON.stringify({ role: 'student', accessId: 'STU-1001', displayName: 'Legacy User' }),
+    );
+    expect(loadSession()).toBeNull();
   });
 
   it('returns an error message when saveSession encounters a storage failure', () => {
@@ -300,6 +306,14 @@ describe('Question Bank Edit Action & Session Storage', () => {
       expect(
         authenticateAccessCredential(provisioned.nextState.accessIds, 'STU-00002-2-2', 'BeaconStudy1').ok,
       ).toBe(true);
+
+      const overwriteMismatch = provisionInstituteInState(provisioned.nextState, {
+        instituteId: '00002',
+        instituteName: 'Wrong Name Academy',
+        teacherCount: 1,
+        studentsPerTeacher: 1,
+      });
+      expect('error' in overwriteMismatch).toBe(true);
     }
   });
 });

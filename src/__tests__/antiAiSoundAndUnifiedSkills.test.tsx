@@ -418,11 +418,11 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
     await user.click(screen.getByRole('button', { name: /Practice Grammar/i }));
     for (let q = 0; q < 3; q++) {
-      await user.click(screen.getAllByRole('radio')[0]);
-      await user.click(screen.getByRole('button', { name: /Next Question/i }));
+      fireEvent.click(screen.getAllByRole('radio')[0]);
+      fireEvent.click(screen.getByRole('button', { name: /Next Question/i }));
     }
-    await user.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
-    await user.click(screen.getByRole('button', { name: /Submit \(3 blank\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Submit \(3 blank\)/i }));
 
     expect(screen.getByRole('heading', { name: /Human Submission Verification/i })).toBeInTheDocument();
     vi.useFakeTimers();

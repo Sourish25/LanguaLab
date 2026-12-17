@@ -151,6 +151,72 @@ describe('Question Timers, Per-Question Student Timing Reports & Teacher Remarks
     expect(returnedAttempt.questionDetails[1].isCorrect).toBe(false);
   });
 
+  it('does not falsely flag rapid pacing when a student answers deliberately and leaves remaining items blank', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-05-01T10:00:00.000Z'));
+
+    const base = createInitialState();
+    const qs = base.bank.slice(0, 12);
+    const built: BuiltAssessment = {
+      assignmentId: 'assign-partial',
+      assignmentTitle: 'Partial Check',
+      sections: [
+        {
+          sectionNumber: 1,
+          label: 'Section 1',
+          difficulty: 'easy',
+          requestedCount: 12,
+          questions: qs,
+        },
+      ],
+      allQuestions: qs.map((question) => ({ sectionNumber: 1 as const, question })),
+      shortages: [],
+      totalRequested: 12,
+      totalSelected: 12,
+    };
+
+    const onSubmit = vi.fn((answers, startedAt, timing) => {
+      const res = recordAssessmentSubmission(base, {
+        assignmentId: built.assignmentId,
+        assignmentTitle: built.assignmentTitle,
+        startedAt,
+        items: built.allQuestions,
+        answers,
+        questionTimingsMs: timing?.questionTimingsMs,
+        totalDurationMs: timing?.totalDurationMs,
+        integrityFlags: timing?.integrityFlags,
+      });
+      return { attempt: res.attempt, newMistakes: res.newMistakes };
+    });
+
+    render(
+      <TestRunner
+        mode="assessment"
+        assessment={built}
+        bank={base.bank}
+        topicMaterials={base.topicMaterials}
+        onSubmitAssessment={onSubmit}
+        onExit={vi.fn()}
+        onGoToClearMistakes={vi.fn()}
+      />,
+    );
+
+    for (let i = 0; i < 3; i++) {
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      fireEvent.click(screen.getAllByRole('radio')[qs[i].correctIndex]);
+      fireEvent.click(screen.getByRole('button', { name: /Next Question/i }));
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Submit \(9 blank\)/i }));
+
+    expect(screen.queryByRole('heading', { name: /Human Submission Verification/i })).not.toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][2]?.integrityFlags).toEqual([]);
+  });
+
   it('manages teacher remarks and warnings lifecycle and hydrates legacy storage safely', () => {
     const base = createInitialState();
 

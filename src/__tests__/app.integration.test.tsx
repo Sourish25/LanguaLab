@@ -163,6 +163,12 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.type(screen.getByLabelText(/Confirm New Password/i), 'OakTchNew#99');
     await user.click(screen.getByRole('button', { name: /Update Password/i }));
     expect(screen.getByText(/Password updated for TCH-00042-1/i)).toBeInTheDocument();
+
+    // Native dialog close (light-dismiss) must sync React state so the modal can be reopened
+    const pwDialog = document.querySelector('dialog.modal-dialog') as HTMLDialogElement;
+    fireEvent(pwDialog, new Event('close'));
+    await user.click(screen.getByRole('button', { name: /^Change password$/i }));
+    expect(screen.getByRole('heading', { name: /Change Password/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Close/i }));
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -738,5 +744,31 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('tab', { name: /Student Reports & Remarks/i }));
     expect(screen.getByText('Read by student')).toBeInTheDocument();
     expect(screen.getByText('Unread')).toBeInTheDocument();
+
+    // Another teacher in the same institute (TCH-00001-2) must NOT see STU-00001-1-1's attempts or remarks
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
+    await signInWithId(user, 'TCH-00001-2', 'Teacher#00002');
+    expect(screen.getByRole('tab', { name: /Student Reports & Remarks \(0\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Student Reports & Remarks/i }));
+    expect(screen.getByText(/No Student Submissions Yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Grammar Progressive Practice/i)).not.toBeInTheDocument();
+  });
+
+  it('shows accurate unlocked counts and progressive pool notices in AssessmentsView without exposing difficulty tags', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await signInAsDemoStudent(user);
+
+    const nav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(nav).getByRole('button', { name: /Assessments/i }));
+
+    await user.click(screen.getByRole('checkbox', { name: /Vocabulary/i }));
+    await user.click(screen.getByRole('checkbox', { name: /Listening/i }));
+    await user.click(screen.getByRole('checkbox', { name: /Reading/i }));
+    expect(screen.getByText(/Unlocked in current stage\(s\): 9 · Total bank: 26/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Launch Progressive Practice \(12 Requested\)/i }));
+    expect(screen.getByText(/Progressive pool notice:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Selected 9 of 12 requested questions/i)).toBeInTheDocument();
   });
 });

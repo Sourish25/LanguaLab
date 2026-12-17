@@ -78,6 +78,7 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
       if (elapsed >= HOLD_REQUIRED_MS) {
         stopHoldCheck(false);
         setHumanVerified(true);
+        setFailedAttempts(0);
         setErrorState(null);
         playSound('success');
       }

@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { ACTIVE_SKILLS, computeAttemptStatuses, SKILL_META } from '../domain/levels';
-import { countAvailableByDifficulty } from '../domain/picker';
+import {
+  countAvailableByDifficulty,
+  getActiveProgressiveDifficulty,
+} from '../domain/picker';
 import { playSound } from '../domain/soundFx';
 import type {
   ActiveSkill,
@@ -48,10 +51,44 @@ export function AssessmentsView({
     state.seenQuestionIds,
     true,
   );
-  const availableTotalUnseen =
-    available.easy.unseen + available.medium.unseen + available.hard.unseen;
   const availableTotalBank =
     available.easy.total + available.medium.total + available.hard.total;
+  const unlockedForSelectedSkills = useMemo(() => {
+    let count = 0;
+    for (const skill of selectedSkills) {
+      const activeDiff = getActiveProgressiveDifficulty(
+        state.bank,
+        skill,
+        state.skillStats[skill],
+        state.mistakes,
+      );
+      if (activeDiff !== null) {
+        const correctSet = new Set(state.skillStats[skill].correctIds);
+        const unresolvedSet = new Set(
+          state.mistakes
+            .filter((m) => m.skill === skill && m.status === 'unresolved')
+            .map((m) => m.questionId),
+        );
+        count += state.bank.filter(
+          (q) =>
+            q.skill === skill &&
+            q.difficulty === activeDiff &&
+            (!correctSet.has(q.id) || unresolvedSet.has(q.id)),
+        ).length;
+      } else {
+        for (const reviewDiff of ['hard', 'medium', 'easy'] as const) {
+          const reviewCount = state.bank.filter(
+            (q) => q.skill === skill && q.difficulty === reviewDiff,
+          ).length;
+          if (reviewCount > 0) {
+            count += reviewCount;
+            break;
+          }
+        }
+      }
+    }
+    return count;
+  }, [selectedSkills, state.bank, state.skillStats, state.mistakes]);
   const attemptReports = useMemo(
     () => computeAttemptStatuses(state.attempts, state.mistakes),
     [state.attempts, state.mistakes],
@@ -289,7 +326,7 @@ export function AssessmentsView({
             className="field-hint"
             style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
           >
-            Unseen questions across selected skills: {availableTotalUnseen} / {availableTotalBank}
+            Unlocked in current stage(s): {unlockedForSelectedSkills} · Total bank: {availableTotalBank}
           </span>
 
           <fieldset

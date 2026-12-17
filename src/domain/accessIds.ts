@@ -534,6 +534,13 @@ export function provisionInstituteAccounts(
     if (err) return { error: `Student password: ${err}` };
   }
 
+  const existingInst = existingInstitutes.find((inst) => inst.id === instCode);
+  if (existingInst && existingInst.name.trim().toLowerCase() !== cleanName.toLowerCase()) {
+    return {
+      error: `Institute code "${instCode}" is already registered to "${existingInst.name}". Use a different institute code or enter the matching institution name to add seats.`,
+    };
+  }
+
   let workingAccessIds = [...existingAccessIds];
   const receipts: ProvisionedAccountReceipt[] = [];
 
@@ -575,7 +582,6 @@ export function provisionInstituteAccounts(
   }
 
   const totalAddedStudents = input.teacherCount * input.studentsPerTeacher;
-  const existingInst = existingInstitutes.find((inst) => inst.id === instCode);
   const updatedInstitute: InstituteRecord = existingInst
     ? {
         ...existingInst,

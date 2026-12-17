@@ -24,6 +24,9 @@ export function PasswordChangeDialog({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -49,6 +52,48 @@ export function PasswordChangeDialog({
       }
     }
   }, [open]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    // Sync React state when closedby="any" light-dismisses the native dialog directly.
+    const handleNativeClose = () => {
+      onCloseRef.current();
+    };
+    dialog.addEventListener('close', handleNativeClose);
+
+    // Fallback light-dismiss for browsers without HTMLDialogElement.prototype.closedBy (e.g., Safari).
+    const handleBackdropClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const insideContent =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!insideContent) {
+        if (typeof dialog.close === 'function' && dialog.open) {
+          dialog.close();
+        } else {
+          dialog.removeAttribute('open');
+          onCloseRef.current();
+        }
+      }
+    };
+    const needsClosedByFallback =
+      typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype);
+    if (needsClosedByFallback) {
+      dialog.addEventListener('click', handleBackdropClick);
+    }
+
+    return () => {
+      dialog.removeEventListener('close', handleNativeClose);
+      if (needsClosedByFallback) {
+        dialog.removeEventListener('click', handleBackdropClick);
+      }
+    };
+  }, []);
 
   const handleClose = () => {
     playSound('click');

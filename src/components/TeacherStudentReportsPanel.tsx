@@ -29,7 +29,6 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 interface StudentSummary {
   studentId: string;
   displayName: string;
-  handle: string;
   attempts: TestAttempt[];
   totalQuestions: number;
   totalCorrect: number;
@@ -174,7 +173,6 @@ export function TeacherStudentReportsPanel({
       return {
         studentId: student.studentId,
         displayName: student.displayName,
-        handle: '',
         attempts,
         totalQuestions,
         totalCorrect,
@@ -214,19 +212,32 @@ export function TeacherStudentReportsPanel({
         })
         .join(' ');
       const msgTexts = s.messages.map((m) => m.message).join(' ');
-      const haystack = `${s.studentId} ${s.displayName} ${s.handle} ${attemptText} ${msgTexts}`.toLowerCase();
+      const haystack = `${s.studentId} ${s.displayName} ${attemptText} ${msgTexts}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [studentSummaries, normalizedQuery]);
 
+  const scopedAttempts = useMemo(
+    () =>
+      state.attempts.filter(
+        (a) => !a.studentId || assignedIdSet.has(normalizeAccessId(a.studentId)),
+      ),
+    [state.attempts, assignedIdSet],
+  );
+
+  const scopedMessages = useMemo(
+    () =>
+      (state.teacherMessages ?? []).filter((m) =>
+        assignedIdSet.has(normalizeAccessId(m.studentId)),
+      ),
+    [state.teacherMessages, assignedIdSet],
+  );
+
   const visibleAttempts = useMemo(() => {
-    const scopedToTeacher = state.attempts.filter(
-      (a) => !a.studentId || assignedIdSet.has(normalizeAccessId(a.studentId)),
-    );
     const base =
       selectedStudentId === 'all'
-        ? scopedToTeacher.slice().reverse()
-        : scopedToTeacher
+        ? scopedAttempts.slice().reverse()
+        : scopedAttempts
             .filter((a) => a.studentId && normalizeAccessId(a.studentId) === selectedStudentId)
             .slice()
             .reverse();
@@ -239,30 +250,27 @@ export function TeacherStudentReportsPanel({
       const haystack = `${a.assignmentTitle} ${a.studentId ?? ''} ${a.studentName ?? ''} ${detailText}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [state.attempts, assignedIdSet, selectedStudentId, normalizedQuery]);
+  }, [scopedAttempts, selectedStudentId, normalizedQuery]);
 
   const visibleMessages = useMemo(() => {
-    const all = (state.teacherMessages ?? []).filter((m) =>
-      assignedIdSet.has(normalizeAccessId(m.studentId)),
-    );
     const scoped =
       selectedStudentId === 'all'
-        ? all
-        : all.filter((m) => normalizeAccessId(m.studentId) === selectedStudentId);
+        ? scopedMessages
+        : scopedMessages.filter((m) => normalizeAccessId(m.studentId) === selectedStudentId);
     if (!normalizedQuery) return scoped;
     return scoped.filter((m) => {
       const haystack = `${m.studentId} ${m.studentName} ${m.kind} ${m.message} ${m.assignmentTitle ?? ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [state.teacherMessages, assignedIdSet, selectedStudentId, normalizedQuery]);
+  }, [scopedMessages, selectedStudentId, normalizedQuery]);
 
   const totalTimedQuestions = useMemo(
     () =>
-      state.attempts.reduce(
+      scopedAttempts.reduce(
         (acc, a) => acc + (a.questionDetails?.length ?? a.questionIds.length),
         0,
       ),
-    [state.attempts],
+    [scopedAttempts],
   );
 
   const handleQuickCompose = (studentId: string, kind: TeacherMessageKind) => {
@@ -361,7 +369,7 @@ export function TeacherStudentReportsPanel({
         </div>
         <div className="section-pill-row">
           <span>Submitted Assessments</span>
-          <strong>{state.attempts.length}</strong>
+          <strong>{scopedAttempts.length}</strong>
         </div>
         <div className="section-pill-row">
           <span>Questions Timed</span>
@@ -369,7 +377,7 @@ export function TeacherStudentReportsPanel({
         </div>
         <div className="section-pill-row">
           <span>Remarks &amp; Warnings Sent</span>
-          <strong>{(state.teacherMessages ?? []).length}</strong>
+          <strong>{scopedMessages.length}</strong>
         </div>
       </div>
 

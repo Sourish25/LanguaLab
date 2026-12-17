@@ -5,6 +5,7 @@ import {
   generateNextStudentId,
   getStudentsForTeacher,
   getTeacherSeatUsage,
+  normalizeAccessId,
   parseAccessId,
 } from '../domain/accessIds';
 import type { SendTeacherMessagePayload } from '../domain/actions';
@@ -299,6 +300,15 @@ export function TeacherStudio({
     () => getStudentsForTeacher(state.accessIds, currentTeacherId),
     [state.accessIds, currentTeacherId],
   );
+  const assignedStudentIdSet = useMemo(
+    () => new Set(assignedStudents.map((s) => normalizeAccessId(s.id))),
+    [assignedStudents],
+  );
+  const currentInstitute = useMemo(() => {
+    const instId = parsedTeacher?.instituteId;
+    if (!instId) return undefined;
+    return (state.institutes ?? []).find((inst) => inst.id === instId);
+  }, [state.institutes, parsedTeacher?.instituteId]);
   const teacherSeatUsage = useMemo(
     () => getTeacherSeatUsage(state.accessIds, currentTeacherId),
     [state.accessIds, currentTeacherId],
@@ -501,7 +511,7 @@ export function TeacherStudio({
       title: assignTitle.trim(),
       description:
         assignDescription.trim() ||
-        `Teacher-published 3-section assignment (${sec1Count} ${sec1Diff}, ${sec2Count} ${sec2Diff}, ${sec3Count} ${sec3Diff}).`,
+        `Teacher-published 3-section assignment (Section 1: ${sec1Count} Qs, Section 2: ${sec2Count} Qs, Section 3: ${sec3Count} Qs).`,
       skills: assignSkills,
       sections: [
         { sectionNumber: 1, label: 'Section 1', difficulty: sec1Diff, questionCount: sec1Count },
@@ -1193,13 +1203,23 @@ export function TeacherStudio({
     );
   }, [state.writingPrompts, normalizedQuery]);
 
+  const teacherScopedAttempts = useMemo(
+    () =>
+      state.attempts.filter(
+        (a) => !a.studentId || assignedStudentIdSet.has(normalizeAccessId(a.studentId)),
+      ),
+    [state.attempts, assignedStudentIdSet],
+  );
+
   const filteredWritingSubmissions = useMemo(() => {
-    const list = state.writingSubmissions ?? [];
+    const list = (state.writingSubmissions ?? []).filter(
+      (s) => !s.studentId || assignedStudentIdSet.has(normalizeAccessId(s.studentId)),
+    );
     if (!normalizedQuery) return list;
     return list.filter((s) =>
       `${s.topic} ${s.studentName} ${s.studentId ?? ''} ${s.responseText}`.toLowerCase().includes(normalizedQuery),
     );
-  }, [state.writingSubmissions, normalizedQuery]);
+  }, [state.writingSubmissions, assignedStudentIdSet, normalizedQuery]);
 
   const filteredSpeakingParagraphs = useMemo(() => {
     const list = state.speakingParagraphs ?? [];
@@ -1210,12 +1230,14 @@ export function TeacherStudio({
   }, [state.speakingParagraphs, normalizedQuery]);
 
   const filteredSpeakingAttempts = useMemo(() => {
-    const list = state.speakingAttempts ?? [];
+    const list = (state.speakingAttempts ?? []).filter(
+      (a) => !a.studentId || assignedStudentIdSet.has(normalizeAccessId(a.studentId)),
+    );
     if (!normalizedQuery) return list;
     return list.filter((a) =>
       `${a.title} ${a.topic} ${a.studentName} ${a.studentId ?? ''} ${a.spokenTranscript}`.toLowerCase().includes(normalizedQuery),
     );
-  }, [state.speakingAttempts, normalizedQuery]);
+  }, [state.speakingAttempts, assignedStudentIdSet, normalizedQuery]);
 
   const isEditing = editingQuestionId !== null;
 
@@ -1225,7 +1247,10 @@ export function TeacherStudio({
         <div className="page-title-block">
           <h1>Teacher Studio</h1>
           <p className="page-subtitle">
-            {state.classroomName} · {state.bank.length} bank questions
+            {currentInstitute
+              ? `${currentInstitute.name} (${currentInstitute.id})`
+              : state.classroomName}{' '}
+            · {state.bank.length} bank questions
           </p>
         </div>
 
@@ -1447,7 +1472,7 @@ export function TeacherStudio({
               onChangeTab('students');
             }}
           >
-            Student Reports &amp; Remarks ({state.attempts.length})
+            Student Reports &amp; Remarks ({teacherScopedAttempts.length})
           </button>
         </div>
 
@@ -1816,7 +1841,13 @@ export function TeacherStudio({
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              onClick={() => onRemoveAccessId(cred.id)}
+                              onClick={() => {
+                                if (resetTargetId === cred.id) {
+                                  setResetTargetId(null);
+                                  setResetPasswordInput('');
+                                }
+                                onRemoveAccessId(cred.id);
+                              }}
                             >
                               Revoke
                             </button>

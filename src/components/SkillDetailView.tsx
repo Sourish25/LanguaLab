@@ -466,8 +466,12 @@ export function SkillDetailView({
 
           {visibleTopics.length === 0 ? (
             <div className="empty-state-box">
-              <h3>No Topics Match Search</h3>
-              <p className="muted-copy">Clear your search filter to inspect all {detail.label} topics.</p>
+              <h3>{detail.totalCount === 0 ? 'No Questions Published Yet' : 'No Topics Match Search'}</h3>
+              <p className="muted-copy">
+                {detail.totalCount === 0
+                  ? `Ask your teacher to add ${detail.label} questions in Teacher Studio.`
+                  : `Clear your search filter to inspect all ${detail.label} topics.`}
+              </p>
             </div>
           ) : (
             <ul className="section-breakdown-list">

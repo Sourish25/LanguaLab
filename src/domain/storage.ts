@@ -35,12 +35,15 @@ export function loadSession(): UserSession | null {
         ? parsed.accessId.trim().toUpperCase()
         : undefined;
 
+    const parsedId = accessId ? parseAccessId(accessId) : null;
+    if (accessId && !parsedId) {
+      return null;
+    }
+
     const handle =
       typeof parsed.handle === 'string' && parsed.handle.trim().length > 0
         ? parsed.handle.trim()
         : undefined;
-
-    const parsedId = accessId ? parseAccessId(accessId) : null;
     const instituteId =
       typeof parsed.instituteId === 'string' && parsed.instituteId.trim().length > 0
         ? parsed.instituteId.trim().toUpperCase()
