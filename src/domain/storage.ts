@@ -1,6 +1,7 @@
 import {
   DEFAULT_ACCESS_IDS,
   DEFAULT_INSTITUTES,
+  DEMO_ADMIN_PASSWORD,
   DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_PASSWORD,
   hashPassword,
@@ -20,7 +21,9 @@ export function loadSession(): UserSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserSession>;
     if (typeof parsed !== 'object' || parsed === null) return null;
-    if (parsed.role !== 'student' && parsed.role !== 'teacher') return null;
+    if (parsed.role !== 'admin' && parsed.role !== 'student' && parsed.role !== 'teacher') {
+      return null;
+    }
     if (typeof parsed.displayName !== 'string' || parsed.displayName.trim().length === 0) {
       return null;
     }
@@ -36,7 +39,10 @@ export function loadSession(): UserSession | null {
         : undefined;
 
     const parsedId = accessId ? parseAccessId(accessId) : null;
-    if (accessId && !parsedId) {
+    if (accessId && (!parsedId || parsedId.role !== parsed.role)) {
+      return null;
+    }
+    if (parsed.role === 'admin' && !parsedId) {
       return null;
     }
 
@@ -137,7 +143,11 @@ export function loadWorkspaceState(): LoadStateResult {
         typeof item.passwordHash === 'string' && item.passwordHash.startsWith('sha256:')
           ? item.passwordHash
           : hashPassword(
-              item.role === 'teacher' ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
+              item.role === 'admin'
+                ? DEMO_ADMIN_PASSWORD
+                : item.role === 'teacher'
+                  ? DEMO_TEACHER_PASSWORD
+                  : DEMO_STUDENT_PASSWORD,
               parsedCred.id,
             );
       validHierarchicalIds.push({

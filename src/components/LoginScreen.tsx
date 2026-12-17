@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   authenticateAccessCredential,
   normalizeAccessId,
-  normalizeInstituteCode,
-  type ProvisionedAccountReceipt,
-  type ProvisionInstituteInput,
 } from '../domain/accessIds';
-import { detectAutomationSignals } from '../domain/antiAi';
+import {
+  detectAutomationSignals,
+  evaluateLoginInteractionSignals,
+  isUntrustedBrowserEvent,
+} from '../domain/antiAi';
 import { playSound } from '../domain/soundFx';
 import type { LanguaLabState, UserSession } from '../types/domain';
 import { BrandSealIcon, EyeIcon, EyeOffIcon, ShieldIcon } from './Icons';
@@ -14,9 +15,6 @@ import { BrandSealIcon, EyeIcon, EyeOffIcon, ShieldIcon } from './Icons';
 export interface LoginScreenProps {
   state: LanguaLabState;
   onSignIn: (session: UserSession) => void;
-  onProvisionInstitute: (
-    input: ProvisionInstituteInput,
-  ) => { receipts: ProvisionedAccountReceipt[] } | { error: string };
 }
 
 interface LoginErrorState {
@@ -24,34 +22,33 @@ interface LoginErrorState {
   message: string;
 }
 
-const HOLD_REQUIRED_MS = 1200;
+const HOLD_REQUIRED_MS = 1000;
 
-export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScreenProps) {
-  const [authTab, setAuthTab] = useState<'signin' | 'provision'>('signin');
+export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
   const [accessIdInput, setAccessIdInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [displayName, setDisplayName] = useState('');
   const [trapField, setTrapField] = useState('');
   const [errorState, setErrorState] = useState<LoginErrorState | null>(null);
 
-  const [instName, setInstName] = useState('');
-  const [instCode, setInstCode] = useState('00002');
-  const [teacherCountInput, setTeacherCountInput] = useState('1');
-  const [studentsPerTeacherInput, setStudentsPerTeacherInput] = useState('3');
-  const [provTeacherPassword, setProvTeacherPassword] = useState('');
-  const [provStudentPassword, setProvStudentPassword] = useState('');
-  const [provError, setProvError] = useState<string | null>(null);
-  const [provReceipts, setProvReceipts] = useState<ProvisionedAccountReceipt[] | null>(null);
-  const [copiedReceipt, setCopiedReceipt] = useState(false);
-
-  const [automationReport] = useState(() => detectAutomationSignals());
+  const [automationReport, setAutomationReport] = useState(() => detectAutomationSignals());
   const [gateActive, setGateActive] = useState(() => automationReport.detected);
+  const [gateReason, setGateReason] = useState(
+    () => automationReport.reasons[0] ?? 'Human presence verification required',
+  );
   const [humanVerified, setHumanVerified] = useState(() => !automationReport.detected);
+  const gateClearedInSessionRef = useRef<boolean>(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [holdProgress, setHoldProgress] = useState(0);
   const holdTimerRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
+
+  const mountMsRef = useRef<number>(Date.now());
+  const idKeystrokesRef = useRef<number>(0);
+  const pwKeystrokesRef = useRef<number>(0);
+  const idPastedRef = useRef<boolean>(false);
+  const pwPastedRef = useRef<boolean>(false);
+  const untrustedInputRef = useRef<boolean>(false);
 
   const stopHoldCheck = (resetProgress = true) => {
     if (holdTimerRef.current !== null) {
@@ -77,6 +74,8 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
       setHoldProgress(pct);
       if (elapsed >= HOLD_REQUIRED_MS) {
         stopHoldCheck(false);
+        gateClearedInSessionRef.current = true;
+        untrustedInputRef.current = false;
         setHumanVerified(true);
         setFailedAttempts(0);
         setErrorState(null);
@@ -97,24 +96,12 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
       return;
     }
 
-    if (gateActive && !humanVerified) {
-      playSound('error');
-      setErrorState({
-        field: 'security',
-        message:
-          'Automated browser environment detected. Complete the human hold verification above before signing in.',
-      });
-      return;
-    }
-
     const normalizedId = normalizeAccessId(accessIdInput);
-    const trimmedName = displayName.trim();
-
     if (!normalizedId) {
       playSound('error');
       setErrorState({
         field: 'accessId',
-        message: 'Enter your Student or Teacher ID before signing in.',
+        message: 'Enter your Access ID before signing in.',
       });
       return;
     }
@@ -128,12 +115,73 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
       return;
     }
 
+    const liveAutomation = detectAutomationSignals();
+    const submitIsUntrusted = isUntrustedBrowserEvent(event.nativeEvent);
+    const interactionSignals = evaluateLoginInteractionSignals({
+      accessIdValue: accessIdInput,
+      passwordValue: passwordInput,
+      idKeystrokes: idKeystrokesRef.current,
+      pwKeystrokes: pwKeystrokesRef.current,
+      idPasted: idPastedRef.current,
+      pwPasted: pwPastedRef.current,
+      submitTrusted: !submitIsUntrusted && !untrustedInputRef.current,
+      elapsedSinceMountMs: Date.now() - mountMsRef.current,
+    });
+
+    if (gateActive && !humanVerified) {
+      playSound('error');
+      setErrorState({
+        field: 'security',
+        message:
+          'Automated activity detected. Complete the human hold verification above before signing in.',
+      });
+      return;
+    }
+
+    if (submitIsUntrusted) {
+      setGateReason('Untrusted programmatic form submission detected');
+      setGateActive(true);
+      setHumanVerified(false);
+      gateClearedInSessionRef.current = false;
+      setHoldProgress(0);
+      playSound('error');
+      setErrorState({
+        field: 'security',
+        message:
+          'Automated form click rejected. Verify human presence and click Sign In manually.',
+      });
+      return;
+    }
+
+    const suspiciousTrigger =
+      liveAutomation.detected || interactionSignals.detected || untrustedInputRef.current;
+
+    if (!gateClearedInSessionRef.current && suspiciousTrigger) {
+      const nextReason =
+        liveAutomation.reasons[0] ??
+        interactionSignals.reasons[0] ??
+        'Untrusted scripted input detected';
+      setAutomationReport(liveAutomation);
+      setGateReason(nextReason);
+      setGateActive(true);
+      setHumanVerified(false);
+      setHoldProgress(0);
+      playSound('error');
+      setErrorState({
+        field: 'security',
+        message:
+          'Automated or zero-keystroke form fill detected. Complete the human hold verification above before signing in.',
+      });
+      return;
+    }
+
     const authResult = authenticateAccessCredential(state.accessIds, normalizedId, passwordInput);
     if (!authResult.ok) {
       const nextFailures = failedAttempts + 1;
       setFailedAttempts(nextFailures);
       if (nextFailures >= 3) {
         setGateActive(true);
+        setGateReason('Repeated invalid sign-in attempts detected');
         setHumanVerified(false);
         setHoldProgress(0);
       }
@@ -152,79 +200,9 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
       accessId: authResult.credential.id,
       instituteId: authResult.credential.instituteId,
       teacherCode: authResult.credential.teacherCode,
-      displayName: trimmedName || authResult.credential.label,
+      displayName: authResult.credential.label,
       signedInAt: new Date().toISOString(),
     });
-  };
-
-  const handleProvisionSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    setProvError(null);
-    setProvReceipts(null);
-    setCopiedReceipt(false);
-
-    const parsedTeacherCount = Number(teacherCountInput);
-    const parsedStudentCount = Number(studentsPerTeacherInput);
-    if (!Number.isInteger(parsedTeacherCount) || parsedTeacherCount < 1 || parsedTeacherCount > 20) {
-      playSound('error');
-      setProvError('Enter a whole number between 1 and 20 for Teacher IDs to provision.');
-      return;
-    }
-    if (!Number.isInteger(parsedStudentCount) || parsedStudentCount < 1 || parsedStudentCount > 50) {
-      playSound('error');
-      setProvError('Enter a whole number between 1 and 50 for Student IDs per teacher.');
-      return;
-    }
-
-    const result = onProvisionInstitute({
-      instituteId: normalizeInstituteCode(instCode),
-      instituteName: instName,
-      teacherCount: parsedTeacherCount,
-      studentsPerTeacher: parsedStudentCount,
-      teacherPassword: provTeacherPassword || undefined,
-      studentPassword: provStudentPassword || undefined,
-    });
-
-    if ('error' in result) {
-      playSound('error');
-      setProvError(result.error);
-      return;
-    }
-
-    playSound('success');
-    setProvReceipts(result.receipts);
-  };
-
-  const handleCopyReceipts = async () => {
-    if (!provReceipts) return;
-    const text = provReceipts
-      .map(
-        (r) =>
-          `${r.role.toUpperCase()} | ${r.id} | Password: ${r.password}${
-            r.assignedTeacherId ? ` | Teacher: ${r.assignedTeacherId}` : ''
-          }`,
-      )
-      .join('\n');
-    try {
-      await navigator.clipboard?.writeText(text);
-      setCopiedReceipt(true);
-      window.setTimeout(() => setCopiedReceipt(false), 1800);
-    } catch {
-      setCopiedReceipt(false);
-    }
-  };
-
-  const handleAuthTabKeyDown = (
-    event: React.KeyboardEvent,
-    current: 'signin' | 'provision',
-  ) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault();
-      const next = current === 'signin' ? 'provision' : 'signin';
-      setAuthTab(next);
-      playSound('click');
-      document.getElementById(`auth-tab-${next}`)?.focus();
-    }
   };
 
   return (
@@ -243,395 +221,235 @@ export function LoginScreen({ state, onSignIn, onProvisionInstitute }: LoginScre
 
       <main id="main-content" className="login-hero-grid" tabIndex={-1}>
         <section className="login-card" aria-labelledby="login-heading">
-          <div className="tablist-bar" role="tablist" aria-label="Authentication mode">
-            <button
-              type="button"
-              role="tab"
-              id="auth-tab-signin"
-              aria-controls="auth-panel-signin"
-              className="tab-btn"
-              aria-selected={authTab === 'signin'}
-              tabIndex={authTab === 'signin' ? 0 : -1}
-              onKeyDown={(e) => handleAuthTabKeyDown(e, 'signin')}
-              onClick={() => {
-                playSound('click');
-                setAuthTab('signin');
-              }}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="auth-tab-provision"
-              aria-controls="auth-panel-provision"
-              className="tab-btn"
-              aria-selected={authTab === 'provision'}
-              tabIndex={authTab === 'provision' ? 0 : -1}
-              onKeyDown={(e) => handleAuthTabKeyDown(e, 'provision')}
-              onClick={() => {
-                playSound('click');
-                setAuthTab('provision');
-              }}
-            >
-              Provision Institute IDs
-            </button>
+          <div>
+            <h1 id="login-heading">Sign In to LanguaLab</h1>
+            <p className="page-subtitle" style={{ marginTop: '6px' }}>
+              Enter your assigned Student, Teacher, or Admin ID and password.
+            </p>
           </div>
 
-          {authTab === 'signin' ? (
-            <div id="auth-panel-signin" role="tabpanel" aria-labelledby="auth-tab-signin" className="stack-md">
-              <div>
-                <h1 id="login-heading">Sign In to LanguaLab</h1>
-                <p className="page-subtitle" style={{ marginTop: '6px' }}>
-                  Enter your institution-assigned Teacher ID (TCH-INSTITUTE-TEACHER) or Student ID
-                  (STU-INSTITUTE-TEACHER-STUDENT) and password.
-                </p>
-              </div>
-
-              {gateActive && (
-                <div className="human-gate-card" role="region" aria-label="Human presence verification">
-                  <div className="row-between">
-                    <strong
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        color: humanVerified
-                          ? 'var(--accent-lime-text)'
-                          : 'var(--accent-orange-text)',
-                      }}
-                    >
-                      <ShieldIcon size={16} />
-                      <span>
-                        {humanVerified
-                          ? 'Human Presence Confirmed'
-                          : automationReport.detected
-                            ? 'Automated Browser Detected'
-                            : 'Human Verification Required'}
-                      </span>
-                    </strong>
-                    <span
-                      className={`status-tag ${
-                        humanVerified ? 'status-tag-passed' : 'status-tag-blocked'
-                      }`}
-                    >
-                      {humanVerified ? 'Verified' : 'Gate Active'}
-                    </span>
-                  </div>
-                  {!humanVerified && (
-                    <>
-                      <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                        {automationReport.detected
-                          ? `Autonomous navigation is restricted on LanguaLab (${automationReport.reasons[0]}). Press and hold the button until verification completes.`
-                          : 'Repeated invalid sign-in attempts detected. Press and hold the button until verification completes.'}
-                      </p>
-                      <button
-                        type="button"
-                        className="hold-verify-btn"
-                        onPointerDown={startHoldCheck}
-                        onPointerUp={() => stopHoldCheck(true)}
-                        onPointerLeave={() => stopHoldCheck(true)}
-                        onPointerCancel={() => stopHoldCheck(true)}
-                        onKeyDown={(e) => {
-                          if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-                            e.preventDefault();
-                            startHoldCheck();
-                          }
-                        }}
-                        onKeyUp={(e) => {
-                          if (e.key === ' ' || e.key === 'Enter') {
-                            stopHoldCheck(true);
-                          }
-                        }}
-                      >
-                        {holdProgress > 0 && (
-                          <span
-                            className="hold-verify-fill"
-                            style={{ width: `${holdProgress}%` }}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="hold-verify-label">
-                          {holdProgress > 0
-                            ? `Verifying (${holdProgress}%)...`
-                            : 'Hold to Verify Human Access'}
-                        </span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} noValidate className="stack-md">
-                <div className="sr-honeypot" aria-hidden="true">
-                  <label htmlFor="login-org-website">Organization website</label>
-                  <input
-                    id="login-org-website"
-                    name="organization_website"
-                    type="text"
-                    tabIndex={-1}
-                    autoComplete="off"
-                    value={trapField}
-                    onChange={(e) => setTrapField(e.target.value)}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="login-access-id">Student or Teacher ID</label>
-                  <span id="login-access-id-hint" className="field-hint">
-                    Format: TCH-00001-1 (Teacher) or STU-00001-1-1 (Student assigned to Teacher 1).
+          {gateActive && (
+            <div className="human-gate-card" role="region" aria-label="Human presence verification">
+              <div className="row-between">
+                <strong
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    color: humanVerified
+                      ? 'var(--accent-lime-text)'
+                      : 'var(--accent-orange-text)',
+                  }}
+                >
+                  <ShieldIcon size={16} />
+                  <span>
+                    {humanVerified
+                      ? 'Human Presence Confirmed'
+                      : automationReport.detected
+                        ? 'Automated Browser Detected'
+                        : 'Human Verification Required'}
                   </span>
-                  <input
-                    id="login-access-id"
-                    name="username"
-                    type="text"
-                    className="field-control"
-                    value={accessIdInput}
-                    onChange={(e) => {
-                      setAccessIdInput(e.target.value);
-                      if (errorState?.field === 'accessId') setErrorState(null);
-                    }}
-                    placeholder="e.g., STU-00001-1-1 or TCH-00001-1"
-                    autoComplete="username"
-                    spellCheck={false}
-                    autoCapitalize="characters"
-                    autoCorrect="off"
-                    enterKeyHint="next"
-                    aria-describedby={
-                      errorState?.field === 'accessId'
-                        ? 'login-access-id-hint login-form-error'
-                        : 'login-access-id-hint'
-                    }
-                    aria-invalid={errorState?.field === 'accessId' ? true : undefined}
-                    required
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="login-password">Password</label>
-                  <div className="password-input-wrap">
-                    <input
-                      id="login-password"
-                      name="password"
-                      type={showPassword ? 'text' : 'password'}
-                      className="field-control"
-                      value={passwordInput}
-                      onChange={(e) => {
-                        setPasswordInput(e.target.value);
-                        if (errorState?.field === 'password') setErrorState(null);
-                      }}
-                      placeholder="Enter your password"
-                      autoComplete="current-password"
-                      enterKeyHint="done"
-                      aria-describedby={
-                        errorState?.field === 'password' ? 'login-form-error' : undefined
-                      }
-                      aria-invalid={errorState?.field === 'password' ? true : undefined}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="password-toggle-btn"
-                      aria-pressed={showPassword}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      onClick={() => {
-                        playSound('click');
-                        setShowPassword((prev) => !prev);
-                      }}
-                    >
-                      {showPassword ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
-                      <span>{showPassword ? 'Hide' : 'Show'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="field-group">
-                  <label htmlFor="login-display-name">Display Name (Optional)</label>
-                  <input
-                    id="login-display-name"
-                    name="fullname"
-                    type="text"
-                    className="field-control"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g., Maya Patel"
-                    autoComplete="name"
-                    enterKeyHint="done"
-                  />
-                </div>
-
-                {errorState && (
-                  <div id="login-form-error" role="alert" className="alert-inline-error">
-                    {errorState.message}
-                  </div>
-                )}
-
-                <button type="submit" className="btn btn-primary">
-                  Sign In
-                </button>
-
-                <details className="forgot-password-note">
-                  <summary>Forgot password?</summary>
-                  <p className="muted-copy" style={{ marginTop: '8px', fontSize: '0.84rem' }}>
-                    Students can ask their assigned teacher to reset their password inside Teacher
-                    Studio. Teachers can re-provision credentials or change their password after
-                    signing in.
-                  </p>
-                </details>
-              </form>
-            </div>
-          ) : (
-            <div
-              id="auth-panel-provision"
-              role="tabpanel"
-              aria-labelledby="auth-tab-provision"
-              className="stack-md"
-            >
-              <div>
-                <h1 id="login-heading">Provision Institute IDs</h1>
-                <p className="page-subtitle" style={{ marginTop: '6px' }}>
-                  Register an institution code, create Teacher IDs (TCH-INST-TCH), and allocate
-                  assigned Student IDs (STU-INST-TCH-STU) with passwords.
-                </p>
+                </strong>
+                <span
+                  className={`status-tag ${
+                    humanVerified ? 'status-tag-passed' : 'status-tag-blocked'
+                  }`}
+                >
+                  {humanVerified ? 'Verified' : 'Gate Active'}
+                </span>
               </div>
-
-              <form onSubmit={handleProvisionSubmit} noValidate className="stack-md">
-                <div className="responsive-two-col">
-                  <div className="field-group">
-                    <label htmlFor="prov-inst-name">Institution Name</label>
-                    <input
-                      id="prov-inst-name"
-                      type="text"
-                      className="field-control"
-                      value={instName}
-                      onChange={(e) => setInstName(e.target.value)}
-                      placeholder="e.g., Oakridge Academy"
-                      required
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="prov-inst-code">Institute Code</label>
-                    <input
-                      id="prov-inst-code"
-                      type="text"
-                      className="field-control"
-                      value={instCode}
-                      onChange={(e) => setInstCode(e.target.value)}
-                      placeholder="e.g., 00002"
-                      spellCheck={false}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="responsive-two-col">
-                  <div className="field-group">
-                    <label htmlFor="prov-teacher-count">Teacher IDs to Provision</label>
-                    <input
-                      id="prov-teacher-count"
-                      type="number"
-                      min={1}
-                      max={20}
-                      className="field-control"
-                      value={teacherCountInput}
-                      onChange={(e) => setTeacherCountInput(e.target.value)}
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="prov-student-count">Student IDs per Teacher</label>
-                    <input
-                      id="prov-student-count"
-                      type="number"
-                      min={1}
-                      max={50}
-                      className="field-control"
-                      value={studentsPerTeacherInput}
-                      onChange={(e) => setStudentsPerTeacherInput(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="responsive-two-col">
-                  <div className="field-group">
-                    <label htmlFor="prov-teacher-password">Teacher Password (Optional)</label>
-                    <input
-                      id="prov-teacher-password"
-                      type="password"
-                      className="field-control"
-                      value={provTeacherPassword}
-                      onChange={(e) => setProvTeacherPassword(e.target.value)}
-                      placeholder="Auto-generates if blank (min 6)"
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="prov-student-password">Student Password (Optional)</label>
-                    <input
-                      id="prov-student-password"
-                      type="password"
-                      className="field-control"
-                      value={provStudentPassword}
-                      onChange={(e) => setProvStudentPassword(e.target.value)}
-                      placeholder="Auto-generates if blank (min 6)"
-                      autoComplete="new-password"
-                    />
-                  </div>
-                </div>
-
-                {provError && (
-                  <div role="alert" className="alert-inline-error">
-                    {provError}
-                  </div>
-                )}
-
-                <button type="submit" className="btn btn-primary">
-                  Provision Teacher &amp; Student IDs
-                </button>
-              </form>
-
-              {provReceipts && (
-                <div className="provisioning-receipt" role="status">
-                  <div className="row-between">
-                    <strong>Provisioned {provReceipts.length} Account(s)</strong>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleCopyReceipts}
-                    >
-                      {copiedReceipt ? 'Copied' : 'Copy Credentials'}
-                    </button>
-                  </div>
-                  <ul className="section-breakdown-list">
-                    {provReceipts.map((item) => (
-                      <li key={item.id} className="section-pill-row">
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>
-                          <strong>{item.id}</strong> ({item.role})
-                        </span>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-                          PW: {item.password}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  {provReceipts[0] && (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          setAccessIdInput(provReceipts[0].id);
-                          setPasswordInput(provReceipts[0].password);
-                          setAuthTab('signin');
-                        }}
-                      >
-                        Use {provReceipts[0].id} to Sign In
-                      </button>
-                    </div>
-                  )}
-                </div>
+              {!humanVerified && (
+                <>
+                  <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                    {`Autonomous navigation is restricted on LanguaLab (${gateReason}). Press and hold the button until verification completes.`}
+                  </p>
+                  <button
+                    type="button"
+                    className="hold-verify-btn"
+                    onPointerDown={(e) => {
+                      if (isUntrustedBrowserEvent(e.nativeEvent)) return;
+                      startHoldCheck();
+                    }}
+                    onPointerUp={() => stopHoldCheck(true)}
+                    onPointerLeave={() => stopHoldCheck(true)}
+                    onPointerCancel={() => stopHoldCheck(true)}
+                    onKeyDown={(e) => {
+                      if (isUntrustedBrowserEvent(e.nativeEvent)) return;
+                      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                        e.preventDefault();
+                        startHoldCheck();
+                      }
+                    }}
+                    onKeyUp={(e) => {
+                      if (e.key === ' ' || e.key === 'Enter') {
+                        stopHoldCheck(true);
+                      }
+                    }}
+                  >
+                    {holdProgress > 0 && (
+                      <span
+                        className="hold-verify-fill"
+                        style={{ width: `${holdProgress}%` }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="hold-verify-label">
+                      {holdProgress > 0
+                        ? `Verifying (${holdProgress}%)...`
+                        : 'Hold to Verify Human Access'}
+                    </span>
+                  </button>
+                </>
               )}
             </div>
           )}
+
+          <form onSubmit={handleSubmit} noValidate className="stack-md">
+            <div className="sr-honeypot" aria-hidden="true">
+              <label htmlFor="login-org-website">Organization website</label>
+              <input
+                id="login-org-website"
+                name="organization_website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={trapField}
+                onChange={(e) => setTrapField(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="login-access-id">Access ID</label>
+              <span id="login-access-id-hint" className="field-hint">
+                Format: STU-00001-1-1 (Student), TCH-00001-1 (Teacher), or ADM-LANGUALAB-1 (Admin).
+              </span>
+              <input
+                id="login-access-id"
+                name="username"
+                type="text"
+                className="field-control"
+                value={accessIdInput}
+                onKeyDown={(e) => {
+                  if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                    untrustedInputRef.current = true;
+                    return;
+                  }
+                  if (e.ctrlKey || e.metaKey || e.altKey) return;
+                  if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                    idKeystrokesRef.current += 1;
+                  }
+                }}
+                onPaste={(e) => {
+                  if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                    untrustedInputRef.current = true;
+                    return;
+                  }
+                  idPastedRef.current = true;
+                }}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  if (nextVal.length === 0) {
+                    idKeystrokesRef.current = 0;
+                    idPastedRef.current = false;
+                  }
+                  setAccessIdInput(nextVal);
+                  if (errorState?.field === 'accessId') setErrorState(null);
+                }}
+                placeholder="e.g., STU-00001-1-1 or TCH-00001-1"
+                autoComplete="username"
+                spellCheck={false}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                enterKeyHint="next"
+                aria-describedby={
+                  errorState?.field === 'accessId'
+                    ? 'login-access-id-hint login-form-error'
+                    : 'login-access-id-hint'
+                }
+                aria-invalid={errorState?.field === 'accessId' ? true : undefined}
+                required
+              />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="login-password">Password</label>
+              <div className="password-input-wrap">
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="field-control"
+                  value={passwordInput}
+                  onKeyDown={(e) => {
+                    if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                      untrustedInputRef.current = true;
+                      return;
+                    }
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
+                    if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+                      pwKeystrokesRef.current += 1;
+                    }
+                  }}
+                  onPaste={(e) => {
+                    if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                      untrustedInputRef.current = true;
+                      return;
+                    }
+                    pwPastedRef.current = true;
+                  }}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    if (nextVal.length === 0) {
+                      pwKeystrokesRef.current = 0;
+                      pwPastedRef.current = false;
+                    }
+                    setPasswordInput(nextVal);
+                    if (errorState?.field === 'password') setErrorState(null);
+                  }}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  enterKeyHint="done"
+                  aria-describedby={
+                    errorState?.field === 'password' ? 'login-form-error' : undefined
+                  }
+                  aria-invalid={errorState?.field === 'password' ? true : undefined}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => {
+                    playSound('click');
+                    setShowPassword((prev) => !prev);
+                  }}
+                >
+                  {showPassword ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+            </div>
+
+            {errorState && (
+              <div id="login-form-error" role="alert" className="alert-inline-error">
+                {errorState.message}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-primary">
+              Sign In
+            </button>
+
+            <details className="forgot-password-note">
+              <summary>Forgot password?</summary>
+              <p className="muted-copy" style={{ marginTop: '8px', fontSize: '0.84rem' }}>
+                Students can ask their assigned teacher to reset their password inside Teacher
+                Studio. Teachers can request a reset from their LanguaLab Startup Administrator or
+                update their password from the top bar once signed in.
+              </p>
+            </details>
+          </form>
         </section>
       </main>
     </div>

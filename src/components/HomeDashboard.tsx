@@ -175,34 +175,6 @@ export function HomeDashboard({
         </section>
       )}
 
-      {unresolvedMistakes.length > 0 && (
-        <section className="reminder-banner scroll-reveal" aria-label="Pending mistake reminder">
-          <div className="reminder-banner-text">
-            <div className="reminder-banner-title">
-              <MistakeIcon size={18} />
-              <span>
-                Reminder: Clear {unresolvedMistakes.length}{' '}
-                {unresolvedMistakes.length === 1 ? 'mistake' : 'mistakes'} to pass blocked sections
-              </span>
-            </div>
-            <p className="reminder-banner-sub">
-              {reminders[0]?.message ??
-                'Pending mistakes block completion until answered accurately.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-mistake"
-            onClick={() => {
-              playSound('start');
-              onStartMistakeClearance();
-            }}
-          >
-            Clear {unresolvedMistakes.length} Mistake{unresolvedMistakes.length === 1 ? '' : 's'} Now
-          </button>
-        </section>
-      )}
-
       <div className="home-hero-grid">
         <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
           <div className="section-header-row">
@@ -307,6 +279,22 @@ export function HomeDashboard({
             </div>
           ) : (
             <div className="stack-sm">
+              <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                {reminders[0]?.message ??
+                  'Clear pending mistakes to turn blocked assessment sections into Passed.'}
+              </p>
+              <button
+                type="button"
+                className="btn btn-mistake"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  playSound('start');
+                  onStartMistakeClearance();
+                }}
+              >
+                Clear All Pending ({unresolvedMistakes.length})
+              </button>
+
               <div className="stack-xs">
                 <h3 style={{ fontSize: '0.96rem' }}>Blocked Sections</h3>
                 {reminders.map((rem) => (

@@ -5,7 +5,20 @@ import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { checkWritingWordLimit, countWords } from '../domain/writingSpeaking';
 import type { WritingPrompt, WritingSubmission } from '../types/domain';
-import { ShieldIcon, TimerIcon, WritingIcon } from './Icons';
+import { ArrowLeftIcon, ShieldIcon, SkillIcon, TimerIcon, WritingIcon } from './Icons';
+
+function shortBucketHeader(label: string, fallbackIndex: number): string {
+  const words = label.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return `P${fallbackIndex + 1}`;
+  if (words.length === 1) return words[0].slice(0, 5).toUpperCase();
+  const initials = words.map((w) => w[0] ?? '').join('').slice(0, 4).toUpperCase();
+  return initials.length >= 2 ? initials : label.slice(0, 5).toUpperCase();
+}
+
+function shortCapsuleName(label: string): string {
+  const clean = label.trim();
+  return clean.length <= 12 ? clean : `${clean.slice(0, 10).trimEnd()}..`;
+}
 
 export interface WritingViewProps {
   prompts: WritingPrompt[];
@@ -177,11 +190,105 @@ export function WritingView({
     [prompts, submissions],
   );
 
+  const promptBuckets = useMemo(() => {
+    if (prompts.length === 0) {
+      return [
+        {
+          key: 'empty-writing',
+          label: 'Prompts',
+          headerLabel: 'WRT',
+          capsuleLabel: 'Prompts',
+          unseen: 0,
+          verified: 0,
+          flagged: 0,
+        },
+      ];
+    }
+    const head = prompts.length <= 6 ? prompts : prompts.slice(0, 5);
+    const tail = prompts.length > 6 ? prompts.slice(5) : [];
+
+    const summarize = (list: WritingPrompt[]) => {
+      let unseen = 0;
+      let verified = 0;
+      let flagged = 0;
+      for (const prompt of list) {
+        const subs = submissions.filter((s) => s.promptId === prompt.id);
+        if (subs.length === 0) {
+          unseen += 1;
+        } else {
+          for (const sub of subs) {
+            if (sub.authorship?.flagged) flagged += 1;
+            else verified += 1;
+          }
+        }
+      }
+      return { unseen, verified, flagged };
+    };
+
+    const items = head.map((prompt, idx) => ({
+      key: prompt.id,
+      label: prompt.topic,
+      headerLabel: shortBucketHeader(prompt.topic, idx),
+      capsuleLabel: shortCapsuleName(prompt.topic),
+      ...summarize([prompt]),
+    }));
+
+    if (tail.length > 0) {
+      items.push({
+        key: '__other_prompts__',
+        label: `Other (${tail.length} topics)`,
+        headerLabel: 'OTHER',
+        capsuleLabel: 'Other',
+        ...summarize(tail),
+      });
+    }
+    return items;
+  }, [prompts, submissions]);
+
+  type DotTone = 'dot-orange' | 'dot-lime' | 'dot-white' | 'dot-empty';
+  const matrixCols: DotTone[][] = promptBuckets.map((bucket) => {
+    const total = Math.max(1, bucket.unseen + bucket.verified + bucket.flagged);
+    const scaleUnit = Math.max(1, Math.ceil(total / 5));
+    const orangeDots = bucket.flagged > 0 ? Math.min(5, Math.max(1, Math.ceil(bucket.flagged / scaleUnit))) : 0;
+    const limeDots =
+      bucket.verified > 0
+        ? Math.min(5 - orangeDots, Math.max(1, Math.ceil(bucket.verified / scaleUnit)))
+        : 0;
+    const whiteDots =
+      bucket.unseen > 0 ? Math.min(5 - orangeDots - limeDots, Math.ceil(bucket.unseen / scaleUnit)) : 0;
+
+    const col: DotTone[] = [];
+    for (let r = 0; r < 5; r++) {
+      if (r < orangeDots) col.push('dot-orange');
+      else if (r < orangeDots + limeDots) col.push('dot-lime');
+      else if (r < orangeDots + limeDots + whiteDots) col.push('dot-white');
+      else col.push('dot-empty');
+    }
+    return col;
+  });
+
+  const matrixGridDots: Array<{ key: string; tone: DotTone }> = [];
+  for (let rowFromTop = 4; rowFromTop >= 0; rowFromTop--) {
+    for (let col = 0; col < matrixCols.length; col++) {
+      matrixGridDots.push({
+        key: `w-r${rowFromTop}-c${col}`,
+        tone: matrixCols[col]?.[rowFromTop] ?? 'dot-empty',
+      });
+    }
+  }
+
+  const originalPct = writingAnalytics.originalRatePercent ?? 0;
+  const flaggedPct =
+    writingAnalytics.totalSubmissions > 0 ? Math.max(0, 100 - originalPct) : 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
           <div className="row-wrap">
+            <div className="skill-icon-box">
+              <SkillIcon skill="writing" size={19} />
+            </div>
             <h1>Writing Practice</h1>
             <span className="status-tag status-tag-passed">
               {writingAnalytics.completionPercent}% Complete
@@ -199,51 +306,290 @@ export function WritingView({
           {onBackToHome && (
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary"
               onClick={() => {
                 playSound('click');
                 onBackToHome();
               }}
             >
-              Back to Skill Lab
+              <ArrowLeftIcon size={16} />
+              <span>Back to Skill Lab</span>
             </button>
           )}
         </div>
       </div>
 
-      <section className="skill-analytics-strip" aria-label="Writing analytics">
-        <article className="bento-card">
-          <span className="kpi-label">Completion</span>
-          <span className="kpi-value">{writingAnalytics.completionPercent}%</span>
-          <progress
-            className="skill-progress-bar"
-            value={writingAnalytics.completionPercent}
-            max={100}
-            aria-label={`Writing completion ${writingAnalytics.completionPercent}%`}
-          />
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {writingAnalytics.completedTopics} / {writingAnalytics.totalTopics} topics completed
+      <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 id="writing-progress-heading">Skill Progression</h2>
+            <p className="muted-copy">
+              {writingAnalytics.completedTopics} of {writingAnalytics.totalTopics} writing topic
+              {writingAnalytics.totalTopics === 1 ? '' : 's'} submitted · {writingAnalytics.reviewedSubmissions}{' '}
+              teacher reviewed
+            </p>
+          </div>
+          <span className="bento-total-readout">
+            <strong>{writingAnalytics.completedTopics}</strong> / {writingAnalytics.totalTopics} topics (
+            {writingAnalytics.completionPercent}%)
           </span>
-        </article>
-        <article className="bento-card">
-          <span className="kpi-label">Original Typing Rate</span>
-          <span className="kpi-value">
-            {writingAnalytics.originalRatePercent !== null
-              ? `${writingAnalytics.originalRatePercent}%`
-              : '--'}
-          </span>
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {writingAnalytics.verifiedSubmissions} verified · {writingAnalytics.flaggedSubmissions} flagged
-          </span>
-        </article>
-        <article className="bento-card">
-          <span className="kpi-label">Teacher Reviewed</span>
-          <span className="kpi-value">{writingAnalytics.reviewedSubmissions}</span>
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {writingAnalytics.averageWords !== null
-              ? `Avg ${writingAnalytics.averageWords} words per submission`
-              : 'Submit an essay to track average length'}
-          </span>
+        </div>
+
+        <progress
+          className="skill-progress-bar skill-progress-bar-lg"
+          value={writingAnalytics.completionPercent}
+          max={100}
+          aria-label={`Writing completion ${writingAnalytics.completionPercent}%`}
+        />
+      </section>
+
+      <section className="bento-charts-grid" aria-label="Writing analytics">
+        <div className="bento-left-column">
+          <div className="bento-top-pair">
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Originality & Length</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>Typed</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Flagged</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">
+                    {writingAnalytics.originalRatePercent !== null
+                      ? `${writingAnalytics.originalRatePercent}%`
+                      : '--'}
+                  </span>
+                  <span className="kpi-label">Original Typing</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">
+                    {writingAnalytics.averageWords !== null ? writingAnalytics.averageWords : '--'}
+                  </span>
+                  <span className="kpi-label">Avg Words</span>
+                </div>
+              </div>
+
+              <div className="sparkline-wrap">
+                {writingAnalytics.totalSubmissions === 0 ? (
+                  <p className="sparkline-empty">Submit an essay to plot originality bars</p>
+                ) : (
+                  <div
+                    className="single-attempt-bars"
+                    role="img"
+                    aria-label={`Original typing ${originalPct}%, flagged ${flaggedPct}%`}
+                  >
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Typed</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-lime"
+                          style={{ width: `${Math.max(6, originalPct)}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{originalPct}%</span>
+                    </div>
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Flag</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-orange"
+                          style={{ width: `${Math.max(6, flaggedPct)}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{flaggedPct}%</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </article>
+
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Submission Matrix</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>OK</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Flag</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">{writingAnalytics.verifiedSubmissions}</span>
+                  <span className="kpi-label">Verified</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">{writingAnalytics.reviewedSubmissions}</span>
+                  <span className="kpi-label">Reviewed</span>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  className="dot-matrix-grid"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, promptBuckets.length)}, minmax(0, 1fr))`,
+                  }}
+                  role="img"
+                  aria-label={`Writing submission matrix: ${writingAnalytics.verifiedSubmissions} verified, ${writingAnalytics.flaggedSubmissions} flagged`}
+                >
+                  {matrixGridDots.map((dot) => (
+                    <span key={dot.key} className={`matrix-dot ${dot.tone}`} />
+                  ))}
+                </div>
+                <div
+                  className="matrix-col-headers"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, promptBuckets.length)}, minmax(0, 1fr))`,
+                  }}
+                  aria-hidden="true"
+                >
+                  {promptBuckets.map((bucket) => (
+                    <span key={bucket.key} title={bucket.label}>
+                      {bucket.headerLabel}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <article className="bento-card scroll-reveal">
+            <div className="bento-card-head">
+              <h2 className="bento-card-title">Prompt Mix</h2>
+              <span className="bento-total-readout">
+                Topics: <strong>{prompts.length}</strong>
+              </span>
+            </div>
+
+            <div className="capsule-chart-cols" role="img" aria-label="Writing prompt submission mix">
+              {promptBuckets.map((col) => (
+                <div key={col.key} className="capsule-col" title={col.label}>
+                  <div className="capsule-track">
+                    {col.unseen > 0 && (
+                      <span className="capsule-pill capsule-white" title={`${col.unseen} unsubmitted`}>
+                        {col.unseen}
+                      </span>
+                    )}
+                    {col.verified > 0 && (
+                      <span className="capsule-pill capsule-lime" title={`${col.verified} verified`}>
+                        {col.verified}
+                      </span>
+                    )}
+                    {col.flagged > 0 && (
+                      <>
+                        <span className="capsule-dot-sep" aria-hidden="true" />
+                        <span className="capsule-pill capsule-orange" title={`${col.flagged} flagged`}>
+                          {col.flagged}
+                        </span>
+                      </>
+                    )}
+                    {col.unseen === 0 && col.verified === 0 && col.flagged === 0 && (
+                      <span className="capsule-pill capsule-white">0</span>
+                    )}
+                  </div>
+                  <span className="capsule-col-label" title={col.label}>{col.capsuleLabel}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="bento-legend-row">
+              <div className="legend-items">
+                <span className="legend-item">
+                  <span className="legend-ring ring-white" aria-hidden="true" />
+                  <span>Open</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-lime" aria-hidden="true" />
+                  <span>Verified</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-orange" aria-hidden="true" />
+                  <span>Flagged</span>
+                </span>
+              </div>
+              <span className="bento-total-readout">
+                Submissions: <strong>{writingAnalytics.totalSubmissions}</strong>
+              </span>
+            </div>
+          </article>
+        </div>
+
+        <article className="bento-card bento-card-tall scroll-reveal">
+          <div className="bento-card-head">
+            <h2 className="bento-card-title">Topic Overview</h2>
+            <span className="bento-total-readout">
+              <strong>{prompts.length}</strong> Prompt{prompts.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {prompts.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Prompts Active</h3>
+              <p className="muted-copy">Published writing topics appear here once assigned by your teacher.</p>
+            </div>
+          ) : (
+            <ul className="section-breakdown-list">
+              {prompts.map((prompt) => {
+                const count = submissionsByPrompt.get(prompt.id) ?? 0;
+                const latestSub = submissions.find((s) => s.promptId === prompt.id);
+                return (
+                  <li
+                    key={prompt.id}
+                    className="section-pill-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
+                  >
+                    <div className="row-between">
+                      <strong>{prompt.topic}</strong>
+                      <span
+                        className={`status-tag ${
+                          latestSub?.teacherFeedback
+                            ? 'status-tag-passed'
+                            : count > 0
+                              ? 'status-tag-neutral'
+                              : 'status-tag-neutral'
+                        }`}
+                      >
+                        {latestSub?.teacherFeedback
+                          ? 'Reviewed'
+                          : count > 0
+                            ? `${count} Submitted`
+                            : 'Open'}
+                      </span>
+                    </div>
+                    <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      <span>Target: {prompt.minWords} to {prompt.maxWords} words</span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSelectPrompt(prompt.id)}
+                      >
+                        Write Essay
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </article>
       </section>
 

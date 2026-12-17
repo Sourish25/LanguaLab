@@ -179,11 +179,19 @@ select option {
   background-color: var(--bg-shell);
   padding-bottom: 10px;
   border-bottom: 1px solid transparent;
-  transition: border-color 180ms ease;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    backdrop-filter 180ms ease;
 }
 
 .top-header.is-scrolled {
-  border-bottom-color: var(--border-subtle);
+  background-color: rgba(12, 12, 12, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: rgba(184, 242, 90, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
 }
 
 .scroll-progress-track {
@@ -191,8 +199,8 @@ select option {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.06);
+  height: 3px;
+  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
   pointer-events: none;
 }
@@ -234,6 +242,7 @@ select option {
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
+.brand-lockup:hover .brand-disc,
 .brand-disc:hover {
   background: var(--bg-card-hover);
   border-color: var(--accent-lime);
@@ -242,12 +251,12 @@ select option {
 .brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: transparent;
   border: 0;
   padding: 0;
   text-align: left;
-  min-block-size: 48px;
+  min-block-size: 44px;
   max-width: 100%;
 }
 
@@ -264,13 +273,13 @@ select option {
 .brand-text-group {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
 .brand-title {
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: 1.45rem;
   font-weight: 800;
   line-height: 0.96;
   letter-spacing: 0.03em;
@@ -280,7 +289,7 @@ select option {
 }
 
 .brand-sub {
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 500;
   line-height: 1.25;
   letter-spacing: 0.015em;
@@ -663,18 +672,98 @@ select option {
   scroll-behavior: smooth;
 }
 
-.main-container,
-.login-hero-grid,
-.question-grid-dots,
-.data-table-wrap,
-.tablist-bar,
-textarea.field-control,
-dialog.modal-dialog {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+/* Apply Chromium/WebKit custom scrollbars directly; Firefox gets thin scrollbar-color inside @supports (-moz-appearance: none). */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.main-container::-webkit-scrollbar,
+.login-hero-grid::-webkit-scrollbar,
+.question-grid-dots::-webkit-scrollbar,
+.data-table-wrap::-webkit-scrollbar,
+.tablist-bar::-webkit-scrollbar,
+textarea.field-control::-webkit-scrollbar,
+dialog.modal-dialog::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
 }
 
-@supports not (scrollbar-color: auto) {
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track,
+.main-container::-webkit-scrollbar-track,
+.login-hero-grid::-webkit-scrollbar-track,
+.question-grid-dots::-webkit-scrollbar-track,
+.data-table-wrap::-webkit-scrollbar-track,
+.tablist-bar::-webkit-scrollbar-track,
+textarea.field-control::-webkit-scrollbar-track,
+dialog.modal-dialog::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: var(--radius-pill);
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb,
+.main-container::-webkit-scrollbar-thumb,
+.login-hero-grid::-webkit-scrollbar-thumb,
+.question-grid-dots::-webkit-scrollbar-thumb,
+.data-table-wrap::-webkit-scrollbar-thumb,
+.tablist-bar::-webkit-scrollbar-thumb,
+textarea.field-control::-webkit-scrollbar-thumb,
+dialog.modal-dialog::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--scrollbar-track);
+}
+
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover,
+.main-container::-webkit-scrollbar-thumb:hover,
+.login-hero-grid::-webkit-scrollbar-thumb:hover,
+.question-grid-dots::-webkit-scrollbar-thumb:hover,
+.data-table-wrap::-webkit-scrollbar-thumb:hover,
+.tablist-bar::-webkit-scrollbar-thumb:hover,
+textarea.field-control::-webkit-scrollbar-thumb:hover,
+dialog.modal-dialog::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-lime);
+  box-shadow: 0 0 8px rgba(184, 242, 90, 0.45);
+}
+
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button,
+.main-container::-webkit-scrollbar-button,
+.login-hero-grid::-webkit-scrollbar-button,
+.question-grid-dots::-webkit-scrollbar-button,
+.data-table-wrap::-webkit-scrollbar-button,
+.tablist-bar::-webkit-scrollbar-button,
+textarea.field-control::-webkit-scrollbar-button,
+dialog.modal-dialog::-webkit-scrollbar-button,
+html::-webkit-scrollbar-button:single-button,
+body::-webkit-scrollbar-button:single-button,
+.main-container::-webkit-scrollbar-button:single-button,
+.login-hero-grid::-webkit-scrollbar-button:single-button,
+.question-grid-dots::-webkit-scrollbar-button:single-button,
+.data-table-wrap::-webkit-scrollbar-button:single-button,
+.tablist-bar::-webkit-scrollbar-button:single-button,
+textarea.field-control::-webkit-scrollbar-button:single-button,
+dialog.modal-dialog::-webkit-scrollbar-button:single-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+html::-webkit-scrollbar-corner,
+body::-webkit-scrollbar-corner,
+.main-container::-webkit-scrollbar-corner,
+.login-hero-grid::-webkit-scrollbar-corner,
+.question-grid-dots::-webkit-scrollbar-corner,
+.data-table-wrap::-webkit-scrollbar-corner,
+.tablist-bar::-webkit-scrollbar-corner,
+textarea.field-control::-webkit-scrollbar-corner,
+dialog.modal-dialog::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+@supports (-moz-appearance: none) {
+  html,
+  body,
   .main-container,
   .login-hero-grid,
   .question-grid-dots,
@@ -682,41 +771,8 @@ dialog.modal-dialog {
   .tablist-bar,
   textarea.field-control,
   dialog.modal-dialog {
-    scrollbar-width: auto;
-  }
-
-  .main-container::-webkit-scrollbar,
-  .login-hero-grid::-webkit-scrollbar,
-  .question-grid-dots::-webkit-scrollbar,
-  .data-table-wrap::-webkit-scrollbar,
-  .tablist-bar::-webkit-scrollbar,
-  textarea.field-control::-webkit-scrollbar,
-  dialog.modal-dialog::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  .main-container::-webkit-scrollbar-track,
-  .login-hero-grid::-webkit-scrollbar-track,
-  .question-grid-dots::-webkit-scrollbar-track,
-  .data-table-wrap::-webkit-scrollbar-track,
-  .tablist-bar::-webkit-scrollbar-track,
-  textarea.field-control::-webkit-scrollbar-track,
-  dialog.modal-dialog::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-    border-radius: var(--radius-pill);
-  }
-
-  .main-container::-webkit-scrollbar-thumb,
-  .login-hero-grid::-webkit-scrollbar-thumb,
-  .question-grid-dots::-webkit-scrollbar-thumb,
-  .data-table-wrap::-webkit-scrollbar-thumb,
-  .tablist-bar::-webkit-scrollbar-thumb,
-  textarea.field-control::-webkit-scrollbar-thumb,
-  dialog.modal-dialog::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: var(--radius-pill);
-    border: 2px solid var(--scrollbar-track);
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 }
 
@@ -2503,16 +2559,27 @@ dialog.modal-dialog::backdrop {
     transform: translateY(-2px);
   }
 
+  .scroll-progress-fill {
+    box-shadow: 0 0 10px rgba(184, 242, 90, 0.5);
+  }
+
+  .scroll-reveal.is-reveal-pending:not(.is-in-view) {
+    opacity: 0.2;
+    transform: translateY(22px) scale(0.97);
+  }
+
   .scroll-reveal.is-in-view {
-    animation: panel-rise 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: panel-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   @keyframes panel-rise {
     from {
-      transform: translateY(10px);
+      opacity: 0.2;
+      transform: translateY(22px) scale(0.97);
     }
     to {
-      transform: translateY(0);
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 
@@ -2543,8 +2610,8 @@ dialog.modal-dialog::backdrop {
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     @keyframes bento-scroll-enter {
       from {
-        opacity: 0.45;
-        transform: translateY(20px) scale(0.98);
+        opacity: 0.2;
+        transform: translateY(24px) scale(0.97);
       }
       to {
         opacity: 1;
@@ -2555,7 +2622,7 @@ dialog.modal-dialog::backdrop {
     .scroll-reveal {
       animation: bento-scroll-enter auto cubic-bezier(0.22, 1, 0.36, 1) both;
       animation-timeline: view(block);
-      animation-range: entry 0% entry 28%;
+      animation-range: entry 0% entry 34%;
     }
   }
 }
@@ -2702,30 +2769,57 @@ dialog.modal-dialog::backdrop {
   gap: 12px;
 }
 
-.progressive-stages-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.stage-progress-card {
-  padding: 14px;
-  border-radius: var(--radius-tile);
-  background: var(--bg-card-hover);
-  border: 1px solid var(--border-subtle);
+.continuous-meter-wrap {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.stage-progress-card.is-active {
-  border-color: var(--accent-lime);
+.continuous-meter-track {
+  position: relative;
+  display: flex;
+  align-items: center;
 }
 
-.stage-progress-card.is-locked {
-  border-style: dashed;
-  background: var(--bg-card);
+.continuous-tick-bar {
+  display: grid;
+  gap: 8px;
+  align-items: start;
+}
+
+.continuous-tick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 2px solid var(--border-control);
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.continuous-tick-item.is-done {
+  border-top-color: var(--accent-lime);
+  color: var(--accent-lime-text);
+}
+
+.continuous-tick-item.is-active {
+  border-top-color: var(--accent-white-pill);
+  color: var(--text-primary);
+}
+
+.continuous-tick-title {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.continuous-tick-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .skill-analytics-strip {

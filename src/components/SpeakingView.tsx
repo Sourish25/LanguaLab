@@ -1,11 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { evaluateWritingAuthorship, isBurstInsertion } from '../domain/antiAi';
+import {
+  detectAutomationSignals,
+  evaluateWritingAuthorship,
+  isBurstInsertion,
+  isUntrustedBrowserEvent,
+} from '../domain/antiAi';
 import { computeSpeakingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { countWords, evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
-import { SpeakingIcon, TimerIcon } from './Icons';
+import { ArrowLeftIcon, SkillIcon, SpeakingIcon, TimerIcon } from './Icons';
+
+function shortParagraphHeader(label: string, fallbackIndex: number): string {
+  const words = label.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return `S${fallbackIndex + 1}`;
+  if (words.length === 1) return words[0].slice(0, 5).toUpperCase();
+  const initials = words.map((w) => w[0] ?? '').join('').slice(0, 4).toUpperCase();
+  return initials.length >= 2 ? initials : label.slice(0, 5).toUpperCase();
+}
+
+function shortParagraphCapsule(label: string): string {
+  const clean = label.trim();
+  return clean.length <= 12 ? clean : `${clean.slice(0, 10).trimEnd()}..`;
+}
 
 interface BrowserSpeechRecognitionEvent {
   results: ArrayLike<{
@@ -87,8 +105,13 @@ export function SpeakingView({
   const keystrokesRef = useRef(0);
   const burstInsertionsRef = useRef(0);
   const blockedPasteRef = useRef(0);
+  const untrustedEventRef = useRef(false);
   const isComposingRef = useRef(false);
   const [integrityNotice, setIntegrityNotice] = useState<string | null>(null);
+  const [humanHoldRequired, setHumanHoldRequired] = useState(false);
+  const [humanHoldProgress, setHumanHoldProgress] = useState(0);
+  const humanHoldTimerRef = useRef<number | null>(null);
+  const humanHoldStartRef = useRef(0);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -162,11 +185,20 @@ export function SpeakingView({
     setIsSpeakingModel(false);
   }, []);
 
+  const stopSpeakingHold = (reset = true) => {
+    if (humanHoldTimerRef.current !== null) {
+      window.clearInterval(humanHoldTimerRef.current);
+      humanHoldTimerRef.current = null;
+    }
+    if (reset) setHumanHoldProgress(0);
+  };
+
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
       sessionSeqRef.current += 1;
+      stopSpeakingHold(false);
       cleanupCaptureResources();
       stopModelAudio();
       if (audioUrlRef.current) {
@@ -199,6 +231,9 @@ export function SpeakingView({
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
+    untrustedEventRef.current = false;
+    stopSpeakingHold(true);
+    setHumanHoldRequired(false);
     setIntegrityNotice(null);
     setAudioUrl(null);
     setIsReading(false);
@@ -386,11 +421,16 @@ export function SpeakingView({
     }
   };
 
-  const handleSaveAttempt = () => {
+  const commitSpeakingAttempt = () => {
     if (!selectedParagraph) return;
     const manualWords = countWords(transcript);
+    const liveAutomation = detectAutomationSignals();
+    const extraFlags: string[] = [];
+    if (liveAutomation.detected) extraFlags.push('automated browser signal');
+    if (untrustedEventRef.current) extraFlags.push('untrusted event');
+
     const authorship =
-      !recognitionUsed && manualWords > 0
+      !recognitionUsed && (manualWords > 0 || extraFlags.length > 0)
         ? (() => {
             const report = evaluateWritingAuthorship(
               {
@@ -404,8 +444,11 @@ export function SpeakingView({
               typedKeystrokes: keystrokesRef.current,
               burstInsertions: burstInsertionsRef.current,
               blockedPasteAttempts: blockedPasteRef.current,
-              flagged: report.flagged,
-              summary: report.summary,
+              flagged: report.flagged || extraFlags.length > 0,
+              summary:
+                extraFlags.length > 0
+                  ? `${report.summary} (${extraFlags.join(', ')})`
+                  : report.summary,
             };
           })()
         : undefined;
@@ -420,6 +463,46 @@ export function SpeakingView({
     playSound('success');
     setLastSaved(saved);
     setHasCompletedSession(false);
+    setHumanHoldRequired(false);
+    setHumanHoldProgress(0);
+    untrustedEventRef.current = false;
+  };
+
+  const startSpeakingHold = (nativeEvt?: Event) => {
+    if (isUntrustedBrowserEvent(nativeEvt)) {
+      untrustedEventRef.current = true;
+      return;
+    }
+    stopSpeakingHold(false);
+    humanHoldStartRef.current = Date.now();
+    humanHoldTimerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - humanHoldStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / 1000) * 100));
+      setHumanHoldProgress(pct);
+      if (elapsed >= 1000) {
+        stopSpeakingHold(false);
+        commitSpeakingAttempt();
+      }
+    }, 40);
+  };
+
+  const handleSaveAttempt = (nativeEvt?: Event) => {
+    if (!selectedParagraph) return;
+    if (isUntrustedBrowserEvent(nativeEvt)) {
+      untrustedEventRef.current = true;
+    }
+    const liveAutomation = detectAutomationSignals();
+    if (liveAutomation.detected || untrustedEventRef.current) {
+      playSound('error');
+      setHumanHoldRequired(true);
+      setHumanHoldProgress(0);
+      setIntegrityNotice(
+        liveAutomation.reasons[0] ??
+          'Automated or untrusted event detected. Hold for 1 second to verify human practice.',
+      );
+      return;
+    }
+    commitSpeakingAttempt();
   };
 
   const evaluation = useMemo(() => {
@@ -454,11 +537,108 @@ export function SpeakingView({
     [paragraphs, attempts],
   );
 
+  const paragraphBuckets = useMemo(() => {
+    if (paragraphs.length === 0) {
+      return [
+        {
+          key: 'empty-speaking',
+          label: 'Passages',
+          headerLabel: 'SPK',
+          capsuleLabel: 'Passages',
+          unpracticed: 0,
+          verified: 0,
+          flagged: 0,
+        },
+      ];
+    }
+    const head = paragraphs.length <= 6 ? paragraphs : paragraphs.slice(0, 5);
+    const tail = paragraphs.length > 6 ? paragraphs.slice(5) : [];
+
+    const summarize = (list: SpeakingParagraph[]) => {
+      let unpracticed = 0;
+      let verified = 0;
+      let flagged = 0;
+      for (const p of list) {
+        const pAttempts = attempts.filter((a) => a.paragraphId === p.id);
+        if (pAttempts.length === 0) {
+          unpracticed += 1;
+        } else {
+          for (const a of pAttempts) {
+            if (a.authorship?.flagged) flagged += 1;
+            else verified += 1;
+          }
+        }
+      }
+      return { unpracticed, verified, flagged };
+    };
+
+    const items = head.map((p, idx) => ({
+      key: p.id,
+      label: p.title,
+      headerLabel: shortParagraphHeader(p.topic || p.title, idx),
+      capsuleLabel: shortParagraphCapsule(p.title),
+      ...summarize([p]),
+    }));
+
+    if (tail.length > 0) {
+      items.push({
+        key: '__other_paragraphs__',
+        label: `Other (${tail.length} passages)`,
+        headerLabel: 'OTHER',
+        capsuleLabel: 'Other',
+        ...summarize(tail),
+      });
+    }
+    return items;
+  }, [paragraphs, attempts]);
+
+  type DotTone = 'dot-orange' | 'dot-lime' | 'dot-white' | 'dot-empty';
+  const matrixCols: DotTone[][] = paragraphBuckets.map((bucket) => {
+    const total = Math.max(1, bucket.unpracticed + bucket.verified + bucket.flagged);
+    const scaleUnit = Math.max(1, Math.ceil(total / 5));
+    const orangeDots =
+      bucket.flagged > 0 ? Math.min(5, Math.max(1, Math.ceil(bucket.flagged / scaleUnit))) : 0;
+    const limeDots =
+      bucket.verified > 0
+        ? Math.min(5 - orangeDots, Math.max(1, Math.ceil(bucket.verified / scaleUnit)))
+        : 0;
+    const whiteDots =
+      bucket.unpracticed > 0
+        ? Math.min(5 - orangeDots - limeDots, Math.ceil(bucket.unpracticed / scaleUnit))
+        : 0;
+
+    const col: DotTone[] = [];
+    for (let r = 0; r < 5; r++) {
+      if (r < orangeDots) col.push('dot-orange');
+      else if (r < orangeDots + limeDots) col.push('dot-lime');
+      else if (r < orangeDots + limeDots + whiteDots) col.push('dot-white');
+      else col.push('dot-empty');
+    }
+    return col;
+  });
+
+  const matrixGridDots: Array<{ key: string; tone: DotTone }> = [];
+  for (let rowFromTop = 4; rowFromTop >= 0; rowFromTop--) {
+    for (let col = 0; col < matrixCols.length; col++) {
+      matrixGridDots.push({
+        key: `s-r${rowFromTop}-c${col}`,
+        tone: matrixCols[col]?.[rowFromTop] ?? 'dot-empty',
+      });
+    }
+  }
+
+  const avgMatchPct = speakingAnalytics.avgMatchPercent ?? 0;
+  const gapPct =
+    speakingAnalytics.avgMatchPercent !== null ? Math.max(0, 100 - avgMatchPct) : 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
           <div className="row-wrap">
+            <div className="skill-icon-box">
+              <SkillIcon skill="speaking" size={19} />
+            </div>
             <h1>Speaking Practice</h1>
             <span className="status-tag status-tag-passed">
               {speakingAnalytics.completionPercent}% Complete
@@ -471,50 +651,287 @@ export function SpeakingView({
         {onBackToHome && (
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary"
             onClick={() => {
               playSound('click');
               onBackToHome();
             }}
           >
-            Back to Skill Lab
+            <ArrowLeftIcon size={16} />
+            <span>Back to Skill Lab</span>
           </button>
         )}
       </div>
 
-      <section className="skill-analytics-strip" aria-label="Speaking analytics">
-        <article className="bento-card">
-          <span className="kpi-label">Completion</span>
-          <span className="kpi-value">{speakingAnalytics.completionPercent}%</span>
-          <progress
-            className="skill-progress-bar"
-            value={speakingAnalytics.completionPercent}
-            max={100}
-            aria-label={`Speaking completion ${speakingAnalytics.completionPercent}%`}
-          />
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {speakingAnalytics.completedParagraphs} / {speakingAnalytics.totalParagraphs} paragraphs practiced
+      <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 id="speaking-progress-heading">Skill Progression</h2>
+            <p className="muted-copy">
+              {speakingAnalytics.completedParagraphs} of {speakingAnalytics.totalParagraphs} read-aloud
+              passage{speakingAnalytics.totalParagraphs === 1 ? '' : 's'} practiced ·{' '}
+              {speakingAnalytics.reviewedSessions} teacher reviewed
+            </p>
+          </div>
+          <span className="bento-total-readout">
+            <strong>{speakingAnalytics.completedParagraphs}</strong> / {speakingAnalytics.totalParagraphs} practiced (
+            {speakingAnalytics.completionPercent}%)
           </span>
-        </article>
-        <article className="bento-card">
-          <span className="kpi-label">Avg Word Match</span>
-          <span className="kpi-value">
-            {speakingAnalytics.avgMatchPercent !== null
-              ? `${speakingAnalytics.avgMatchPercent}%`
-              : '--'}
-          </span>
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {speakingAnalytics.verifiedSessions} verified session(s) · {speakingAnalytics.flaggedSessions} flagged
-          </span>
-        </article>
-        <article className="bento-card">
-          <span className="kpi-label">Average Pace</span>
-          <span className="kpi-value">
-            {speakingAnalytics.avgWpm !== null ? `${speakingAnalytics.avgWpm} WPM` : '--'}
-          </span>
-          <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-            {speakingAnalytics.reviewedSessions} session(s) reviewed by teacher
-          </span>
+        </div>
+
+        <progress
+          className="skill-progress-bar skill-progress-bar-lg"
+          value={speakingAnalytics.completionPercent}
+          max={100}
+          aria-label={`Speaking completion ${speakingAnalytics.completionPercent}%`}
+        />
+      </section>
+
+      <section className="bento-charts-grid" aria-label="Speaking analytics">
+        <div className="bento-left-column">
+          <div className="bento-top-pair">
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Word Match & Pace</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>Match</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Gap</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">
+                    {speakingAnalytics.avgMatchPercent !== null
+                      ? `${speakingAnalytics.avgMatchPercent}%`
+                      : '--'}
+                  </span>
+                  <span className="kpi-label">Avg Word Match</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">
+                    {speakingAnalytics.avgWpm !== null ? `${speakingAnalytics.avgWpm} WPM` : '--'}
+                  </span>
+                  <span className="kpi-label">Average Pace</span>
+                </div>
+              </div>
+
+              <div className="sparkline-wrap">
+                {speakingAnalytics.totalSessions === 0 ? (
+                  <p className="sparkline-empty">Complete a read-aloud attempt to plot word match bars</p>
+                ) : (
+                  <div
+                    className="single-attempt-bars"
+                    role="img"
+                    aria-label={`Average word match ${avgMatchPct}%, missed gap ${gapPct}%`}
+                  >
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Match</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-lime"
+                          style={{ width: `${avgMatchPct > 0 ? Math.max(6, avgMatchPct) : 0}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{avgMatchPct}%</span>
+                    </div>
+                    <div className="single-bar-row">
+                      <span className="single-bar-label">Gap</span>
+                      <div className="single-bar-track">
+                        <span
+                          className="single-bar-fill fill-orange"
+                          style={{ width: `${gapPct > 0 ? Math.max(6, gapPct) : 0}%` }}
+                        />
+                      </div>
+                      <span className="single-bar-val">{gapPct}%</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </article>
+
+            <article className="bento-card scroll-reveal">
+              <div className="bento-card-head">
+                <h2 className="bento-card-title">Session Matrix</h2>
+                <div className="legend-inline" aria-hidden="true">
+                  <span className="legend-item">
+                    <span className="legend-ring ring-lime" />
+                    <span>OK</span>
+                  </span>
+                  <span className="legend-item">
+                    <span className="legend-ring ring-orange" />
+                    <span>Flag</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="kpi-pair">
+                <div className="kpi-item">
+                  <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                  <span className="kpi-value">{speakingAnalytics.verifiedSessions}</span>
+                  <span className="kpi-label">Verified</span>
+                </div>
+                <div className="kpi-item">
+                  <span className="kpi-triangle-down" aria-hidden="true">▼</span>
+                  <span className="kpi-value">{speakingAnalytics.reviewedSessions}</span>
+                  <span className="kpi-label">Reviewed</span>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  className="dot-matrix-grid"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, paragraphBuckets.length)}, minmax(0, 1fr))`,
+                  }}
+                  role="img"
+                  aria-label={`Speaking session matrix: ${speakingAnalytics.verifiedSessions} verified, ${speakingAnalytics.flaggedSessions} flagged`}
+                >
+                  {matrixGridDots.map((dot) => (
+                    <span key={dot.key} className={`matrix-dot ${dot.tone}`} />
+                  ))}
+                </div>
+                <div
+                  className="matrix-col-headers"
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, paragraphBuckets.length)}, minmax(0, 1fr))`,
+                  }}
+                  aria-hidden="true"
+                >
+                  {paragraphBuckets.map((bucket) => (
+                    <span key={bucket.key} title={bucket.label}>
+                      {bucket.headerLabel}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <article className="bento-card scroll-reveal">
+            <div className="bento-card-head">
+              <h2 className="bento-card-title">Paragraph Mix</h2>
+              <span className="bento-total-readout">
+                Passages: <strong>{paragraphs.length}</strong>
+              </span>
+            </div>
+
+            <div className="capsule-chart-cols" role="img" aria-label="Speaking paragraph practice mix">
+              {paragraphBuckets.map((col) => (
+                <div key={col.key} className="capsule-col" title={col.label}>
+                  <div className="capsule-track">
+                    {col.unpracticed > 0 && (
+                      <span className="capsule-pill capsule-white" title={`${col.unpracticed} open`}>
+                        {col.unpracticed}
+                      </span>
+                    )}
+                    {col.verified > 0 && (
+                      <span className="capsule-pill capsule-lime" title={`${col.verified} verified`}>
+                        {col.verified}
+                      </span>
+                    )}
+                    {col.flagged > 0 && (
+                      <>
+                        <span className="capsule-dot-sep" aria-hidden="true" />
+                        <span className="capsule-pill capsule-orange" title={`${col.flagged} flagged`}>
+                          {col.flagged}
+                        </span>
+                      </>
+                    )}
+                    {col.unpracticed === 0 && col.verified === 0 && col.flagged === 0 && (
+                      <span className="capsule-pill capsule-white">0</span>
+                    )}
+                  </div>
+                  <span className="capsule-col-label" title={col.label}>{col.capsuleLabel}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="bento-legend-row">
+              <div className="legend-items">
+                <span className="legend-item">
+                  <span className="legend-ring ring-white" aria-hidden="true" />
+                  <span>Open</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-lime" aria-hidden="true" />
+                  <span>Verified</span>
+                </span>
+                <span className="legend-item">
+                  <span className="legend-ring ring-orange" aria-hidden="true" />
+                  <span>Flagged</span>
+                </span>
+              </div>
+              <span className="bento-total-readout">
+                Sessions: <strong>{speakingAnalytics.totalSessions}</strong>
+              </span>
+            </div>
+          </article>
+        </div>
+
+        <article className="bento-card bento-card-tall scroll-reveal">
+          <div className="bento-card-head">
+            <h2 className="bento-card-title">Paragraph Overview</h2>
+            <span className="bento-total-readout">
+              <strong>{paragraphs.length}</strong> Passage{paragraphs.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {visibleParagraphs.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>{paragraphs.length === 0 ? 'No Passages Active' : 'No Passages Match Search'}</h3>
+              <p className="muted-copy">
+                {paragraphs.length === 0
+                  ? 'Published speaking passages appear here once assigned by your teacher.'
+                  : 'Clear your search filter to view speaking passages.'}
+              </p>
+            </div>
+          ) : (
+            <ul className="section-breakdown-list">
+              {visibleParagraphs.map((p) => {
+                const count = attemptsByParagraph.get(p.id) ?? 0;
+                const latestAttempt = attempts.find((a) => a.paragraphId === p.id);
+                return (
+                  <li
+                    key={p.id}
+                    className="section-pill-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
+                  >
+                    <div className="row-between">
+                      <strong>{p.title}</strong>
+                      <span className={`status-tag ${count > 0 ? 'status-tag-passed' : 'status-tag-neutral'}`}>
+                        {latestAttempt
+                          ? latestAttempt.accuracyPercent !== null
+                            ? `${latestAttempt.accuracyPercent}% Match`
+                            : 'Completed'
+                          : 'Not Practiced'}
+                      </span>
+                    </div>
+                    <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      <span>
+                        {p.topic} · {count} session{count === 1 ? '' : 's'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSelectParagraph(p.id)}
+                      >
+                        Practice Passage
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </article>
       </section>
 
@@ -689,7 +1106,12 @@ export function SpeakingView({
                           isComposingRef.current = false;
                         }}
                         onKeyDown={(e) => {
-                          if (recognitionUsed || !hasCompletedSession || e.ctrlKey || e.metaKey || e.altKey) return;
+                          if (recognitionUsed || !hasCompletedSession) return;
+                          if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                            untrustedEventRef.current = true;
+                            return;
+                          }
+                          if (e.ctrlKey || e.metaKey || e.altKey) return;
                           if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Delete') {
                             keystrokesRef.current += 1;
                           }
@@ -739,14 +1161,55 @@ export function SpeakingView({
                     )}
 
                     {hasCompletedSession && !isReading && (
-                      <div>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={handleSaveAttempt}
-                        >
-                          Save Speaking Practice
-                        </button>
+                      <div className="stack-sm">
+                        {humanHoldRequired && (
+                          <div className="human-gate-card" role="region" aria-label="Speaking human presence verification">
+                            <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                              Press and hold the button for 1 second to verify human speaking practice before saving.
+                            </p>
+                            <button
+                              type="button"
+                              className="hold-verify-btn"
+                              onPointerDown={(e) => startSpeakingHold(e.nativeEvent)}
+                              onPointerUp={() => stopSpeakingHold(true)}
+                              onPointerLeave={() => stopSpeakingHold(true)}
+                              onPointerCancel={() => stopSpeakingHold(true)}
+                              onKeyDown={(e) => {
+                                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                                  e.preventDefault();
+                                  startSpeakingHold(e.nativeEvent);
+                                }
+                              }}
+                              onKeyUp={(e) => {
+                                if (e.key === ' ' || e.key === 'Enter') {
+                                  stopSpeakingHold(true);
+                                }
+                              }}
+                            >
+                              {humanHoldProgress > 0 && (
+                                <span
+                                  className="hold-verify-fill"
+                                  style={{ width: `${humanHoldProgress}%` }}
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="hold-verify-label">
+                                {humanHoldProgress > 0
+                                  ? `Verifying (${humanHoldProgress}%)...`
+                                  : 'Hold to Verify Human Practice'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                        <div>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={(e) => handleSaveAttempt(e.nativeEvent)}
+                          >
+                            Save Speaking Practice
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

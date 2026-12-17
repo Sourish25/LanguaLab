@@ -3,6 +3,8 @@ import { createInitialState } from '../data/seedBank';
 import {
   authenticateAccessCredential,
   buildAccessCredential,
+  DEMO_ADMIN_ID,
+  DEMO_ADMIN_PASSWORD,
   DEMO_STUDENT_ID,
   DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_ID,
@@ -16,9 +18,13 @@ import {
 import {
   addAccessCredential,
   addQuestionsToBank,
+  allocateStudentsInState,
+  issueTeacherInState,
   provisionInstituteInState,
   recordAssessmentSubmission,
+  registerInstituteInState,
   removeAccessCredential,
+  updateCredentialLabel,
   updateCredentialPassword,
   updateQuestionInBank,
 } from '../domain/actions';
@@ -183,6 +189,19 @@ describe('Question Bank Edit Action & Session Storage', () => {
       JSON.stringify({ role: 'student', accessId: 'STU-1001', displayName: 'Legacy User' }),
     );
     expect(loadSession()).toBeNull();
+
+    const adminSession: UserSession = {
+      role: 'admin',
+      accessId: DEMO_ADMIN_ID,
+      displayName: 'LanguaLab Startup Admin',
+      signedInAt: '2026-04-01T12:00:00.000Z',
+    };
+    saveSession(adminSession);
+    expect(loadSession()).toEqual({
+      ...adminSession,
+      instituteId: 'LANGUALAB',
+      teacherCode: '1',
+    });
   });
 
   it('returns an error message when saveSession encounters a storage failure', () => {
@@ -314,6 +333,67 @@ describe('Question Bank Edit Action & Session Storage', () => {
         studentsPerTeacher: 1,
       });
       expect('error' in overwriteMismatch).toBe(true);
+    }
+
+    // Authenticated Startup Admin provisioning workflow
+    const adminAuth = authenticateAccessCredential(
+      base.accessIds,
+      DEMO_ADMIN_ID,
+      DEMO_ADMIN_PASSWORD,
+    );
+    expect(adminAuth.ok).toBe(true);
+    if (adminAuth.ok) {
+      expect(adminAuth.credential.role).toBe('admin');
+    }
+
+    const withNewInst = registerInstituteInState(base, {
+      instituteId: '00003',
+      instituteName: 'Meridian Prep',
+      purchasedTeacherSeats: 2,
+      purchasedStudentSeats: 5,
+    });
+    expect('nextState' in withNewInst).toBe(true);
+    if ('nextState' in withNewInst) {
+      const issuedTeacher = issueTeacherInState(withNewInst.nextState, {
+        instituteId: '00003',
+        label: 'Prof. Kabir Sen',
+        password: 'MeridianTch1',
+        studentSeatLimit: 2,
+      });
+      expect('nextState' in issuedTeacher).toBe(true);
+      if ('nextState' in issuedTeacher) {
+        expect(issuedTeacher.receipt.id).toBe('TCH-00003-1');
+        expect(
+          authenticateAccessCredential(issuedTeacher.nextState.accessIds, 'TCH-00003-1', 'MeridianTch1').ok,
+        ).toBe(true);
+
+        const allocated = allocateStudentsInState(issuedTeacher.nextState, {
+          teacherId: 'TCH-00003-1',
+          count: 2,
+          studentPassword: 'MeridianStu1',
+          labelPrefix: 'Cohort A',
+        });
+        expect('nextState' in allocated).toBe(true);
+        if ('nextState' in allocated) {
+          expect(allocated.receipts.map((r) => r.id)).toEqual(['STU-00003-1-1', 'STU-00003-1-2']);
+          expect(
+            authenticateAccessCredential(allocated.nextState.accessIds, 'STU-00003-1-2', 'MeridianStu1').ok,
+          ).toBe(true);
+
+          const teacherOverQuota = buildAccessCredential(allocated.nextState.accessIds, 'student', {
+            teacherId: 'TCH-00003-1',
+            password: 'OverQuotaPass1',
+          });
+          expect('error' in teacherOverQuota).toBe(true);
+
+          const renamed = updateCredentialLabel(allocated.nextState, 'STU-00003-1-1', 'Aarav Rao');
+          expect('nextState' in renamed).toBe(true);
+          if ('nextState' in renamed) {
+            expect(resolveAccessCredential(renamed.nextState.accessIds, 'STU-00003-1-1')?.label).toBe('Aarav Rao');
+          }
+          expect('error' in updateCredentialLabel(allocated.nextState, 'STU-00003-1-1', '   ')).toBe(true);
+        }
+      }
     }
   });
 });

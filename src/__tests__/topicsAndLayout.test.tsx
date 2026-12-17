@@ -25,7 +25,7 @@ async function signInWithId(
   id: string,
   password = id.startsWith('TCH-') ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
 ) {
-  const input = screen.getByLabelText(/Student or Teacher ID/i);
+  const input = screen.getByLabelText(/^Access ID$/i);
   const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(input);
   await user.type(input, id);
@@ -60,17 +60,20 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expect(validateStudyUrl('not-a-url').valid).toBe(false);
   });
 
-  it('builds topic practice assessments across all difficulties for a missed topic', () => {
+  it('builds progressive topic practice assessments from the lowest incomplete tier as one continuous set', () => {
     const state = createInitialState();
-    const built = buildTopicPracticeAssessment(state.bank, 'Subject-Verb Agreement', [
-      'gram-e-01',
-    ]);
+    const built = buildTopicPracticeAssessment(
+      state.bank,
+      'Subject-Verb Agreement',
+      ['gram-e-01'],
+      { skillStats: state.skillStats, mistakes: state.mistakes },
+    );
 
     expect(built.assignmentTitle).toBe('Topic Practice: Subject-Verb Agreement');
-    expect(built.totalSelected).toBe(4);
+    expect(built.sections).toHaveLength(1);
+    expect(built.totalSelected).toBeGreaterThan(0);
+    expect(built.allQuestions.every((item) => item.question.difficulty === 'easy')).toBe(true);
     expect(built.sections[0].questions.map((q) => q.id)).toContain('gram-e-01');
-    expect(built.sections[1].questions.length).toBeGreaterThan(0);
-    expect(built.sections[2].questions.length).toBeGreaterThan(0);
   });
 
   it('imports topic, studyNote, and studyLink fields via CSV and JSON', () => {
@@ -126,7 +129,15 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expect(screen.getByRole('heading', { name: /Skill Accuracy/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Mistake Matrix/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Question Bank Mix/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Progressive Mastery Path/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Progressive Mastery Path/i })).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.stage-progress-card')).toHaveLength(0);
+    expect(screen.queryByText(/STG 1/i)).not.toBeInTheDocument();
+    const tickBar = document.querySelector('.continuous-tick-bar') as HTMLElement;
+    expect(tickBar).not.toBeNull();
+    expect(within(tickBar).getByText('Foundation')).toBeInTheDocument();
+    expect(within(tickBar).getByText('Core')).toBeInTheDocument();
+    expect(within(tickBar).getByText('Mastery')).toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));

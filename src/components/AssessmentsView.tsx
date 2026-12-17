@@ -265,7 +265,7 @@ export function AssessmentsView({
               Progressive Practice Builder
             </h2>
             <p className="muted-copy">
-              Questions advance automatically based on your skill progression, opening higher stages after lower stages are completed.
+              Questions advance automatically along your skill progression as earlier questions are completed.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -326,7 +326,7 @@ export function AssessmentsView({
             className="field-hint"
             style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
           >
-            Unlocked in current stage(s): {unlockedForSelectedSkills} · Total bank: {availableTotalBank}
+            Available in current progression: {unlockedForSelectedSkills} · Total bank: {availableTotalBank}
           </span>
 
           <fieldset
@@ -490,7 +490,7 @@ export function AssessmentsView({
                         );
                         return (
                           <li key={sec.sectionNumber} className="section-pill-row">
-                            <span>{sec.label}</span>
+                            <span>Section {sec.sectionNumber}</span>
                             <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
                               <strong>{sec.questionCount} Qs</strong>
                               {secStat?.status === 'blocked' && (
@@ -635,17 +635,6 @@ export function AssessmentsView({
                   </ul>
                 </div>
 
-                {blockingMistakes > 0 && (
-                  <div>
-                    <button
-                      type="button"
-                      className="btn btn-mistake btn-sm"
-                      onClick={() => onStartMistakeClearance(attempt.assignmentId)}
-                    >
-                      Clear {blockingMistakes} Blocking Mistake{blockingMistakes === 1 ? '' : 's'}
-                    </button>
-                  </div>
-                )}
               </article>
             ))}
           </div>

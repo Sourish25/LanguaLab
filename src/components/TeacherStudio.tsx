@@ -66,6 +66,7 @@ export interface TeacherStudioProps {
   onAddAccessId: (credential: AccessCredential) => void;
   onRemoveAccessId: (credentialId: string) => void;
   onResetCredentialPassword: (credentialId: string, newPassword: string) => { ok: boolean; error?: string };
+  onUpdateCredentialLabel: (credentialId: string, newLabel: string) => { ok: boolean; error?: string };
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
   onRemoveTeacherMessage: (messageId: string) => void;
   onAddWritingPrompt: (prompt: WritingPrompt) => void;
@@ -134,6 +135,7 @@ export function TeacherStudio({
   onAddAccessId,
   onRemoveAccessId,
   onResetCredentialPassword,
+  onUpdateCredentialLabel,
   onSendTeacherMessage,
   onRemoveTeacherMessage,
   onAddWritingPrompt,
@@ -216,6 +218,8 @@ export function TeacherStudio({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [editNameTargetId, setEditNameTargetId] = useState<string | null>(null);
+  const [editNameInput, setEditNameInput] = useState('');
 
   const [writingTopic, setWritingTopic] = useState('');
   const [writingInstructions, setWritingInstructions] = useState('');
@@ -1085,6 +1089,20 @@ export function TeacherStudio({
     setResetPasswordInput('');
   };
 
+  const handleSaveStudentName = (credentialId: string) => {
+    const res = onUpdateCredentialLabel(credentialId, editNameInput);
+    if (!res.ok) {
+      setIdFeedback({ ok: false, text: res.error ?? 'Could not update student name.' });
+      return;
+    }
+    setIdFeedback({
+      ok: true,
+      text: `Display name for ${credentialId} updated to "${editNameInput.trim()}".`,
+    });
+    setEditNameTargetId(null);
+    setEditNameInput('');
+  };
+
   const handleCopyAccessId = async (id: string) => {
     try {
       await navigator.clipboard?.writeText(id);
@@ -1746,13 +1764,21 @@ export function TeacherStudio({
                   </span>
                 </div>
                 <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                  Teacher <strong>{currentTeacherId}</strong> (Institute{' '}
-                  {parsedTeacher?.instituteId ?? '00001'}) manages student IDs formatted{' '}
+                  Startup Admin assigns student seats to Teacher <strong>{currentTeacherId}</strong> (Institute{' '}
+                  {parsedTeacher?.instituteId ?? '00001'}, {teacherSeatUsage.limit} seat quota). Update names, reset
+                  passwords, or allocate remaining{' '}
                   <code>
                     STU-{parsedTeacher?.instituteId ?? '00001'}-{parsedTeacher?.teacherCode ?? '1'}-&lt;NUM&gt;
-                  </code>
-                  .
+                  </code>{' '}
+                  seats below.
                 </p>
+
+                {teacherSeatUsage.remaining === 0 && (
+                  <p role="status" className="alert-inline-warn" style={{ fontSize: '0.84rem' }}>
+                    All {teacherSeatUsage.limit} purchased student seats for {currentTeacherId} are active. Contact
+                    Startup Admin ({'ADM-LANGUALAB-1'}) to increase seat quota or allocate more students.
+                  </p>
+                )}
 
                 <form onSubmit={handleIssueAccessId} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div className="responsive-two-col">
@@ -1765,6 +1791,7 @@ export function TeacherStudio({
                         value={newIdLabel}
                         onChange={(e) => setNewIdLabel(e.target.value)}
                         placeholder="e.g., Maya Patel"
+                        disabled={teacherSeatUsage.remaining === 0}
                       />
                     </div>
                     <div className="field-group">
@@ -1776,6 +1803,7 @@ export function TeacherStudio({
                         value={newIdCustom}
                         onChange={(e) => setNewIdCustom(e.target.value)}
                         placeholder={`Auto-generates ${generateNextStudentId(state.accessIds, currentTeacherId)} if blank`}
+                        disabled={teacherSeatUsage.remaining === 0}
                       />
                     </div>
                   </div>
@@ -1789,6 +1817,7 @@ export function TeacherStudio({
                       onChange={(e) => setNewIdPassword(e.target.value)}
                       placeholder="Auto-generates secure password if blank (min 6 chars)"
                       autoComplete="new-password"
+                      disabled={teacherSeatUsage.remaining === 0}
                     />
                   </div>
                   {idFeedback && (
@@ -1797,8 +1826,14 @@ export function TeacherStudio({
                     </p>
                   )}
                   <div>
-                    <button type="submit" className="btn btn-secondary btn-sm">
-                      Issue New Student ID
+                    <button
+                      type="submit"
+                      className="btn btn-secondary btn-sm"
+                      disabled={teacherSeatUsage.remaining === 0}
+                    >
+                      {teacherSeatUsage.remaining > 0
+                        ? `Issue Remaining Seat (${teacherSeatUsage.remaining} left)`
+                        : 'Seat Quota Full'}
                     </button>
                   </div>
                 </form>
@@ -1816,7 +1851,7 @@ export function TeacherStudio({
                           <span className="status-tag status-tag-neutral">Student</span>
                           <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
                             {cred.label}
-                            {cred.isDemo ? ' (Demo)' : ''}
+                            {cred.isDemo ? ' (Seeded)' : ''}
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -1831,6 +1866,18 @@ export function TeacherStudio({
                             type="button"
                             className="btn btn-secondary btn-sm"
                             onClick={() => {
+                              setResetTargetId(null);
+                              setEditNameTargetId((prev) => (prev === cred.id ? null : cred.id));
+                              setEditNameInput(cred.label);
+                            }}
+                          >
+                            Edit Name
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setEditNameTargetId(null);
                               setResetTargetId((prev) => (prev === cred.id ? null : cred.id));
                               setResetPasswordInput('');
                             }}
@@ -1846,6 +1893,10 @@ export function TeacherStudio({
                                   setResetTargetId(null);
                                   setResetPasswordInput('');
                                 }
+                                if (editNameTargetId === cred.id) {
+                                  setEditNameTargetId(null);
+                                  setEditNameInput('');
+                                }
                                 onRemoveAccessId(cred.id);
                               }}
                             >
@@ -1854,6 +1905,30 @@ export function TeacherStudio({
                           )}
                         </div>
                       </div>
+
+                      {editNameTargetId === cred.id && (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                          <label className="visually-hidden" htmlFor={`edit-name-${cred.id}`}>
+                            Display name for {cred.id}
+                          </label>
+                          <input
+                            id={`edit-name-${cred.id}`}
+                            type="text"
+                            className="field-control"
+                            style={{ flex: '1 1 180px' }}
+                            value={editNameInput}
+                            onChange={(e) => setEditNameInput(e.target.value)}
+                            placeholder="Student full name"
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleSaveStudentName(cred.id)}
+                          >
+                            Save Name
+                          </button>
+                        </div>
+                      )}
 
                       {resetTargetId === cred.id && (
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>

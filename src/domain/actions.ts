@@ -1,10 +1,16 @@
 import {
+  allocateStudentsToTeacher,
   hashPassword,
+  issueTeacherAccount,
   normalizeAccessId,
   provisionInstituteAccounts,
+  registerInstituteRecord,
   validatePasswordStrength,
+  type AllocateStudentsInput,
+  type IssueTeacherInput,
   type ProvisionInstituteInput,
   type ProvisionedAccountReceipt,
+  type RegisterInstituteInput,
 } from './accessIds';
 import { DIFFICULTY_WEIGHT } from './levels';
 import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from './topics';
@@ -632,11 +638,36 @@ export function addAccessCredential(
 }
 
 export function removeAccessCredential(state: LanguaLabState, credentialId: string): LanguaLabState {
-  const target = state.accessIds.find((c) => c.id === credentialId);
-  if (!target || target.isDemo) return state;
+  const normId = normalizeAccessId(credentialId);
+  const target = state.accessIds.find((c) => normalizeAccessId(c.id) === normId);
+  if (!target || target.isDemo || target.role === 'admin') return state;
   return {
     ...state,
-    accessIds: state.accessIds.filter((c) => c.id !== credentialId),
+    accessIds: state.accessIds.filter((c) => normalizeAccessId(c.id) !== normId),
+  };
+}
+
+export function updateCredentialLabel(
+  state: LanguaLabState,
+  credentialId: string,
+  newLabel: string,
+): { nextState: LanguaLabState } | { error: string } {
+  const normId = normalizeAccessId(credentialId);
+  const cleanLabel = newLabel.trim();
+  if (cleanLabel.length < 2) {
+    return { error: 'Display name must be at least 2 characters.' };
+  }
+  const target = state.accessIds.find((c) => normalizeAccessId(c.id) === normId);
+  if (!target) {
+    return { error: `ID "${normId}" was not found.` };
+  }
+  return {
+    nextState: {
+      ...state,
+      accessIds: state.accessIds.map((c) =>
+        normalizeAccessId(c.id) === normId ? { ...c, label: cleanLabel } : c,
+      ),
+    },
   };
 }
 
@@ -675,6 +706,52 @@ export function provisionInstituteInState(
     }
   | { error: string } {
   const res = provisionInstituteAccounts(state.accessIds, state.institutes ?? [], input);
+  if ('error' in res) return res;
+  return {
+    nextState: {
+      ...state,
+      accessIds: res.accessIds,
+      institutes: res.institutes,
+    },
+    receipts: res.receipts,
+  };
+}
+
+export function registerInstituteInState(
+  state: LanguaLabState,
+  input: RegisterInstituteInput,
+): { nextState: LanguaLabState } | { error: string } {
+  const res = registerInstituteRecord(state.institutes ?? [], input);
+  if ('error' in res) return res;
+  return {
+    nextState: {
+      ...state,
+      institutes: res.institutes,
+    },
+  };
+}
+
+export function issueTeacherInState(
+  state: LanguaLabState,
+  input: IssueTeacherInput,
+): { nextState: LanguaLabState; receipt: ProvisionedAccountReceipt } | { error: string } {
+  const res = issueTeacherAccount(state.accessIds, state.institutes ?? [], input);
+  if ('error' in res) return res;
+  return {
+    nextState: {
+      ...state,
+      accessIds: res.accessIds,
+      institutes: res.institutes,
+    },
+    receipt: res.receipt,
+  };
+}
+
+export function allocateStudentsInState(
+  state: LanguaLabState,
+  input: AllocateStudentsInput,
+): { nextState: LanguaLabState; receipts: ProvisionedAccountReceipt[] } | { error: string } {
+  const res = allocateStudentsToTeacher(state.accessIds, state.institutes ?? [], input);
   if ('error' in res) return res;
   return {
     nextState: {

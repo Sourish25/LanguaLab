@@ -50,19 +50,21 @@ export function WorkspaceRail({
         </button>
       </div>
 
-      <button
-        type="button"
-        className="rail-plus-btn"
-        disabled={isTesting}
-        aria-label={role === 'student' ? 'Build Custom 3-Section Test' : 'Add New Question'}
-        title={role === 'student' ? 'Build Custom 3-Section Test' : 'Add New Question'}
-        onClick={() => {
-          playSound('click');
-          onQuickAction();
-        }}
-      >
-        <PlusIcon size={19} />
-      </button>
+      {role === 'teacher' && (
+        <button
+          type="button"
+          className="rail-plus-btn"
+          disabled={isTesting}
+          aria-label="Add New Question"
+          title="Add New Question"
+          onClick={() => {
+            playSound('click');
+            onQuickAction();
+          }}
+        >
+          <PlusIcon size={19} />
+        </button>
+      )}
     </aside>
   );
 }

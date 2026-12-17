@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { detectAutomationSignals, detectRapidPacingAnomaly } from '../domain/antiAi';
+import {
+  detectAutomationSignals,
+  detectRapidPacingAnomaly,
+  isUntrustedBrowserEvent,
+} from '../domain/antiAi';
 import { SKILL_META } from '../domain/levels';
 import type { BuiltAssessment } from '../domain/picker';
 import { playSound } from '../domain/soundFx';
@@ -197,11 +201,19 @@ function AssessmentSessionRunner({
   );
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [startGateAutomation] = useState(() => detectAutomationSignals());
+  const [startGateVerified, setStartGateVerified] = useState(() => !detectAutomationSignals().detected);
+  const [startHoldProgress, setStartHoldProgress] = useState(0);
+  const startHoldTimerRef = useRef<number | null>(null);
+  const startHoldStartRef = useRef<number>(0);
   const [humanSubmitGateOpen, setHumanSubmitGateOpen] = useState(false);
   const [humanGateReason, setHumanGateReason] = useState('');
   const [humanHoldProgress, setHumanHoldProgress] = useState(0);
   const humanHoldTimerRef = useRef<number | null>(null);
   const humanHoldStartRef = useRef<number>(0);
+  const focusLossDuringTestRef = useRef<number>(0);
+  const [focusLossCount, setFocusLossCount] = useState(0);
+  const untrustedInteractionRef = useRef<boolean>(false);
   const [submittedResult, setSubmittedResult] = useState<{
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
@@ -251,6 +263,14 @@ function AssessmentSessionRunner({
   );
   const unansweredCount = items.length - answeredCount;
 
+  const stopStartHold = (reset = true) => {
+    if (startHoldTimerRef.current !== null) {
+      window.clearInterval(startHoldTimerRef.current);
+      startHoldTimerRef.current = null;
+    }
+    if (reset) setStartHoldProgress(0);
+  };
+
   const stopSubmissionHold = (reset = true) => {
     if (humanHoldTimerRef.current !== null) {
       window.clearInterval(humanHoldTimerRef.current);
@@ -260,8 +280,53 @@ function AssessmentSessionRunner({
   };
 
   useEffect(() => {
-    return () => stopSubmissionHold(false);
+    return () => {
+      stopStartHold(false);
+      stopSubmissionHold(false);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!startGateVerified || submittedResult || items.length === 0) return;
+
+    const recordFocusShift = () => {
+      if (humanSubmitGateOpen) return;
+      focusLossDuringTestRef.current += 1;
+      setFocusLossCount(focusLossDuringTestRef.current);
+    };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        recordFocusShift();
+      }
+    };
+
+    window.addEventListener('blur', recordFocusShift);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', recordFocusShift);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [startGateVerified, submittedResult, humanSubmitGateOpen, items.length]);
+
+  const startLaunchHold = (nativeEvt?: Event) => {
+    if (isUntrustedBrowserEvent(nativeEvt)) {
+      untrustedInteractionRef.current = true;
+      return;
+    }
+    stopStartHold(false);
+    startHoldStartRef.current = Date.now();
+    startHoldTimerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - startHoldStartRef.current;
+      const pct = Math.min(100, Math.round((elapsed / 1000) * 100));
+      setStartHoldProgress(pct);
+      if (elapsed >= 1000) {
+        stopStartHold(false);
+        playSound('success');
+        setStartGateVerified(true);
+      }
+    }, 40);
+  };
 
   const collectTimingSnapshot = () => {
     const now = Date.now();
@@ -291,20 +356,33 @@ function AssessmentSessionRunner({
     const automation = detectAutomationSignals();
     // Evaluate pacing strictly against answered items so skipped 0ms items do not skew detection.
     const rapidPacing = detectRapidPacingAnomaly(answeredTimingsMs, answeredCount);
+    const focusLost = focusLossDuringTestRef.current > 0;
+    const untrusted = untrustedInteractionRef.current;
     if (automation.detected) {
       integrityFlags.push('Automated browser detected during test');
     }
     if (rapidPacing) {
       integrityFlags.push('Rapid pacing (<450ms/item) flagged');
     }
-
-    if (!bypassHumanGate && (automation.detected || rapidPacing)) {
-      playSound('error');
-      setHumanGateReason(
-        automation.detected
-          ? automation.reasons[0]
-          : 'Unusually rapid response pacing (<450ms per question) detected',
+    if (focusLost) {
+      integrityFlags.push(
+        `Window focus switched away ${focusLossDuringTestRef.current} time(s) during test`,
       );
+    }
+    if (untrusted) {
+      integrityFlags.push('Untrusted programmatic event flagged');
+    }
+
+    if (!bypassHumanGate && (automation.detected || rapidPacing || focusLost || untrusted)) {
+      playSound('error');
+      const reason = automation.detected
+        ? automation.reasons[0]
+        : untrusted
+          ? 'Programmatic DOM events were triggered during the assessment'
+          : focusLost
+            ? 'Window focus left the assessment tab or shifted to a sidebar tool'
+            : 'Unusually rapid response pacing (<450ms per question) detected';
+      setHumanGateReason(reason);
       setHumanHoldProgress(0);
       setHumanSubmitGateOpen(true);
       return;
@@ -320,14 +398,18 @@ function AssessmentSessionRunner({
     setSubmittedResult(res);
   };
 
-  const startSubmissionHold = () => {
+  const startSubmissionHold = (nativeEvt?: Event) => {
+    if (isUntrustedBrowserEvent(nativeEvt)) {
+      untrustedInteractionRef.current = true;
+      return;
+    }
     stopSubmissionHold(false);
     humanHoldStartRef.current = Date.now();
     humanHoldTimerRef.current = window.setInterval(() => {
       const elapsed = Date.now() - humanHoldStartRef.current;
-      const pct = Math.min(100, Math.round((elapsed / 1200) * 100));
+      const pct = Math.min(100, Math.round((elapsed / 1000) * 100));
       setHumanHoldProgress(pct);
-      if (elapsed >= 1200) {
+      if (elapsed >= 1000) {
         stopSubmissionHold(false);
         finalizeSubmission(true);
       }
@@ -348,12 +430,65 @@ function AssessmentSessionRunner({
       <div className="empty-state-box">
         <h1>No Unseen Questions Remaining</h1>
         <p className="muted-copy">
-          Every question in this skill stage has already been seen in previous runs. Reset your question cycle or upload more questions in Teacher mode.
+          Every matching question in this filter has already been seen. Clear your filters or ask a teacher to add fresh questions.
         </p>
         <button type="button" className="btn btn-primary" onClick={onExit}>
-          Return to Dashboard
+          Return to Assessments
         </button>
       </div>
+    );
+  }
+
+  if (!startGateVerified) {
+    return (
+      <section className="panel-card stack-md" aria-label="Human presence assessment check">
+        <div className="shield-note" style={{ width: 'fit-content' }}>
+          <ShieldIcon size={14} />
+          <span>Human Presence Required</span>
+        </div>
+        <h1>Verify Human Presence to Begin Assessment</h1>
+        <p className="muted-copy">
+          Browser automation signals were detected ({startGateAutomation.reasons[0] || 'automated agent signal'}).
+          Press and hold the verification button for 1 second to open {assessment.assignmentTitle}.
+        </p>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="hold-verify-btn"
+            onPointerDown={(e) => startLaunchHold(e.nativeEvent)}
+            onPointerUp={() => stopStartHold(true)}
+            onPointerLeave={() => stopStartHold(true)}
+            onPointerCancel={() => stopStartHold(true)}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                e.preventDefault();
+                startLaunchHold(e.nativeEvent);
+              }
+            }}
+            onKeyUp={(e) => {
+              if (e.key === ' ' || e.key === 'Enter') {
+                stopStartHold(true);
+              }
+            }}
+          >
+            {startHoldProgress > 0 && (
+              <span
+                className="hold-verify-fill"
+                style={{ width: `${startHoldProgress}%` }}
+                aria-hidden="true"
+              />
+            )}
+            <span className="hold-verify-label">
+              {startHoldProgress > 0
+                ? `Unlocking (${startHoldProgress}%)...`
+                : 'Hold to Start Assessment'}
+            </span>
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={onExit}>
+            Return to Assessments
+          </button>
+        </div>
+      </section>
     );
   }
 
@@ -548,7 +683,7 @@ function AssessmentSessionRunner({
           {assessment.assignmentId.startsWith('custom-progressive-') ? (
             <>
               <strong>Progressive pool notice:</strong> Selected {assessment.totalSelected} of{' '}
-              {assessment.totalRequested} requested questions from your active progression stage(s). Complete remaining questions and clear pending mistakes to advance to higher stages.
+              {assessment.totalRequested} requested questions from your active skill progression tier. Complete remaining questions and clear pending mistakes to advance automatically.
             </>
           ) : (
             <>
@@ -595,6 +730,12 @@ function AssessmentSessionRunner({
               <span>Copy-Paste Blocked</span>
             </div>
 
+            {focusLossCount > 0 && (
+              <p role="status" className="alert-inline-error" style={{ fontSize: '0.78rem' }}>
+                Focus shifted away {focusLossCount} time{focusLossCount === 1 ? '' : 's'}. Hold verification required on submit.
+              </p>
+            )}
+
             <div>
               <strong
                 style={{
@@ -626,9 +767,14 @@ function AssessmentSessionRunner({
                           cursor: sec.questions.length > 0 ? 'pointer' : 'not-allowed',
                         }}
                         disabled={sec.questions.length === 0}
-                        onClick={() => jumpToSection(sec.sectionNumber)}
+                        onClick={(e) => {
+                          if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                            untrustedInteractionRef.current = true;
+                          }
+                          jumpToSection(sec.sectionNumber);
+                        }}
                       >
-                        <span>{sec.label}</span>
+                        <span>Section {sec.sectionNumber}</span>
                         <strong
                           style={{
                             fontFamily: 'var(--font-mono)',
@@ -659,7 +805,10 @@ function AssessmentSessionRunner({
                       type="button"
                       className={`q-dot ${isCurrent ? 'current' : isAnswered ? 'answered' : ''}`}
                       aria-label={`Question ${idx + 1}, Section ${item.sectionNumber}${isAnswered ? ', answered' : ''}`}
-                      onClick={() => {
+                      onClick={(e) => {
+                        if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                          untrustedInteractionRef.current = true;
+                        }
                         playSound('click');
                         setCurrentIndex(idx);
                       }}
@@ -672,7 +821,16 @@ function AssessmentSessionRunner({
             </details>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-              <button type="button" className="btn btn-primary" onClick={handleRequestSubmit}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={(e) => {
+                  if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                    untrustedInteractionRef.current = true;
+                  }
+                  handleRequestSubmit();
+                }}
+              >
                 Submit Assessment
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => setConfirmExitOpen(true)}>
@@ -749,6 +907,11 @@ function AssessmentSessionRunner({
                     name={`q-${currentItem.question.id}`}
                     value={optIdx}
                     checked={checked}
+                    onClick={(e) => {
+                      if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                        untrustedInteractionRef.current = true;
+                      }
+                    }}
                     onChange={() => {
                       playSound('select');
                       setAnswers((prev) => ({
@@ -781,7 +944,10 @@ function AssessmentSessionRunner({
               type="button"
               className="btn btn-secondary"
               disabled={currentIndex === 0}
-              onClick={() => {
+              onClick={(e) => {
+                if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                  untrustedInteractionRef.current = true;
+                }
                 playSound('click');
                 setCurrentIndex((i) => Math.max(0, i - 1));
               }}
@@ -793,7 +959,10 @@ function AssessmentSessionRunner({
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => {
+                onClick={(e) => {
+                  if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                    untrustedInteractionRef.current = true;
+                  }
                   playSound('click');
                   setCurrentIndex((i) => Math.min(items.length - 1, i + 1));
                 }}
@@ -801,7 +970,16 @@ function AssessmentSessionRunner({
                 Next Question
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={handleRequestSubmit}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={(e) => {
+                  if (isUntrustedBrowserEvent(e.nativeEvent)) {
+                    untrustedInteractionRef.current = true;
+                  }
+                  handleRequestSubmit();
+                }}
+              >
                 Finish &amp; Submit Assessment
               </button>
             )}
@@ -847,14 +1025,14 @@ function AssessmentSessionRunner({
           <button
             type="button"
             className="hold-verify-btn"
-            onPointerDown={startSubmissionHold}
+            onPointerDown={(e) => startSubmissionHold(e.nativeEvent)}
             onPointerUp={() => stopSubmissionHold(true)}
             onPointerLeave={() => stopSubmissionHold(true)}
             onPointerCancel={() => stopSubmissionHold(true)}
             onKeyDown={(e) => {
               if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
                 e.preventDefault();
-                startSubmissionHold();
+                startSubmissionHold(e.nativeEvent);
               }
             }}
             onKeyUp={(e) => {

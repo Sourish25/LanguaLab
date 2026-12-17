@@ -248,9 +248,9 @@ export interface SpeakingSkillAnalytics {
 }
 
 const STAGE_META: Record<Difficulty, { stageNumber: 1 | 2 | 3; stageLabel: string }> = {
-  easy: { stageNumber: 1, stageLabel: 'Stage 1: Foundation' },
-  medium: { stageNumber: 2, stageLabel: 'Stage 2: Core Proficiency' },
-  hard: { stageNumber: 3, stageLabel: 'Stage 3: Mastery Challenge' },
+  easy: { stageNumber: 1, stageLabel: 'Foundation' },
+  medium: { stageNumber: 2, stageLabel: 'Core' },
+  hard: { stageNumber: 3, stageLabel: 'Mastery' },
 };
 
 export function computeSkillDetailAnalytics(
@@ -484,9 +484,9 @@ export function computeAllSkillCards(state: LanguaLabState): UnifiedSkillCardRep
   const mcqCards: UnifiedSkillCardReport[] = mcqReports.map((item) => {
     const detail = computeSkillDetailAnalytics(state, item.skill);
     const stageText = detail.activeTier
-      ? detail.activeTier.stageLabel
+      ? `${detail.activeTier.completed} / ${detail.activeTier.total} in ${detail.activeTier.stageLabel}`
       : detail.totalCount > 0
-        ? 'All stages complete'
+        ? '100% completed'
         : 'No questions yet';
 
     return {

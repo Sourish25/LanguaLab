@@ -22,7 +22,7 @@ Disallow: /
 User-agent: PerplexityBot
 Disallow: /
 
-User-agent: Meta-ExternalAgent
+User-agent: meta-externalagent
 Disallow: /
 
 User-agent: Amazonbot

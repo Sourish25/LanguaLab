@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
 import {
+  DEMO_ADMIN_ID,
+  DEMO_ADMIN_PASSWORD,
   DEMO_STUDENT_ID,
   DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_ID,
@@ -12,9 +14,13 @@ import {
 async function signInWithId(
   user: ReturnType<typeof userEvent.setup>,
   id: string,
-  password = id.startsWith('TCH-') ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
+  password = id.startsWith('ADM-')
+    ? DEMO_ADMIN_PASSWORD
+    : id.startsWith('TCH-')
+      ? DEMO_TEACHER_PASSWORD
+      : DEMO_STUDENT_PASSWORD,
 ) {
-  const idInput = screen.getByLabelText(/Student or Teacher ID/i);
+  const idInput = screen.getByLabelText(/^Access ID$/i);
   const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(idInput);
   await user.type(idInput, id);
@@ -40,7 +46,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     window.localStorage.clear();
   });
 
-  it('enforces ID + password login without handles, supports institute provisioning & password changes, isolates Student workspace, and returns on Sign Out', async () => {
+  it('enforces pure ID + password login, authenticates Startup Admin provisioning -> Teacher -> Student hierarchy, and isolates Student workspace', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
@@ -51,10 +57,12 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     const loginBrandSvg = document.querySelector('.brand-mark svg');
     expect(loginBrandSvg).not.toBeNull();
     expect(loginBrandSvg).toHaveAttribute('aria-hidden', 'true');
-    const idInput = screen.getByLabelText(/Student or Teacher ID/i);
+    const idInput = screen.getByLabelText(/^Access ID$/i);
     expect(idInput).toHaveAttribute('aria-describedby', 'login-access-id-hint');
     expect(idInput).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByLabelText(/Display Name/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Handle/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Provision Institute IDs/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Classroom Bank Readiness/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Demo Working IDs/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Demo Student/i })).not.toBeInTheDocument();
@@ -67,21 +75,21 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Enter your Student or Teacher ID/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/Enter your Access ID/i);
     expect(screen.getByRole('alert')).toHaveAttribute('id', 'login-form-error');
-    expect(screen.getByLabelText(/Student or Teacher ID/i)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText(/Student or Teacher ID/i)).toHaveAttribute(
+    expect(screen.getByLabelText(/^Access ID$/i)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^Access ID$/i)).toHaveAttribute(
       'aria-describedby',
       'login-access-id-hint login-form-error',
     );
 
-    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'INVALID-999');
+    await user.type(screen.getByLabelText(/^Access ID$/i), 'INVALID-999');
     await user.type(screen.getByLabelText(/^Password$/i), 'WrongPass123');
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Invalid ID or password/i);
 
-    await user.clear(screen.getByLabelText(/Student or Teacher ID/i));
-    await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'stu-00001-1-1');
+    await user.clear(screen.getByLabelText(/^Access ID$/i));
+    await user.type(screen.getByLabelText(/^Access ID$/i), 'stu-00001-1-1');
     await user.clear(screen.getByLabelText(/^Password$/i));
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Enter your password/i);
@@ -97,7 +105,6 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     await user.clear(screen.getByLabelText(/^Password$/i));
     await user.type(screen.getByLabelText(/^Password$/i), DEMO_STUDENT_PASSWORD);
-    await user.type(screen.getByLabelText(/Display Name/i), 'Maya Patel');
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
@@ -106,7 +113,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(workspaceLogoSvg).not.toBeNull();
     expect(workspaceLogoSvg).toHaveAttribute('aria-hidden', 'true');
     const headerEl = document.querySelector('.top-header') as HTMLElement;
-    expect(within(headerEl).getByText('Maya Patel')).toBeInTheDocument();
+    expect(within(headerEl).getByText('Demo Student')).toBeInTheDocument();
     expect(within(headerEl).queryByText(/@/)).not.toBeInTheDocument();
     expect(within(headerEl).getByText(DEMO_STUDENT_ID)).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: /Teacher workspace/i })).not.toBeInTheDocument();
@@ -131,30 +138,59 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: /Sign In to LanguaLab/i })).toBeInTheDocument();
     expect(window.localStorage.getItem('langualab:session:v1')).toBeNull();
 
-    // Provision a new institute package from LoginScreen and sign in as the issued teacher & student
-    await user.click(screen.getByRole('tab', { name: /Provision Institute IDs/i }));
-    await user.type(screen.getByLabelText(/Institution Name/i), 'Oakridge Academy');
-    await user.clear(screen.getByLabelText(/Institute Code/i));
-    await user.type(screen.getByLabelText(/Institute Code/i), '00042');
-    await user.clear(screen.getByLabelText(/Teacher IDs to Provision/i));
-    await user.type(screen.getByLabelText(/Teacher IDs to Provision/i), '1');
-    await user.clear(screen.getByLabelText(/Student IDs per Teacher/i));
-    await user.type(screen.getByLabelText(/Student IDs per Teacher/i), '2');
-    await user.type(screen.getByLabelText(/Teacher Password/i), 'OakTch#42');
-    await user.type(screen.getByLabelText(/Student Password/i), 'OakStu#42');
-    await user.click(screen.getByRole('button', { name: /Provision Teacher & Student IDs/i }));
-    expect(screen.getByText('TCH-00042-1')).toBeInTheDocument();
-    expect(screen.getByText('STU-00042-1-1')).toBeInTheDocument();
-    expect(screen.getByText('STU-00042-1-2')).toBeInTheDocument();
+    // Sign in as authenticated Startup Admin (ADM-LANGUALAB-1) to register an institute, issue a Teacher ID, and allocate Student IDs
+    await signInWithId(user, DEMO_ADMIN_ID, DEMO_ADMIN_PASSWORD);
+    expect(screen.getByRole('heading', { level: 1, name: /Startup Provisioning Console/i })).toBeInTheDocument();
+    expect(document.title).toBe('Startup Provisioning Console | LanguaLab');
 
-    await user.click(screen.getByRole('tab', { name: /Sign In/i }));
+    await user.clear(screen.getByLabelText(/^Institute Code$/i));
+    await user.type(screen.getByLabelText(/^Institute Code$/i), '00042');
+    await user.type(screen.getByLabelText(/^Organization Name$/i), 'Oakridge Academy');
+    await user.clear(screen.getByLabelText(/Purchased Teacher Seats/i));
+    await user.type(screen.getByLabelText(/Purchased Teacher Seats/i), '2');
+    await user.clear(screen.getByLabelText(/Purchased Student Seats/i));
+    await user.type(screen.getByLabelText(/Purchased Student Seats/i), '5');
+    await user.click(screen.getByRole('button', { name: /^Register Institute$/i }));
+    expect(screen.getByText(/Registered institute "Oakridge Academy" \(00042\)/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Target Institute/i), '00042');
+    await user.clear(screen.getByLabelText(/Student Seat Quota/i));
+    await user.type(screen.getByLabelText(/Student Seat Quota/i), '3');
+    await user.type(screen.getByLabelText(/Teacher Display Name/i), 'Prof. Elena Vance');
+    await user.type(screen.getByLabelText(/Initial Teacher Password/i), 'OakTch#42');
+    await user.click(screen.getByRole('button', { name: /^Issue Teacher ID$/i }));
+    expect(screen.getByText(/Issued Teacher ID "TCH-00042-1"/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Assigned Teacher ID/i), 'TCH-00042-1');
+    await user.clear(screen.getByLabelText(/Number of Student IDs/i));
+    await user.type(screen.getByLabelText(/Number of Student IDs/i), '2');
+    await user.type(screen.getByLabelText(/Student Label Prefix/i), 'Oak Cohort');
+    await user.type(screen.getByLabelText(/Initial Student Password/i), 'OakStu#42');
+    await user.click(screen.getByRole('button', { name: /^Allocate Student IDs$/i }));
+    expect(screen.getByText(/Allocated 2 Student ID\(s\) directly to TCH-00042-1/i)).toBeInTheDocument();
+    expect(screen.getAllByText('STU-00042-1-1').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('STU-00042-1-2').length).toBeGreaterThanOrEqual(1);
+    expectNoEmDashesInUi();
+
+    await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, 'TCH-00042-1', 'OakTch#42');
     expect(screen.getByRole('heading', { level: 1, name: /Teacher Studio/i })).toBeInTheDocument();
+    expect(screen.getByText('2 / 3 Seats')).toBeInTheDocument();
+
+    // Teacher can update an assigned student's display name and issue remaining quota seat
+    const assignedList = screen.getByRole('list', { name: /Assigned student access IDs/i });
+    const firstStuRow = within(assignedList).getByText('STU-00042-1-1').closest('li') as HTMLElement;
+    await user.click(within(firstStuRow).getByRole('button', { name: /^Edit Name$/i }));
+    await user.clear(screen.getByLabelText(/Display name for STU-00042-1-1/i));
+    await user.type(screen.getByLabelText(/Display name for STU-00042-1-1/i), 'Nia Kapoor');
+    await user.click(screen.getByRole('button', { name: /^Save Name$/i }));
+    expect(screen.getByText(/Display name for STU-00042-1-1 updated to "Nia Kapoor"/i)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Assigned Name/i), 'Alex Rivera');
     await user.type(screen.getByLabelText(/Initial Password/i), 'AlexPass#42');
-    await user.click(screen.getByRole('button', { name: /Issue New Student ID/i }));
+    await user.click(screen.getByRole('button', { name: /Issue Remaining Seat \(1 left\)/i }));
     expect(screen.getByText(/Issued student ID "STU-00042-1-3" \(Alex Rivera\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Seat Quota Full/i })).toBeDisabled();
 
     // Update teacher password via HeaderNav Change Password modal and sign in with the new password
     await user.click(screen.getByRole('button', { name: /^Change password$/i }));
@@ -172,11 +208,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Close/i }));
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
-    await signInWithId(user, 'STU-00042-1-3', 'AlexPass#42');
+    await signInWithId(user, 'STU-00042-1-1', 'OakStu#42');
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
     const stuHeader = document.querySelector('.top-header') as HTMLElement;
-    expect(within(stuHeader).getByText('Alex Rivera')).toBeInTheDocument();
-    expect(within(stuHeader).getByText('STU-00042-1-3')).toBeInTheDocument();
+    expect(within(stuHeader).getByText('Nia Kapoor')).toBeInTheDocument();
+    expect(within(stuHeader).getByText('STU-00042-1-1')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, 'TCH-00042-1', 'OakTchNew#99');
@@ -187,7 +223,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    const loginInput = screen.getByLabelText(/Display Name/i);
+    const loginInput = screen.getByLabelText(/^Access ID$/i);
     let loginPaste!: Event;
     act(() => {
       loginPaste = new Event('paste', { bubbles: true, cancelable: true });
@@ -379,7 +415,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByText(/Blocked: Clear 6 Mistakes to Pass/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Back to Home Dashboard/i }));
-    expect(screen.getByText(/Reminder: Clear 6 mistakes to pass blocked sections/i)).toBeInTheDocument();
+    expect(document.querySelector('.reminder-banner')).toBeNull();
+    const mistakePanel = screen.getByRole('complementary', { name: /Home Mistake Vault/i });
+    expect(
+      within(mistakePanel).getByRole('button', { name: /Clear All Pending \(6\)/i }),
+    ).toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Mistakes/i }));
@@ -762,10 +802,14 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Assessments/i }));
 
+    expect(screen.queryByText(/Section 1: Foundation/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Section 2: Core Proficiency/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Section 3: Mastery Challenge/i)).not.toBeInTheDocument();
+
     await user.click(screen.getByRole('checkbox', { name: /Vocabulary/i }));
     await user.click(screen.getByRole('checkbox', { name: /Listening/i }));
     await user.click(screen.getByRole('checkbox', { name: /Reading/i }));
-    expect(screen.getByText(/Unlocked in current stage\(s\): 9 · Total bank: 26/i)).toBeInTheDocument();
+    expect(screen.getByText(/Available in current progression: 9 · Total bank: 26/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Launch Progressive Practice \(12 Requested\)/i }));
     expect(screen.getByText(/Progressive pool notice:/i)).toBeInTheDocument();

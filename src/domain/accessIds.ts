@@ -1,5 +1,7 @@
 import type { AccessCredential, AppRole, InstituteRecord } from '../types/domain';
 
+export const DEMO_ADMIN_ID = 'ADM-LANGUALAB-1';
+export const DEMO_ADMIN_PASSWORD = 'Admin#LanguaLab1';
 export const DEFAULT_INSTITUTE_ID = '00001';
 export const DEMO_TEACHER_ID = 'TCH-00001-1';
 export const DEMO_STUDENT_ID = 'STU-00001-1-1';
@@ -168,6 +170,17 @@ export function parseAccessId(rawId: string): ParsedAccessId | null {
   const id = normalizeAccessId(rawId);
   if (!id) return null;
 
+  const adminMatch = /^ADM-([A-Z0-9]{2,12})-([A-Z0-9]{1,8})$/.exec(id);
+  if (adminMatch) {
+    const [, instituteId, teacherCode] = adminMatch;
+    return {
+      role: 'admin',
+      id,
+      instituteId,
+      teacherCode,
+    };
+  }
+
   const teacherMatch = /^TCH-([A-Z0-9]{3,10})-([A-Z0-9]{1,8})$/.exec(id);
   if (teacherMatch) {
     const [, instituteId, teacherCode] = teacherMatch;
@@ -206,6 +219,16 @@ export const DEFAULT_INSTITUTES: readonly InstituteRecord[] = [
 ];
 
 export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
+  {
+    id: DEMO_ADMIN_ID,
+    role: 'admin',
+    instituteId: 'LANGUALAB',
+    teacherCode: '1',
+    label: 'Startup Admin',
+    passwordHash: hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID),
+    isDemo: true,
+    createdAt: '2026-01-15T08:55:00.000Z',
+  },
   {
     id: DEMO_TEACHER_ID,
     role: 'teacher',
@@ -290,7 +313,7 @@ export function authenticateAccessCredential(
 ): { ok: true; credential: AccessCredential } | { ok: false; error: string } {
   const normalized = normalizeAccessId(rawId);
   if (!normalized) {
-    return { ok: false, error: 'Enter your Student or Teacher ID before signing in.' };
+    return { ok: false, error: 'Enter your Access ID before signing in.' };
   }
   if (!password || password.length === 0) {
     return { ok: false, error: 'Enter your password before signing in.' };
@@ -423,6 +446,14 @@ export function buildAccessCredential(
           ? 'Teacher IDs must follow TCH-INSTITUTE-TEACHER (for example, TCH-00001-1).'
           : `Student IDs must follow STU-INSTITUTE-TEACHER-STUDENT (for example, STU-${targetInst}-${parsedTeacher?.teacherCode ?? '1'}-1).`,
     };
+  }
+
+  if (role === 'teacher' && options?.instituteId) {
+    if (parsed.instituteId !== targetInst) {
+      return {
+        error: `Teacher ID "${id}" must belong to institute ${targetInst} (prefix TCH-${targetInst}-...).`,
+      };
+    }
   }
 
   if (role === 'student' && parsedTeacher && parsedTeacher.role === 'teacher') {
@@ -606,5 +637,200 @@ export function provisionInstituteAccounts(
     institutes: nextInstitutes,
     receipts,
     institute: updatedInstitute,
+  };
+}
+
+export interface RegisterInstituteInput {
+  instituteId: string;
+  instituteName: string;
+  purchasedTeacherSeats: number;
+  purchasedStudentSeats: number;
+}
+
+export function registerInstituteRecord(
+  existingInstitutes: readonly InstituteRecord[],
+  input: RegisterInstituteInput,
+): { institutes: InstituteRecord[]; institute: InstituteRecord } | { error: string } {
+  const instCode = normalizeInstituteCode(input.instituteId);
+  if (!/^[A-Z0-9]{3,10}$/.test(instCode)) {
+    return { error: 'Institute Code must be 3 to 10 letters or numbers (for example, 00002).' };
+  }
+  const cleanName = input.instituteName.trim();
+  if (cleanName.length < 2) {
+    return { error: 'Enter an institution or organization name (at least 2 characters).' };
+  }
+  if (!Number.isInteger(input.purchasedTeacherSeats) || input.purchasedTeacherSeats < 1 || input.purchasedTeacherSeats > 200) {
+    return { error: 'Purchased teacher seats must be between 1 and 200.' };
+  }
+  if (!Number.isInteger(input.purchasedStudentSeats) || input.purchasedStudentSeats < 1 || input.purchasedStudentSeats > 5000) {
+    return { error: 'Purchased student seats must be between 1 and 5000.' };
+  }
+  if (existingInstitutes.some((inst) => inst.id === instCode)) {
+    return { error: `Institute code "${instCode}" is already registered.` };
+  }
+
+  const institute: InstituteRecord = {
+    id: instCode,
+    name: cleanName,
+    purchasedTeacherSeats: input.purchasedTeacherSeats,
+    purchasedStudentSeats: input.purchasedStudentSeats,
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    institutes: [...existingInstitutes, institute],
+    institute,
+  };
+}
+
+export interface IssueTeacherInput {
+  instituteId: string;
+  customId?: string;
+  label?: string;
+  password?: string;
+  studentSeatLimit?: number;
+}
+
+export function issueTeacherAccount(
+  existingAccessIds: readonly AccessCredential[],
+  existingInstitutes: readonly InstituteRecord[],
+  input: IssueTeacherInput,
+):
+  | {
+      accessIds: AccessCredential[];
+      institutes: InstituteRecord[];
+      receipt: ProvisionedAccountReceipt;
+    }
+  | { error: string } {
+  const instCode = normalizeInstituteCode(input.instituteId);
+  const institute = existingInstitutes.find((inst) => inst.id === instCode);
+  if (!institute) {
+    return { error: `Institute "${instCode}" is not registered. Register the institute first.` };
+  }
+
+  const seatLimit = input.studentSeatLimit ?? 25;
+  if (!Number.isInteger(seatLimit) || seatLimit < 1 || seatLimit > 500) {
+    return { error: 'Student seat quota must be between 1 and 500.' };
+  }
+
+  const built = buildAccessCredential(existingAccessIds, 'teacher', {
+    instituteId: instCode,
+    customId: input.customId,
+    label: input.label,
+    password: input.password,
+    studentSeatLimit: seatLimit,
+  });
+  if ('error' in built) {
+    return built;
+  }
+
+  const nextTeachersInInst =
+    existingAccessIds.filter((c) => c.role === 'teacher' && c.instituteId === instCode).length + 1;
+  const nextInstitutes = existingInstitutes.map((inst) =>
+    inst.id === instCode
+      ? {
+          ...inst,
+          purchasedTeacherSeats: Math.max(inst.purchasedTeacherSeats, nextTeachersInInst),
+        }
+      : inst,
+  );
+
+  return {
+    accessIds: [...existingAccessIds, built.credential],
+    institutes: nextInstitutes,
+    receipt: {
+      id: built.credential.id,
+      role: 'teacher',
+      label: built.credential.label,
+      password: built.plainPassword,
+    },
+  };
+}
+
+export interface AllocateStudentsInput {
+  teacherId: string;
+  count: number;
+  studentPassword?: string;
+  labelPrefix?: string;
+}
+
+export function allocateStudentsToTeacher(
+  existingAccessIds: readonly AccessCredential[],
+  existingInstitutes: readonly InstituteRecord[],
+  input: AllocateStudentsInput,
+):
+  | {
+      accessIds: AccessCredential[];
+      institutes: InstituteRecord[];
+      receipts: ProvisionedAccountReceipt[];
+    }
+  | { error: string } {
+  const normTeacherId = normalizeAccessId(input.teacherId);
+  const teacherCred = resolveAccessCredential(existingAccessIds, normTeacherId);
+  if (!teacherCred || teacherCred.role !== 'teacher') {
+    return { error: `Teacher ID "${normTeacherId || input.teacherId}" was not found.` };
+  }
+  if (!Number.isInteger(input.count) || input.count < 1 || input.count > 50) {
+    return { error: 'Number of student seats to allocate must be between 1 and 50.' };
+  }
+  if (input.studentPassword) {
+    const pwErr = validatePasswordStrength(input.studentPassword);
+    if (pwErr) return { error: pwErr };
+  }
+
+  const existingAssigned = getStudentsForTeacher(existingAccessIds, teacherCred.id).length;
+  const nextSeatLimit = Math.max(teacherCred.studentSeatLimit ?? 25, existingAssigned + input.count);
+
+  let workingAccessIds = existingAccessIds.map((c) =>
+    normalizeAccessId(c.id) === teacherCred.id
+      ? { ...c, studentSeatLimit: nextSeatLimit }
+      : c,
+  );
+
+  const receipts: ProvisionedAccountReceipt[] = [];
+  const prefix = input.labelPrefix?.trim();
+
+  for (let i = 0; i < input.count; i++) {
+    const nextId = generateNextStudentId(workingAccessIds, teacherCred.id);
+    const parsed = parseAccessId(nextId);
+    const label = prefix
+      ? `${prefix} ${parsed?.studentCode ?? i + 1}`
+      : `Student ${teacherCred.teacherCode}-${parsed?.studentCode ?? i + 1}`;
+    const built = buildAccessCredential(workingAccessIds, 'student', {
+      instituteId: teacherCred.instituteId,
+      teacherId: teacherCred.id,
+      customId: nextId,
+      label,
+      password: input.studentPassword || undefined,
+    });
+    if ('error' in built) {
+      return { error: built.error };
+    }
+    workingAccessIds = [...workingAccessIds, built.credential];
+    receipts.push({
+      id: built.credential.id,
+      role: 'student',
+      label: built.credential.label,
+      password: built.plainPassword,
+      assignedTeacherId: teacherCred.id,
+    });
+  }
+
+  const totalStudentsInInst = workingAccessIds.filter(
+    (c) => c.role === 'student' && c.instituteId === teacherCred.instituteId,
+  ).length;
+  const nextInstitutes = existingInstitutes.map((inst) =>
+    inst.id === teacherCred.instituteId
+      ? {
+          ...inst,
+          purchasedStudentSeats: Math.max(inst.purchasedStudentSeats, totalStudentsInInst),
+        }
+      : inst,
+  );
+
+  return {
+    accessIds: workingAccessIds,
+    institutes: nextInstitutes,
+    receipts,
   };
 }

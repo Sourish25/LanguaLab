@@ -26,7 +26,31 @@ const AUTOMATION_WINDOW_KEYS = [
   '__lastWatirPrompt',
   'domAutomation',
   'domAutomationController',
+  'Cypress',
+  '__cypress',
 ] as const;
+
+const AUTOMATION_DOM_SELECTORS = [
+  '[data-browser-use]',
+  '[data-stagehand]',
+  '[data-playwright]',
+  '[data-agent-id]',
+  '[data-claude-browser]',
+  '[browser-use-highlight]',
+  '#browser-use-highlight',
+  '.browser-use-overlay',
+] as const;
+
+export function isJsdomEnvironment(): boolean {
+  return typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+}
+
+export function isUntrustedBrowserEvent(
+  event: { isTrusted?: boolean } | null | undefined,
+): boolean {
+  if (isJsdomEnvironment()) return false;
+  return event?.isTrusted === false;
+}
 
 export function detectAutomationSignals(): AutomationSignalReport {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
@@ -51,17 +75,44 @@ export function detectAutomationSignals(): AutomationSignalReport {
     if (document.documentElement?.getAttribute('webdriver') !== null) {
       reasons.push('Document webdriver attribute active');
     }
-    const docKeys = Object.keys(document);
+    const docKeys = [
+      ...Object.keys(document),
+      ...Object.getOwnPropertyNames(document),
+    ];
     if (
       docKeys.some(
         (k) =>
           k.startsWith('$cdc_') ||
           k.startsWith('cdc_') ||
           k.startsWith('__webdriver_') ||
-          k.startsWith('__selenium_'),
+          k.startsWith('__selenium_') ||
+          k.startsWith('__pw_'),
       )
     ) {
       reasons.push('Browser driver controller symbol detected');
+    }
+
+    const winOwnKeys = Object.getOwnPropertyNames(window);
+    if (
+      winOwnKeys.some(
+        (k) =>
+          k.startsWith('$cdc_') ||
+          k.startsWith('cdc_') ||
+          k.startsWith('__webdriver_') ||
+          k.startsWith('__playwright') ||
+          k.startsWith('__puppeteer'),
+      )
+    ) {
+      reasons.push('Automation runtime binding detected');
+    }
+
+    if (typeof document.querySelector === 'function') {
+      for (const selector of AUTOMATION_DOM_SELECTORS) {
+        if (document.querySelector(selector)) {
+          reasons.push('Autonomous browser extension marker detected');
+          break;
+        }
+      }
     }
   }
 
@@ -130,5 +181,48 @@ export function evaluateWritingAuthorship(
   return {
     flagged: false,
     summary: `Original typing verified (${metrics.typedKeystrokes} keystrokes across ${wordCount} words)`,
+  };
+}
+
+export interface LoginInteractionMetrics {
+  accessIdValue: string;
+  passwordValue: string;
+  idKeystrokes: number;
+  pwKeystrokes: number;
+  idPasted: boolean;
+  pwPasted: boolean;
+  submitTrusted: boolean;
+  elapsedSinceMountMs: number;
+}
+
+export function evaluateLoginInteractionSignals(
+  metrics: LoginInteractionMetrics,
+): AutomationSignalReport {
+  const reasons: string[] = [];
+  const hasIdText = metrics.accessIdValue.trim().length > 0;
+  const hasPwText = metrics.passwordValue.length > 0;
+
+  if (hasIdText && metrics.idKeystrokes === 0 && !metrics.idPasted) {
+    reasons.push('Zero-keystroke scripted ID fill detected');
+  }
+  if (hasPwText && metrics.pwKeystrokes === 0 && !metrics.pwPasted) {
+    reasons.push('Zero-keystroke scripted password fill detected');
+  }
+  if (!isJsdomEnvironment() && !metrics.submitTrusted) {
+    reasons.push('Untrusted programmatic form submission detected');
+  }
+  if (
+    !isJsdomEnvironment() &&
+    metrics.elapsedSinceMountMs < 450 &&
+    (hasIdText || hasPwText) &&
+    !metrics.idPasted &&
+    !metrics.pwPasted
+  ) {
+    reasons.push('Sub-threshold automated submission timing detected');
+  }
+
+  return {
+    detected: reasons.length > 0,
+    reasons,
   };
 }

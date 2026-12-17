@@ -4,6 +4,7 @@ import {
   buildProgressiveCustomAssessment,
   buildProgressiveSkillAssessment,
   buildThreeSectionAssessment,
+  buildTopicPracticeAssessment,
   getActiveProgressiveDifficulty,
 } from '../domain/picker';
 import { parseYouTubeUrl } from '../domain/youtube';
@@ -208,5 +209,83 @@ describe('Question Bank & 3-Section Non-Repetition Picker', () => {
     expect(vocabQs.length).toBeGreaterThan(0);
     expect(gramQs.every((i) => i.question.difficulty === 'hard')).toBe(true);
     expect(vocabQs.every((i) => i.question.difficulty === 'easy')).toBe(true);
+  });
+
+  it('unlocks topic practice progressively as one continuous practice set and handles topics without easy items', () => {
+    const state = createInitialState();
+    const svEasy = state.bank.filter(
+      (q) => q.topic === 'Subject-Verb Agreement' && q.difficulty === 'easy',
+    );
+    const svMed = state.bank.filter(
+      (q) => q.topic === 'Subject-Verb Agreement' && q.difficulty === 'medium',
+    );
+    const svHard = state.bank.filter(
+      (q) => q.topic === 'Subject-Verb Agreement' && q.difficulty === 'hard',
+    );
+
+    const runEasy = buildTopicPracticeAssessment(
+      state.bank,
+      'Subject-Verb Agreement',
+      [],
+      { skillStats: state.skillStats, mistakes: [] },
+    );
+    expect(runEasy.sections).toHaveLength(1);
+    expect(runEasy.sections[0].label).not.toMatch(/Foundation|Core|Mastery/i);
+    expect(runEasy.allQuestions.every((item) => item.question.difficulty === 'easy')).toBe(true);
+    expect(runEasy.totalSelected).toBe(svEasy.length);
+
+    // Master all easy questions in that topic -> medium unlocks cleanly as continuous practice set
+    const easyMasteredStats = {
+      ...state.skillStats,
+      grammar: {
+        answeredIds: svEasy.map((q) => q.id),
+        correctIds: svEasy.map((q) => q.id),
+        weightedPointsEarned: svEasy.length,
+        weightedPointsPossible: svEasy.length,
+      },
+    };
+    const runMed = buildTopicPracticeAssessment(
+      state.bank,
+      'Subject-Verb Agreement',
+      svEasy.map((q) => q.id),
+      { skillStats: easyMasteredStats, mistakes: [] },
+    );
+    expect(runMed.sections).toHaveLength(1);
+    expect(runMed.allQuestions.every((item) => item.question.difficulty === 'medium')).toBe(true);
+    expect(runMed.totalSelected).toBe(svMed.length);
+
+    // Master medium -> hard unlocks
+    const medMasteredStats = {
+      ...state.skillStats,
+      grammar: {
+        answeredIds: [...svEasy, ...svMed].map((q) => q.id),
+        correctIds: [...svEasy, ...svMed].map((q) => q.id),
+        weightedPointsEarned: svEasy.length + svMed.length * 2,
+        weightedPointsPossible: svEasy.length + svMed.length * 2,
+      },
+    };
+    const runHard = buildTopicPracticeAssessment(
+      state.bank,
+      'Subject-Verb Agreement',
+      [...svEasy, ...svMed].map((q) => q.id),
+      { skillStats: medMasteredStats, mistakes: [] },
+    );
+    expect(runHard.sections).toHaveLength(1);
+    expect(runHard.allQuestions.every((item) => item.question.difficulty === 'hard')).toBe(true);
+    expect(runHard.totalSelected).toBe(svHard.length);
+
+    // Topic with 0 easy questions starts cleanly at medium
+    const customOnlyMedHard = [
+      { ...svMed[0], id: 'cust-m-1', topic: 'Custom Med Topic', difficulty: 'medium' as const },
+      { ...svHard[0], id: 'cust-h-1', topic: 'Custom Med Topic', difficulty: 'hard' as const },
+    ];
+    const runCustom = buildTopicPracticeAssessment(
+      customOnlyMedHard,
+      'Custom Med Topic',
+      [],
+      { skillStats: state.skillStats, mistakes: [] },
+    );
+    expect(runCustom.sections).toHaveLength(1);
+    expect(runCustom.allQuestions.map((i) => i.question.id)).toEqual(['cust-m-1']);
   });
 });

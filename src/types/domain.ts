@@ -6,7 +6,7 @@ export type Difficulty = 'easy' | 'medium' | 'hard';
 
 export type SectionNumber = 1 | 2 | 3;
 
-export type AppRole = 'student' | 'teacher';
+export type AppRole = 'admin' | 'student' | 'teacher';
 
 export type StudentTab = 'home' | 'mistakes' | 'assessments' | 'skill' | 'writing' | 'speaking';
 

@@ -194,54 +194,96 @@ export function countAvailableByDifficulty(
   return counts;
 }
 
+export interface TopicPracticeProgress {
+  correctIds?: readonly string[];
+  mistakes?: readonly MistakeRecord[];
+  skillStats?: Record<ActiveSkill, SkillProgressRecord>;
+}
+
 export function buildTopicPracticeAssessment(
   bank: readonly Question[],
   topicName: string,
   seenQuestionIds: readonly string[],
-  rng: () => number = Math.random,
+  progressOrRng?: TopicPracticeProgress | (() => number),
+  rngArg: () => number = Math.random,
 ): BuiltAssessment {
+  const progress = typeof progressOrRng === 'function' ? undefined : progressOrRng;
+  const rng = typeof progressOrRng === 'function' ? progressOrRng : rngArg;
   const cleanTopic = normalizeTopicName(topicName);
   const key = topicKey(cleanTopic);
   const matching = bank.filter((q) => topicKey(getQuestionTopic(q)) === key);
   const seenSet = new Set(seenQuestionIds);
 
-  const sectionSpecs: Array<{
-    sectionNumber: SectionNumber;
-    label: string;
-    difficulty: Difficulty;
-  }> = [
-    { sectionNumber: 1, label: 'Section 1: Foundation', difficulty: 'easy' },
-    { sectionNumber: 2, label: 'Section 2: Core Proficiency', difficulty: 'medium' },
-    { sectionNumber: 3, label: 'Section 3: Mastery Challenge', difficulty: 'hard' },
-  ];
-
-  const sections: PickedSection[] = [];
-  const allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }> = [];
-
-  for (const spec of sectionSpecs) {
-    const tierPool = matching.filter((q) => q.difficulty === spec.difficulty);
-    const unseen = shuffleArray(
-      tierPool.filter((q) => !seenSet.has(q.id)),
-      rng,
-    );
-    const seen = shuffleArray(
-      tierPool.filter((q) => seenSet.has(q.id)),
-      rng,
-    );
-    const ordered = [...unseen, ...seen];
-
-    sections.push({
-      sectionNumber: spec.sectionNumber,
-      label: spec.label,
-      difficulty: spec.difficulty,
-      requestedCount: ordered.length,
-      questions: ordered,
-    });
-
-    for (const q of ordered) {
-      allQuestions.push({ sectionNumber: spec.sectionNumber, question: q });
+  const correctSet = new Set<string>(progress?.correctIds ?? []);
+  if (progress?.skillStats) {
+    for (const stat of Object.values(progress.skillStats)) {
+      for (const id of stat.correctIds) {
+        correctSet.add(id);
+      }
     }
   }
+  const unresolvedSet = new Set<string>(
+    (progress?.mistakes ?? [])
+      .filter((m) => m.status === 'unresolved')
+      .map((m) => m.questionId),
+  );
+
+  // Pick strictly from the lowest populated incomplete tier so learners progress sequentially per topic.
+  let activeDiff: Difficulty | null = null;
+  let activePool: Question[] = [];
+  for (const diff of PROGRESSIVE_TIERS) {
+    const tierPool = matching.filter((q) => q.difficulty === diff);
+    if (tierPool.length === 0) continue;
+    const uncompleted = tierPool.filter(
+      (q) => !correctSet.has(q.id) || unresolvedSet.has(q.id),
+    );
+    if (uncompleted.length > 0) {
+      activeDiff = diff;
+      activePool = uncompleted;
+      break;
+    }
+  }
+
+  // Once all populated tiers for this topic are completed, serve review from the highest available bank.
+  if (activeDiff === null && matching.length > 0) {
+    for (const reviewDiff of ['hard', 'medium', 'easy'] as const) {
+      const reviewPool = matching.filter((q) => q.difficulty === reviewDiff);
+      if (reviewPool.length > 0) {
+        activeDiff = reviewDiff;
+        activePool = reviewPool;
+        break;
+      }
+    }
+  }
+
+  const unseen = shuffleArray(
+    activePool.filter((q) => !seenSet.has(q.id)),
+    rng,
+  );
+  const seen = shuffleArray(
+    activePool.filter((q) => seenSet.has(q.id)),
+    rng,
+  );
+  const ordered = [...unseen, ...seen];
+
+  const sections: PickedSection[] = ordered.length > 0
+    ? [
+        {
+          sectionNumber: 1,
+          label: cleanTopic || 'Topic Practice',
+          difficulty: activeDiff ?? 'easy',
+          requestedCount: ordered.length,
+          questions: ordered,
+        },
+      ]
+    : [];
+
+  const allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }> = ordered.map(
+    (question) => ({
+      sectionNumber: 1,
+      question,
+    }),
+  );
 
   const slug = cleanTopic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'general';
   return {
@@ -258,9 +300,9 @@ export function buildTopicPracticeAssessment(
 const PROGRESSIVE_TIERS: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 
 const STAGE_SECTION_META: Record<Difficulty, { sectionNumber: SectionNumber; label: string }> = {
-  easy: { sectionNumber: 1, label: 'Stage 1: Foundation' },
-  medium: { sectionNumber: 2, label: 'Stage 2: Core Proficiency' },
-  hard: { sectionNumber: 3, label: 'Stage 3: Mastery Challenge' },
+  easy: { sectionNumber: 1, label: 'Section 1' },
+  medium: { sectionNumber: 2, label: 'Section 2' },
+  hard: { sectionNumber: 3, label: 'Section 3' },
 };
 
 export function getActiveProgressiveDifficulty(
@@ -358,10 +400,9 @@ export function buildProgressiveSkillAssessment(
     rng,
   );
   const selected = queue.slice(0, Math.max(0, maxQuestions));
-  const stageMeta = STAGE_SECTION_META[difficulty];
 
   const allQuestions = selected.map((question) => ({
-    sectionNumber: stageMeta.sectionNumber,
+    sectionNumber: 1 as SectionNumber,
     question,
   }));
 
@@ -370,8 +411,8 @@ export function buildProgressiveSkillAssessment(
     assignmentTitle: `${SKILL_META[skill].label} Progressive Practice`,
     sections: [
       {
-        sectionNumber: stageMeta.sectionNumber,
-        label: stageMeta.label,
+        sectionNumber: 1,
+        label: `${SKILL_META[skill].label} Practice`,
         difficulty,
         requestedCount: selected.length,
         questions: selected,

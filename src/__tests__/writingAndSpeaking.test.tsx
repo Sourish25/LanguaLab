@@ -29,7 +29,7 @@ function expectNoEmDashesInUi() {
 }
 
 async function signInWithId(user: ReturnType<typeof userEvent.setup>, id: string) {
-  const input = screen.getByLabelText(/Student or Teacher ID/i);
+  const input = screen.getByLabelText(/^Access ID$/i);
   const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(input);
   await user.type(input, id);

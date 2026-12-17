@@ -1,8 +1,23 @@
 import { useMemo } from 'react';
 import { computeSkillDetailAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import type { ActiveSkill, LanguaLabState } from '../types/domain';
+import { getQuestionTopic, topicKey } from '../domain/topics';
+import type { ActiveSkill, LanguaLabState, Question } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
+
+function compactMatrixHeader(topic: string): string {
+  const words = topic.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'GEN';
+  if (words.length === 1) return words[0].slice(0, 5).toUpperCase();
+  const initials = words.map((w) => w[0] ?? '').join('').slice(0, 4).toUpperCase();
+  return initials.length >= 2 ? initials : topic.slice(0, 5).toUpperCase();
+}
+
+function compactCapsuleLabel(topic: string): string {
+  const clean = topic.trim();
+  if (clean.length <= 12) return clean;
+  return `${clean.slice(0, 10).trimEnd()}..`;
+}
 
 export interface SkillDetailViewProps {
   state: LanguaLabState;
@@ -49,10 +64,45 @@ export function SkillDetailView({
     [state.mistakes, skill],
   );
 
-  // Build 3 stage columns x 5 bottom-up status dots for this skill's Mistake Matrix.
+  // Bucket up to 6 topics dynamically for the Mistake Matrix and Question Bank Mix charts.
+  const topicBuckets = useMemo(() => {
+    const breakdowns = detail.topicBreakdowns;
+    if (breakdowns.length === 0) {
+      return [{ key: 'general', topic: 'General', headerLabel: 'GEN', capsuleLabel: 'General', questions: [] as Question[] }];
+    }
+
+    const head = breakdowns.length <= 6 ? breakdowns : breakdowns.slice(0, 5);
+    const tail = breakdowns.length > 6 ? breakdowns.slice(5) : [];
+    const tailKeys = new Set(tail.map((t) => topicKey(t.topic)));
+
+    const buckets = head.map((tb) => {
+      const key = topicKey(tb.topic);
+      return {
+        key,
+        topic: tb.topic,
+        headerLabel: compactMatrixHeader(tb.topic),
+        capsuleLabel: compactCapsuleLabel(tb.topic),
+        questions: pool.filter((q) => topicKey(getQuestionTopic(q)) === key),
+      };
+    });
+
+    if (tail.length > 0) {
+      buckets.push({
+        key: '__other_topics__',
+        topic: `Other (${tail.length} topics)`,
+        headerLabel: 'OTHER',
+        capsuleLabel: 'Other',
+        questions: pool.filter((q) => tailKeys.has(topicKey(getQuestionTopic(q)))),
+      });
+    }
+
+    return buckets;
+  }, [detail.topicBreakdowns, pool]);
+
+  // Build topic columns x 5 bottom-up status dots for this skill's Mistake Matrix.
   type DotTone = 'dot-orange' | 'dot-lime' | 'dot-white' | 'dot-empty';
-  const matrixCols: DotTone[][] = detail.tiers.map((tier) => {
-    const slotQs = pool.filter((q) => q.difficulty === tier.difficulty);
+  const matrixCols: DotTone[][] = topicBuckets.map((bucket) => {
+    const slotQs = bucket.questions;
     const pending = slotQs.filter((q) => unresolvedSet.has(q.id)).length;
     const mastered = slotQs.filter((q) => !unresolvedSet.has(q.id) && correctSet.has(q.id)).length;
     const unseen = slotQs.filter((q) => !seenSet.has(q.id)).length;
@@ -107,21 +157,32 @@ export function SkillDetailView({
   const accuracyPoints = detail.attemptTrend.map((t) => t.accuracyRatio);
   const missPoints = detail.attemptTrend.map((t) => t.missRatio);
 
-  const stageCapsules = detail.tiers.map((tier) => {
-    const slotQs = pool.filter((q) => q.difficulty === tier.difficulty);
+  const topicCapsules = topicBuckets.map((bucket) => {
+    const slotQs = bucket.questions;
     const pending = slotQs.filter((q) => unresolvedSet.has(q.id)).length;
     const mastered = slotQs.filter(
       (q) => !unresolvedSet.has(q.id) && correctSet.has(q.id),
     ).length;
     const unseen = Math.max(0, slotQs.length - pending - mastered);
     return {
-      key: tier.difficulty,
-      label: `Stage ${tier.stageNumber}`,
+      key: bucket.key,
+      topic: bucket.topic,
+      label: bucket.capsuleLabel,
       unseen,
       mastered,
       pending,
     };
   });
+
+  const remainingInActiveTier = detail.activeTier
+    ? Math.max(0, detail.activeTier.total - detail.activeTier.completed)
+    : 0;
+  const visibleTiers = detail.tiers.filter((t) => t.total > 0);
+  const tickTiers = visibleTiers.length > 0 ? visibleTiers : detail.tiers;
+  const tickColumns =
+    visibleTiers.length > 0
+      ? visibleTiers.map((t) => `minmax(min(72px, 30%), ${Math.max(1, t.total)}fr)`).join(' ')
+      : 'repeat(3, minmax(0, 1fr))';
 
   return (
     <div className="stack-lg">
@@ -183,11 +244,13 @@ export function SkillDetailView({
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
-            <h2 id="skill-progress-heading">Progressive Mastery Path</h2>
+            <h2 id="skill-progress-heading">Skill Progression</h2>
             <p className="muted-copy">
               {detail.activeTier
-                ? `Currently advancing through ${detail.activeTier.stageLabel}. Higher question stages open automatically once the current stage is completed.`
-                : 'All progression banks in this skill are 100% completed.'}
+                ? detail.activeTier.stageNumber < 3
+                  ? `${remainingInActiveTier} question${remainingInActiveTier === 1 ? '' : 's'} remaining in ${detail.activeTier.stageLabel} before harder bank questions open automatically.`
+                  : `${remainingInActiveTier} question${remainingInActiveTier === 1 ? '' : 's'} remaining in ${detail.activeTier.stageLabel} to reach 100% completion.`
+                : 'All questions across Foundation, Core, and Mastery tiers are 100% completed.'}
             </p>
           </div>
           <span className="bento-total-readout">
@@ -195,57 +258,39 @@ export function SkillDetailView({
           </span>
         </div>
 
-        <progress
-          className="skill-progress-bar skill-progress-bar-lg"
-          value={detail.completionPercent}
-          max={100}
-          aria-label={`${detail.label} overall completion ${detail.completionPercent}%`}
-        />
+        <div className="continuous-meter-wrap">
+          <div className="continuous-meter-track">
+            <progress
+              className="skill-progress-bar skill-progress-bar-lg"
+              value={detail.completionPercent}
+              max={100}
+              aria-label={`${detail.label} overall completion ${detail.completionPercent}%`}
+            />
+          </div>
 
-        <div className="progressive-stages-grid">
-          {detail.tiers.map((tier) => {
-            const pct = tier.total > 0 ? Math.round((tier.completed / tier.total) * 100) : 0;
-            const isActive = detail.activeTier?.stageNumber === tier.stageNumber;
-            return (
-              <article
-                key={tier.difficulty}
-                className={`stage-progress-card ${isActive ? 'is-active' : ''} ${
-                  !tier.unlocked ? 'is-locked' : ''
-                }`}
-              >
-                <div className="row-between">
-                  <strong>{tier.stageLabel}</strong>
-                  <span
-                    className={`status-tag ${
-                      tier.isComplete
-                        ? 'status-tag-passed'
-                        : isActive
-                          ? 'status-tag-neutral'
-                          : 'status-tag-neutral'
-                    }`}
-                  >
-                    {tier.isComplete
-                      ? 'Completed'
-                      : isActive
-                        ? 'Active Bank'
-                        : 'Locked'}
+          <div
+            className="continuous-tick-bar"
+            style={{ gridTemplateColumns: tickColumns }}
+          >
+            {tickTiers.map((tier) => {
+              const isDone = tier.total > 0 && tier.isComplete;
+              const isActive = detail.activeTier?.stageNumber === tier.stageNumber;
+              return (
+                <div
+                  key={tier.difficulty}
+                  className={`continuous-tick-item ${isDone ? 'is-done' : ''} ${
+                    isActive ? 'is-active' : ''
+                  }`}
+                >
+                  <span className="continuous-tick-title">{tier.stageLabel}</span>
+                  <span className="continuous-tick-meta">
+                    {tier.completed}/{tier.total}
+                    {isDone ? ' · Complete' : isActive ? ' · Active' : ''}
                   </span>
                 </div>
-                <progress
-                  className="skill-progress-bar"
-                  value={pct}
-                  max={100}
-                  aria-label={`${tier.stageLabel} ${pct}% complete`}
-                />
-                <div className="row-between" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                  <span>
-                    {tier.completed} / {tier.total} completed
-                  </span>
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>{pct}%</span>
-                </div>
-              </article>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -298,7 +343,9 @@ export function SkillDetailView({
                       <div className="single-bar-track">
                         <span
                           className="single-bar-fill fill-lime"
-                          style={{ width: `${Math.max(6, Math.round(accuracyPoints[0] * 100))}%` }}
+                          style={{
+                            width: `${Math.round(accuracyPoints[0] * 100) > 0 ? Math.max(6, Math.round(accuracyPoints[0] * 100)) : 0}%`,
+                          }}
                         />
                       </div>
                       <span className="single-bar-val">{Math.round(accuracyPoints[0] * 100)}%</span>
@@ -308,7 +355,9 @@ export function SkillDetailView({
                       <div className="single-bar-track">
                         <span
                           className="single-bar-fill fill-orange"
-                          style={{ width: `${Math.max(6, Math.round(missPoints[0] * 100))}%` }}
+                          style={{
+                            width: `${Math.round(missPoints[0] * 100) > 0 ? Math.max(6, Math.round(missPoints[0] * 100)) : 0}%`,
+                          }}
                         />
                       </div>
                       <span className="single-bar-val">{Math.round(missPoints[0] * 100)}%</span>
@@ -374,9 +423,11 @@ export function SkillDetailView({
               <div>
                 <div
                   className="dot-matrix-grid"
-                  style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, topicBuckets.length)}, minmax(0, 1fr))`,
+                  }}
                   role="img"
-                  aria-label={`Mistake matrix for ${detail.label}: ${detail.clearedMistakes} cleared, ${detail.unresolvedMistakes} pending`}
+                  aria-label={`Topic mistake matrix for ${detail.label}: ${detail.clearedMistakes} cleared, ${detail.unresolvedMistakes} pending`}
                 >
                   {matrixGridDots.map((dot) => (
                     <span key={dot.key} className={`matrix-dot ${dot.tone}`} />
@@ -384,12 +435,16 @@ export function SkillDetailView({
                 </div>
                 <div
                   className="matrix-col-headers"
-                  style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+                  style={{
+                    gridTemplateColumns: `repeat(${Math.max(1, topicBuckets.length)}, minmax(0, 1fr))`,
+                  }}
                   aria-hidden="true"
                 >
-                  <span>STG 1</span>
-                  <span>STG 2</span>
-                  <span>STG 3</span>
+                  {topicBuckets.map((bucket) => (
+                    <span key={bucket.key} title={bucket.topic}>
+                      {bucket.headerLabel}
+                    </span>
+                  ))}
                 </div>
               </div>
             </article>
@@ -403,9 +458,9 @@ export function SkillDetailView({
               </span>
             </div>
 
-            <div className="capsule-chart-cols" role="img" aria-label={`${detail.label} question bank mix`}>
-              {stageCapsules.map((col) => (
-                <div key={col.key} className="capsule-col">
+            <div className="capsule-chart-cols" role="img" aria-label={`${detail.label} question bank mix by topic`}>
+              {topicCapsules.map((col) => (
+                <div key={col.key} className="capsule-col" title={col.topic}>
                   <div className="capsule-track">
                     {col.unseen > 0 && (
                       <span className="capsule-pill capsule-white" title={`${col.unseen} unseen`}>
@@ -429,7 +484,7 @@ export function SkillDetailView({
                       <span className="capsule-pill capsule-white">0</span>
                     )}
                   </div>
-                  <span className="capsule-col-label">{col.label}</span>
+                  <span className="capsule-col-label" title={col.topic}>{col.label}</span>
                 </div>
               ))}
             </div>

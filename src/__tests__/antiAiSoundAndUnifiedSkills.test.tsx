@@ -22,7 +22,7 @@ async function signInWithId(
   id: string,
   password = id.startsWith('TCH-') ? DEMO_TEACHER_PASSWORD : DEMO_STUDENT_PASSWORD,
 ) {
-  const input = screen.getByLabelText(/Student or Teacher ID/i);
+  const input = screen.getByLabelText(/^Access ID$/i);
   const pwInput = screen.getByLabelText(/^Password$/i);
   await user.clear(input);
   await user.type(input, id);
@@ -87,11 +87,22 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'all');
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
     expect(screen.getByRole('heading', { level: 1, name: /Speaking Practice/i })).toBeInTheDocument();
+    expect(document.querySelector('.page-header-row .skill-icon-box svg')).not.toBeNull();
+    expect(document.querySelector('.bento-charts-grid')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Back to Skill Lab/i }));
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: /Open Writing/i }));
+    expect(screen.getByRole('heading', { level: 1, name: /Writing Practice/i })).toBeInTheDocument();
+    expect(document.querySelector('.page-header-row .skill-icon-box svg')).not.toBeNull();
+    expect(document.querySelector('.bento-charts-grid')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Back to Skill Lab/i }));
+
     const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
-    expect(within(rail).getAllByRole('button')).toHaveLength(3);
+    expect(within(rail).getAllByRole('button')).toHaveLength(2);
+    expect(within(rail).queryByRole('button', { name: /Build Custom/i })).not.toBeInTheDocument();
     expect(within(rail).queryByRole('button', { name: /Mistake Vault/i })).not.toBeInTheDocument();
   });
 
@@ -229,7 +240,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     const first = render(<App />);
     const trapInput = document.getElementById('login-org-website') as HTMLInputElement;
     fireEvent.change(trapInput, { target: { value: 'https://bot-crawler.example' } });
-    await user.type(screen.getByLabelText(/Student or Teacher ID/i), DEMO_STUDENT_ID);
+    await user.type(screen.getByLabelText(/^Access ID$/i), DEMO_STUDENT_ID);
     await user.type(screen.getByLabelText(/^Password$/i), DEMO_STUDENT_PASSWORD);
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/Automated form submission rejected/i);
@@ -246,7 +257,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     expect(screen.getByText(/Automated Browser Detected/i)).toBeInTheDocument();
     expect(document.querySelector('.hold-verify-fill')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText(/Student or Teacher ID/i), {
+    fireEvent.change(screen.getByLabelText(/^Access ID$/i), {
       target: { value: DEMO_STUDENT_ID },
     });
     fireEvent.change(screen.getByLabelText(/^Password$/i), {
@@ -359,7 +370,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     // 3 consecutive invalid login attempts activate human verification even without webdriver
     render(<App />);
     for (let i = 0; i < 3; i++) {
-      const input = screen.getByLabelText(/Student or Teacher ID/i);
+      const input = screen.getByLabelText(/^Access ID$/i);
       const pwInput = screen.getByLabelText(/^Password$/i);
       await user.clear(input);
       await user.type(input, `TCH-00001-9${i}`);
@@ -378,7 +389,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     fireEvent.pointerUp(gateBtn);
     vi.useRealTimers();
 
-    fireEvent.change(screen.getByLabelText(/Student or Teacher ID/i), {
+    fireEvent.change(screen.getByLabelText(/^Access ID$/i), {
       target: { value: DEMO_STUDENT_ID },
     });
     fireEvent.change(screen.getByLabelText(/^Password$/i), {
@@ -435,5 +446,65 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     vi.useRealTimers();
 
     expect(screen.getByRole('heading', { name: /Assessment Summary:/i })).toBeInTheDocument();
+  });
+
+  it('catches stealth zero-keystroke scripted fills on Login and focus shifts during TestRunner with >=900ms hold checks', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    // Stealth browser agent with webdriver=false uses bulk fill (0 keystrokes)
+    fireEvent.change(screen.getByLabelText(/^Access ID$/i), {
+      target: { value: DEMO_STUDENT_ID },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
+      target: { value: DEMO_STUDENT_PASSWORD },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Automated or zero-keystroke form fill detected/i);
+    expect(screen.getByRole('region', { name: /Human presence verification/i })).toBeInTheDocument();
+
+    vi.useFakeTimers();
+    const loginHold = screen.getByRole('button', { name: /Hold to Verify Human Access/i });
+    fireEvent.pointerDown(loginHold);
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    fireEvent.pointerUp(loginHold);
+    vi.useRealTimers();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+    expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
+
+    // Start Grammar practice with slow dwell (>600ms/question) and trigger focus blur during test
+    await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
+    await user.click(screen.getByRole('button', { name: /Practice Grammar/i }));
+    vi.useFakeTimers();
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(screen.getByText(/Focus shifted away 1 time/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Submit \(5 blank\)/i }));
+
+    expect(screen.getByRole('heading', { name: /Human Submission Verification/i })).toBeInTheDocument();
+    expect(screen.getByText(/Window focus left the assessment tab/i)).toBeInTheDocument();
+
+    const subHold = screen.getByRole('button', { name: /Hold to Verify Human Submission/i });
+    fireEvent.pointerDown(subHold);
+    act(() => {
+      vi.advanceTimersByTime(1100);
+    });
+    fireEvent.pointerUp(subHold);
+    vi.useRealTimers();
+
+    expect(screen.getByRole('heading', { name: /Assessment Summary:/i })).toBeInTheDocument();
+    const saved = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
+    expect(saved.attempts[0].integrityFlags?.some((f: string) => /focus/i.test(f))).toBe(true);
   });
 });

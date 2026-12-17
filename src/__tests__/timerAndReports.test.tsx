@@ -425,7 +425,7 @@ describe('Question Timers, Per-Question Student Timing Reports & Teacher Remarks
 
     try {
       render(<App />);
-      await user.type(screen.getByLabelText(/Student or Teacher ID/i), 'STU-00001-1-2');
+      await user.type(screen.getByLabelText(/^Access ID$/i), 'STU-00001-1-2');
       await user.type(screen.getByLabelText(/^Password$/i), DEMO_STUDENT_PASSWORD);
       await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 

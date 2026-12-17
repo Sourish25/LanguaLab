@@ -18,6 +18,7 @@ export interface HeaderNavProps {
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
+  adminInstituteCount?: number;
   isTesting: boolean;
   searchQuery: string;
   scrollProgress?: number;
@@ -44,6 +45,7 @@ export function HeaderNav({
   unresolvedMistakeCount,
   reminderCount,
   teacherBankCount,
+  adminInstituteCount = 1,
   isTesting,
   searchQuery,
   scrollProgress = 0,
@@ -74,8 +76,10 @@ export function HeaderNav({
     }
     if (session.role === 'student') {
       onSelectStudentTab('home');
-    } else {
+    } else if (session.role === 'teacher') {
       onSelectTeacherTab('distribute');
+    } else {
+      onSearchChange('');
     }
   };
 
@@ -91,11 +95,17 @@ export function HeaderNav({
         <div className="header-left-cluster">
           <button
             type="button"
-            className="brand-disc"
+            className="brand-lockup"
             onClick={handleBrandClick}
             aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to LanguaLab home'}
           >
-            <BrandSealIcon size={28} variant="disc" />
+            <span className="brand-disc">
+              <BrandSealIcon size={28} variant="disc" />
+            </span>
+            <span className="brand-text-group">
+              <span className="brand-title">LanguaLab</span>
+              <span className="brand-sub">Beyond Words, Towards Excellence.</span>
+            </span>
           </button>
 
           {isTesting ? (
@@ -159,10 +169,15 @@ export function HeaderNav({
                     <span>Assessments</span>
                   </button>
                 </nav>
-              ) : (
+              ) : session.role === 'teacher' ? (
                 <div className="testing-session-pill" aria-label="Active workspace">
                   <ClassroomIcon size={16} />
                   <span>Instructor Workspace</span>
+                </div>
+              ) : (
+                <div className="testing-session-pill" aria-label="Active workspace">
+                  <ClassroomIcon size={16} />
+                  <span>Startup Admin</span>
                 </div>
               )}
 
@@ -191,7 +206,9 @@ export function HeaderNav({
                     <label className="visually-hidden" htmlFor="workspace-search-input">
                       {session.role === 'student'
                         ? 'Filter assessments and mistakes'
-                        : 'Filter question bank and assignments'}
+                        : session.role === 'teacher'
+                          ? 'Filter question bank and assignments'
+                          : 'Filter institutes and accounts'}
                     </label>
                     <input
                       ref={searchInputRef}
@@ -202,7 +219,9 @@ export function HeaderNav({
                       placeholder={
                         session.role === 'student'
                           ? 'Filter tests or mistakes...'
-                          : 'Filter bank or assignments...'
+                          : session.role === 'teacher'
+                            ? 'Filter bank or assignments...'
+                            : 'Filter institutes or IDs...'
                       }
                       onChange={(e) => onSearchChange(e.target.value)}
                       onKeyDown={(e) => {
@@ -261,7 +280,7 @@ export function HeaderNav({
                   {reminderCount}
                 </span>
               </button>
-            ) : (
+            ) : session.role === 'teacher' ? (
               <button
                 type="button"
                 className="avatar-badge-btn"
@@ -276,6 +295,14 @@ export function HeaderNav({
                   {teacherBankCount}
                 </span>
               </button>
+            ) : (
+              <span
+                className="avatar-badge-btn"
+                aria-label={`${adminInstituteCount} registered institute(s)`}
+              >
+                <span aria-hidden="true">{initials}</span>
+                <span className="notif-badge is-zero">{adminInstituteCount}</span>
+              </span>
             )}
           </div>
 

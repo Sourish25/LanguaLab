@@ -8,6 +8,7 @@ import { MistakesView } from './components/MistakesView';
 import { PasswordChangeDialog } from './components/PasswordChangeDialog';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
+import { StartupAdminConsole } from './components/StartupAdminConsole';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
@@ -19,12 +20,14 @@ import {
   addSpeakingParagraph,
   addTopicQuestionSet,
   addWritingPrompt,
+  allocateStudentsInState,
+  issueTeacherInState,
   markTeacherMessageRead,
-  provisionInstituteInState,
   recordAssessmentSubmission,
   recordMistakeRetry,
   recordSpeakingAttempt,
   recordWritingSubmission,
+  registerInstituteInState,
   removeAccessCredential,
   removeAssignment,
   removeQuestionFromBank,
@@ -37,6 +40,7 @@ import {
   scopeStateForStudent,
   sendTeacherMessage,
   type SendTeacherMessagePayload,
+  updateCredentialLabel,
   updateCredentialPassword,
   updateQuestionInBank,
   updateReminderSettings,
@@ -45,7 +49,9 @@ import {
 import {
   normalizeAccessId,
   resolveAccessCredential,
-  type ProvisionInstituteInput,
+  type AllocateStudentsInput,
+  type IssueTeacherInput,
+  type RegisterInstituteInput,
 } from './domain/accessIds';
 import {
   buildMistakeReminders,
@@ -209,11 +215,18 @@ export function App() {
   useEffect(() => {
     const scroller = mainContainerRef.current;
     if (!scroller) return;
+    scroller.scrollTop = 0;
 
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const supportsScrollTimeline =
+      !prefersReduced &&
       typeof CSS !== 'undefined' &&
       typeof CSS.supports === 'function' &&
-      CSS.supports('animation-timeline', 'scroll()');
+      CSS.supports('animation-timeline', 'scroll()') &&
+      CSS.supports('timeline-scope', '--workspace-scroll');
 
     const handleScroll = () => {
       const top = scroller.scrollTop;
@@ -231,22 +244,18 @@ export function App() {
     handleScroll();
     scroller.addEventListener('scroll', handleScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', handleScroll);
-  }, [session, studentTab, teacherTab, runner]);
+  }, [session?.role, studentTab, selectedSkill, teacherTab, runner]);
 
   useEffect(() => {
     const scroller = mainContainerRef.current;
     if (!scroller || typeof window === 'undefined') return;
     if (typeof IntersectionObserver === 'undefined') return;
 
-    const supportsViewTimeline =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('(animation-timeline: view()) and (animation-range: entry)');
     const prefersReduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (supportsViewTimeline || prefersReduced) {
+    if (prefersReduced) {
       return;
     }
 
@@ -257,6 +266,7 @@ export function App() {
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
+            entry.target.classList.remove('is-reveal-pending');
             entry.target.classList.add('is-in-view');
             observer.unobserve(entry.target);
           }
@@ -265,11 +275,17 @@ export function App() {
       { root: scroller, threshold: 0.08 },
     );
 
+    const rootRect = scroller.getBoundingClientRect();
     for (const el of targets) {
+      el.classList.remove('is-in-view', 'is-reveal-pending');
+      const rect = el.getBoundingClientRect();
+      if (rect.top > rootRect.bottom - 10) {
+        el.classList.add('is-reveal-pending');
+      }
       observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [session, studentTab, teacherTab, runner]);
+  }, [session?.role, studentTab, selectedSkill, teacherTab, runner]);
 
   useEffect(() => {
     return createSyncChannel(() => {
@@ -383,6 +399,8 @@ export function App() {
         runner.kind === 'clearance'
           ? 'Mistake Clearance | LanguaLab'
           : `${runner.built.assignmentTitle} | LanguaLab`;
+    } else if (session.role === 'admin') {
+      document.title = 'Startup Provisioning Console | LanguaLab';
     } else if (session.role === 'teacher') {
       document.title = 'Teacher Studio | LanguaLab';
     } else if (studentTab === 'mistakes') {
@@ -463,19 +481,11 @@ export function App() {
   };
 
   const handleQuickAction = () => {
-    if (!session || runner !== null) return;
-    if (session.role === 'student') {
-      setPendingClearancePrompt({ open: false });
-      setStudentTab('assessments');
-      window.requestAnimationFrame(() => {
-        document.getElementById('custom-builder-heading')?.focus();
-      });
-    } else {
-      setTeacherTab('author');
-      window.requestAnimationFrame(() => {
-        document.getElementById('author-question-prompt')?.focus();
-      });
-    }
+    if (!session || runner !== null || session.role !== 'teacher') return;
+    setTeacherTab('author');
+    window.requestAnimationFrame(() => {
+      document.getElementById('author-question-prompt')?.focus();
+    });
   };
 
   const handleStartAssignment = (assignment: Assignment) => {
@@ -684,11 +694,45 @@ export function App() {
     return { ok: true };
   };
 
-  const handleProvisionInstitute = (input: ProvisionInstituteInput) => {
-    const res = provisionInstituteInState(stateRef.current, input);
-    if ('error' in res) return res;
+  const handleUpdateCredentialLabel = (
+    credentialId: string,
+    newLabel: string,
+  ): { ok: boolean; error?: string } => {
+    const res = updateCredentialLabel(stateRef.current, credentialId, newLabel);
+    if ('error' in res) {
+      return { ok: false, error: res.error };
+    }
     commitState(res.nextState);
-    return { receipts: res.receipts };
+    return { ok: true };
+  };
+
+  const handleRegisterInstitute = (
+    input: RegisterInstituteInput,
+  ): { ok: boolean; error?: string } => {
+    const res = registerInstituteInState(stateRef.current, input);
+    if ('error' in res) {
+      return { ok: false, error: res.error };
+    }
+    commitState(res.nextState);
+    return { ok: true };
+  };
+
+  const handleIssueTeacher = (input: IssueTeacherInput) => {
+    const res = issueTeacherInState(stateRef.current, input);
+    if ('error' in res) {
+      return { ok: false as const, error: res.error };
+    }
+    commitState(res.nextState);
+    return { ok: true as const, receipt: res.receipt };
+  };
+
+  const handleAllocateStudents = (input: AllocateStudentsInput) => {
+    const res = allocateStudentsInState(stateRef.current, input);
+    if ('error' in res) {
+      return { ok: false as const, error: res.error };
+    }
+    commitState(res.nextState);
+    return { ok: true as const, receipts: res.receipts };
   };
 
   const handleUpsertTopicMaterial = (material: TopicMaterial) => {
@@ -786,6 +830,7 @@ export function App() {
       scoped.bank,
       topicName,
       scoped.seenQuestionIds,
+      { skillStats: scoped.skillStats, mistakes: scoped.mistakes },
     );
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
@@ -803,7 +848,6 @@ export function App() {
       <LoginScreen
         state={state}
         onSignIn={handleSignIn}
-        onProvisionInstitute={handleProvisionInstitute}
       />
     );
   }
@@ -821,6 +865,7 @@ export function App() {
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={reminders.length}
         teacherBankCount={state.bank.length}
+        adminInstituteCount={(state.institutes ?? []).length}
         isTesting={runner !== null}
         searchQuery={searchQuery}
         scrollProgress={scrollProgress}
@@ -899,7 +944,19 @@ export function App() {
               </div>
             )}
 
-          {session.role === 'teacher' ? (
+          {session.role === 'admin' ? (
+            <StartupAdminConsole
+              state={state}
+              session={session}
+              searchQuery={searchQuery}
+              onRegisterInstitute={handleRegisterInstitute}
+              onIssueTeacher={handleIssueTeacher}
+              onAllocateStudents={handleAllocateStudents}
+              onResetPassword={handleResetCredentialPassword}
+              onUpdateLabel={handleUpdateCredentialLabel}
+              onRevokeCredential={handleRemoveAccessId}
+            />
+          ) : session.role === 'teacher' ? (
             <TeacherStudio
               state={state}
               session={session}
@@ -916,6 +973,7 @@ export function App() {
               onAddAccessId={handleAddAccessId}
               onRemoveAccessId={handleRemoveAccessId}
               onResetCredentialPassword={handleResetCredentialPassword}
+              onUpdateCredentialLabel={handleUpdateCredentialLabel}
               onSendTeacherMessage={handleSendTeacherMessage}
               onRemoveTeacherMessage={handleRemoveTeacherMessage}
               onAddWritingPrompt={handleAddWritingPrompt}
