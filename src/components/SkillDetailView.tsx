@@ -186,7 +186,7 @@ export function SkillDetailView({
             <h2 id="skill-progress-heading">Progressive Mastery Path</h2>
             <p className="muted-copy">
               {detail.activeTier
-                ? `Currently advancing through ${detail.activeTier.stageLabel}. Higher question banks unlock automatically once the current bank is completed.`
+                ? `Currently advancing through ${detail.activeTier.stageLabel}. Higher question stages open automatically once the current stage is completed.`
                 : 'All progression banks in this skill are 100% completed.'}
             </p>
           </div>

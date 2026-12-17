@@ -265,7 +265,7 @@ export function AssessmentsView({
               Progressive Practice Builder
             </h2>
             <p className="muted-copy">
-              Questions advance automatically based on your skill progression, unlocking higher banks after lower banks are completed.
+              Questions advance automatically based on your skill progression, opening higher stages after lower stages are completed.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>

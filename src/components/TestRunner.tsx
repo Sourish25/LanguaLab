@@ -548,7 +548,7 @@ function AssessmentSessionRunner({
           {assessment.assignmentId.startsWith('custom-progressive-') ? (
             <>
               <strong>Progressive pool notice:</strong> Selected {assessment.totalSelected} of{' '}
-              {assessment.totalRequested} requested questions from your currently unlocked stage(s). Complete remaining questions and clear pending mistakes to unlock higher difficulty banks.
+              {assessment.totalRequested} requested questions from your active progression stage(s). Complete remaining questions and clear pending mistakes to advance to higher stages.
             </>
           ) : (
             <>
