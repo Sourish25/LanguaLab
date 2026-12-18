@@ -1647,7 +1647,7 @@ export function TeacherStudio({
                   onChange={(e) => setSourceFilter(e.target.value as 'all' | 'seed' | 'teacher')}
                 >
                   <option value="all">All</option>
-                  <option value="seed">Core Seed</option>
+                  <option value="seed">Built-in</option>
                   <option value="teacher">Teacher</option>
                 </select>
               </label>
@@ -3861,58 +3861,57 @@ export function TeacherStudio({
               </div>
             ) : (
               <div
-                className="data-table-wrap"
+                className="bank-list-wrap"
                 tabIndex={0}
                 role="region"
                 aria-label="Classroom question bank table"
               >
-                <table className="data-table">
-                  <caption>
-                    Showing {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length} question(s) in the classroom bank
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Skill</th>
-                      <th scope="col">Topic</th>
-                      <th scope="col">Difficulty</th>
-                      <th scope="col">Prompt &amp; Media</th>
-                      <th scope="col">Source &amp; Actions</th>
-                    </tr>
-                  </thead>
+                <div className="bento-card-head" style={{ paddingBottom: '12px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                  <h2 className="bento-card-title" style={{ fontSize: '1.2rem' }}>Question Bank</h2>
+                  <span className="bento-total-readout">
+                    <strong>{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length}</strong> Question{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <table className="bank-clean-table">
                   <tbody>
-                    {filteredBank.map((q) => (
-                      <tr key={q.id}>
-                        <td>{SKILL_META[q.skill].label}</td>
-                        <td>{getQuestionTopic(q)}</td>
-                        <td>
-                          {q.difficulty} (Sec {q.difficulty === 'easy' ? 1 : q.difficulty === 'medium' ? 2 : 3})
-                        </td>
-                        <td>
-                          <div>{q.prompt}</div>
-                          {q.youtube && (
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                              YouTube: {q.youtube.title}
+                    {filteredBank.map((q) => {
+                      const diffLabel = q.difficulty.charAt(0).toUpperCase() + q.difficulty.slice(1);
+                      return (
+                        <tr key={q.id} className="bank-clean-row">
+                          <td className="bank-clean-main">
+                            <div className="bank-clean-meta">
+                              <span className="bank-skill-chip">
+                                <SkillIcon skill={q.skill} size={12} />
+                                <span>{SKILL_META[q.skill].label}</span>
+                              </span>
+                              <span className="bank-meta-text">{getQuestionTopic(q)}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{diffLabel}</span>
+                              {q.youtube && (
+                                <>
+                                  <span className="bank-meta-dot" aria-hidden="true">·</span>
+                                  <span className="bank-meta-text">YouTube</span>
+                                </>
+                              )}
+                              {q.passage && (
+                                <>
+                                  <span className="bank-meta-dot" aria-hidden="true">·</span>
+                                  <span className="bank-meta-text">{q.passage.paragraphs.length} paragraphs</span>
+                                </>
+                              )}
+                              {q.topicLinks && q.topicLinks.length > 0 && (
+                                <>
+                                  <span className="bank-meta-dot" aria-hidden="true">·</span>
+                                  <span className="bank-meta-text">{q.topicLinks.length} link{q.topicLinks.length === 1 ? '' : 's'}</span>
+                                </>
+                              )}
                             </div>
-                          )}
-                          {q.passage && (
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                              Passage: {q.passage.title} ({q.passage.paragraphs.length} paragraphs)
-                            </div>
-                          )}
-                          {q.topicLinks && q.topicLinks.length > 0 && (
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                              Attached links: {q.topicLinks.length}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <span className="meta-label">
-                              {q.source === 'teacher' ? 'Teacher' : 'Core Seed'}
-                            </span>
+                            <div className="bank-clean-prompt">{q.prompt}</div>
+                          </td>
+                          <td className="bank-clean-actions">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className="topic-clean-btn"
                               onClick={() => handleStartEditQuestion(q)}
                             >
                               Edit
@@ -3920,43 +3919,44 @@ export function TeacherStudio({
                             {q.source === 'teacher' && (
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm"
+                                className="topic-clean-btn bank-btn-danger"
                                 onClick={() => setDeleteQuestionTarget(q)}
                               >
                                 Delete
                               </button>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                        </tr>
+                      );
+                    })}
 
                     {filteredWritingPrompts.map((prompt) => {
                       const effDiff: Difficulty = prompt.difficulty ?? 'medium';
+                      const diffLabel = effDiff.charAt(0).toUpperCase() + effDiff.slice(1);
                       return (
-                        <tr key={prompt.id}>
-                          <td>Writing</td>
-                          <td>{prompt.topic}</td>
-                          <td>{effDiff}</td>
-                          <td>
-                            <div>{prompt.instructions}</div>
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                              Word Limit: {prompt.minWords}-{prompt.maxWords} words
-                            </div>
-                          </td>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="meta-label">
-                                {prompt.createdBy === 'teacher' ? 'Teacher' : 'Core Seed'}
+                        <tr key={prompt.id} className="bank-clean-row">
+                          <td className="bank-clean-main">
+                            <div className="bank-clean-meta">
+                              <span className="bank-skill-chip">
+                                <SkillIcon skill="writing" size={12} />
+                                <span>Writing</span>
                               </span>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => setDeleteWritingTarget(prompt)}
-                              >
-                                Remove Topic
-                              </button>
+                              <span className="bank-meta-text">{prompt.topic}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{diffLabel}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{prompt.minWords}-{prompt.maxWords} words</span>
                             </div>
+                            <div className="bank-clean-prompt">{prompt.instructions}</div>
+                          </td>
+                          <td className="bank-clean-actions">
+                            <button
+                              type="button"
+                              className="topic-clean-btn bank-btn-danger"
+                              onClick={() => setDeleteWritingTarget(prompt)}
+                            >
+                              Remove Topic
+                            </button>
                           </td>
                         </tr>
                       );
@@ -3964,36 +3964,36 @@ export function TeacherStudio({
 
                     {filteredSpeakingParagraphs.map((item) => {
                       const effDiff: Difficulty = item.difficulty ?? 'medium';
+                      const diffLabel = effDiff.charAt(0).toUpperCase() + effDiff.slice(1);
                       return (
-                        <tr key={item.id}>
-                          <td>Speaking</td>
-                          <td>{item.topic}</td>
-                          <td>{effDiff}</td>
-                          <td>
-                            <div>
+                        <tr key={item.id} className="bank-clean-row">
+                          <td className="bank-clean-main">
+                            <div className="bank-clean-meta">
+                              <span className="bank-skill-chip">
+                                <SkillIcon skill="speaking" size={12} />
+                                <span>Speaking</span>
+                              </span>
+                              <span className="bank-meta-text">{item.topic}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{diffLabel}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{countWords(item.paragraph)} words</span>
+                            </div>
+                            <div className="bank-clean-prompt">
                               <strong>{item.title}</strong>
                             </div>
-                            <div className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '2px' }}>
+                            <div className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
                               {item.paragraph}
                             </div>
-                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
-                              {countWords(item.paragraph)} words
-                              {item.cueNote ? ` · Cue: ${item.cueNote}` : ''}
-                            </div>
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="meta-label">
-                                {item.createdBy === 'teacher' ? 'Teacher' : 'Core Seed'}
-                              </span>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => setDeleteSpeakingTarget(item)}
-                              >
-                                Remove Paragraph
-                              </button>
-                            </div>
+                          <td className="bank-clean-actions">
+                            <button
+                              type="button"
+                              className="topic-clean-btn bank-btn-danger"
+                              onClick={() => setDeleteSpeakingTarget(item)}
+                            >
+                              Remove Paragraph
+                            </button>
                           </td>
                         </tr>
                       );

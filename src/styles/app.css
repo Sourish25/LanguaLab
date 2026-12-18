@@ -2519,6 +2519,89 @@ button.section-pill-row {
   color: var(--accent-orange-text);
 }
 
+.bank-list-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.bank-clean-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bank-clean-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 140ms ease;
+}
+
+.bank-clean-row:last-child {
+  border-bottom: 0;
+}
+
+.bank-clean-row:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.bank-clean-main {
+  padding: 15px 12px 15px 4px;
+  vertical-align: middle;
+}
+
+.bank-clean-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 0.76rem;
+}
+
+.bank-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(184, 242, 90, 0.1);
+  color: var(--accent-lime-text);
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.bank-meta-text {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.bank-meta-dot {
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.bank-clean-prompt {
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.bank-clean-actions {
+  padding: 15px 4px 15px 12px;
+  vertical-align: middle;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bank-clean-actions .topic-clean-btn + .topic-clean-btn {
+  margin-left: 6px;
+}
+
+.bank-btn-danger:hover {
+  border-color: var(--accent-orange);
+  color: var(--accent-orange-text);
+  background: rgba(255, 138, 30, 0.08);
+}
+
 .teacher-topic-pending {
   color: var(--accent-orange-text);
   font-weight: 600;

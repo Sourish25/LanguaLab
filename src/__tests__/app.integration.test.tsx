@@ -759,14 +759,16 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: /No Questions Match Current Filters/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Reset teacher filters/i }));
-    expect(screen.getByText(/Showing 104 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    const bankRegion = screen.getByRole('region', { name: /Classroom question bank table/i });
+    expect(within(bankRegion).getByText((_, el) => el?.textContent?.trim() === '104 Questions')).toBeInTheDocument();
+    expect(screen.queryByText(/Core Seed/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Search workspace/i }));
     const teacherSearch = screen.getByRole('searchbox', { name: /Filter question bank and assignments/i });
     await user.type(teacherSearch, 'TED-Ed');
-    expect(screen.queryByText(/Showing 104 question\(s\)/i)).not.toBeInTheDocument();
+    expect(within(bankRegion).queryByText((_, el) => el?.textContent?.trim() === '104 Questions')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Clear search filter/i }));
-    expect(screen.getByText(/Showing 104 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    expect(within(bankRegion).getByText((_, el) => el?.textContent?.trim() === '104 Questions')).toBeInTheDocument();
   });
 
   it('shows live question timers and records per-question student timings for the teacher isolated per teacher cohort', async () => {
