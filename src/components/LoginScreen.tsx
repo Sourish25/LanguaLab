@@ -210,7 +210,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
       <header className="login-topbar">
         <div className="brand-lockup">
           <div className="brand-mark">
-            <BrandSealIcon size={48} variant="tile" />
+            <BrandSealIcon size={50} variant="tile" />
           </div>
           <div className="brand-text-group">
             <span className="brand-title">LanguaLab</span>

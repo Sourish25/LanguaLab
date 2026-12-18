@@ -91,7 +91,7 @@ export function PracticeAgainView({
         ...prev,
         [mistake.id]: {
           ok: true,
-          message: `Correct! Cleared from pending mistakes (Section ${mistake.sectionNumber} updated).`,
+          message: 'Correct! Cleared from pending mistakes.',
         },
       }));
     } else {

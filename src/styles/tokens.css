@@ -35,8 +35,8 @@
   --scrollbar-thumb: #646464;
   --scrollbar-track: #0C0C0C;
 
-  --logo-surface: #161616;
-  --logo-border: rgba(255, 255, 255, 0.38);
+  --logo-surface: transparent;
+  --logo-border: transparent;
   --logo-ink: #FFFFFF;
   --logo-lime: #B8F25A;
   --logo-orange: #FF8A1E;

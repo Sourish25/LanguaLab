@@ -119,6 +119,37 @@ export function buildThreeSectionAssessment(
   seenQuestionIds: readonly string[],
   rng: () => number = Math.random,
 ): BuiltAssessment {
+  let liveEndsAt: string | undefined;
+  if (assignment.liveSchedule) {
+    const startMs = new Date(assignment.liveSchedule.startsAt).getTime();
+    const durMins = Math.max(1, Math.round(assignment.liveSchedule.durationMinutes));
+    if (Number.isFinite(startMs) && Number.isFinite(durMins)) {
+      liveEndsAt = new Date(startMs + durMins * 60_000).toISOString();
+    }
+  }
+
+  if (assignment.customQuestions && assignment.customQuestions.length > 0) {
+    const custom = assignment.customQuestions;
+    return {
+      assignmentId: assignment.id,
+      assignmentTitle: assignment.title,
+      ...(liveEndsAt ? { liveEndsAt } : {}),
+      sections: [
+        {
+          sectionNumber: 1,
+          label: 'Assignment Questions',
+          difficulty: 'mixed',
+          requestedCount: custom.length,
+          questions: custom,
+        },
+      ],
+      allQuestions: custom.map((question) => ({ sectionNumber: 1 as SectionNumber, question })),
+      shortages: [],
+      totalRequested: custom.length,
+      totalSelected: custom.length,
+    };
+  }
+
   const seenSet = new Set(seenQuestionIds);
   const usedInTestIds = new Set<string>();
   const pickedSections: PickedSection[] = [];
@@ -165,15 +196,6 @@ export function buildThreeSectionAssessment(
   }
 
   const totalRequested = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
-
-  let liveEndsAt: string | undefined;
-  if (assignment.liveSchedule) {
-    const startMs = new Date(assignment.liveSchedule.startsAt).getTime();
-    const durMins = Math.max(1, Math.round(assignment.liveSchedule.durationMinutes));
-    if (Number.isFinite(startMs) && Number.isFinite(durMins)) {
-      liveEndsAt = new Date(startMs + durMins * 60_000).toISOString();
-    }
-  }
 
   return {
     assignmentId: assignment.id,

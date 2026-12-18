@@ -127,17 +127,20 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
     expect(screen.getByRole('heading', { name: /^Grammar$/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Skill Accuracy/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Mistake Matrix/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Question Bank Mix/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Pace & Focus/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Mistake Matrix/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Practice Summary/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Question Bank Mix/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Progressive Mastery Path/i })).not.toBeInTheDocument();
     expect(document.querySelectorAll('.stage-progress-card')).toHaveLength(0);
     expect(screen.queryByText(/STG 1/i)).not.toBeInTheDocument();
     const tickBar = document.querySelector('.continuous-tick-bar') as HTMLElement;
     expect(tickBar).not.toBeNull();
-    expect(within(tickBar).getByText('Foundation')).toBeInTheDocument();
-    expect(within(tickBar).getByText('Core')).toBeInTheDocument();
-    expect(within(tickBar).getByText('Mastery')).toBeInTheDocument();
+    expect(within(tickBar).getByText('Level 1')).toBeInTheDocument();
+    expect(within(tickBar).getByText('Level 2')).toBeInTheDocument();
+    expect(within(tickBar).getByText('Level 3')).toBeInTheDocument();
+    expect(within(tickBar).queryByText(/Foundation|Core|Mastery/i)).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -151,8 +154,14 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const firstRender = render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
-    await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Add Listening Question/i }));
+    expect(screen.queryByRole('button', { name: /YouTube & Topic Question Set/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Skill$/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Topic Name/i), {
       target: { value: 'Modal Verbs Mastery' },
@@ -192,8 +201,6 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     });
 
     await user.click(screen.getByRole('button', { name: /\+ Add Question to Set/i }));
-    const skillSelects = screen.getAllByLabelText(/^Skill$/i);
-    await user.selectOptions(skillSelects[1], 'grammar');
     const promptInputs = screen.getAllByLabelText(/Question Prompt/i);
     const optAInputs = screen.getAllByLabelText(/Option A/i);
     const optBInputs = screen.getAllByLabelText(/Option B/i);
@@ -398,8 +405,14 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
-    await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Add Listening Question/i }));
+    expect(screen.queryByRole('button', { name: /YouTube & Topic Question Set/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Skill$/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/Topic Name/i), {
       target: { value: 'Subject-Verb Agreement' },
@@ -442,7 +455,6 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     fireEvent.change(screen.getByLabelText(/Material Link Title/i), { target: { value: 'Ref One' } });
     await user.click(screen.getByRole('button', { name: /\+ Add Material Link/i }));
 
-    await user.selectOptions(screen.getByLabelText(/^Skill$/i), 'grammar');
     fireEvent.change(screen.getByLabelText(/Question Prompt/i), {
       target: { value: 'Multi-link question prompt check?' },
     });

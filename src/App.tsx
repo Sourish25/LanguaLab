@@ -7,6 +7,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
 import { PasswordChangeDialog } from './components/PasswordChangeDialog';
 import { PracticeAgainView } from './components/PracticeAgainView';
+import { QuickAnnouncementDialog } from './components/QuickAnnouncementDialog';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
 import { StartupAdminConsole } from './components/StartupAdminConsole';
@@ -66,7 +67,7 @@ import {
   computeSkillDetailAnalytics,
   SKILL_META,
 } from './domain/levels';
-import { getLiveAssignmentWindow } from './domain/time';
+import { formatDueDateLabel, getLiveAssignmentWindow } from './domain/time';
 import {
   buildProgressiveCustomAssessment,
   buildProgressiveSkillAssessment,
@@ -145,6 +146,7 @@ export function App() {
   } | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [quickAnnounceOpen, setQuickAnnounceOpen] = useState(false);
   const [pendingClearancePrompt, setPendingClearancePrompt] = useState<{
     open: boolean;
     filter?: ClearanceRequest;
@@ -398,6 +400,7 @@ export function App() {
     setTeacherTab('home');
     setNotificationsOpen(false);
     setPasswordModalOpen(false);
+    setQuickAnnounceOpen(false);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
   };
@@ -414,6 +417,7 @@ export function App() {
     setTeacherTab('home');
     setNotificationsOpen(false);
     setPasswordModalOpen(false);
+    setQuickAnnounceOpen(false);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
   };
@@ -452,10 +456,7 @@ export function App() {
 
   const handleQuickAction = () => {
     if (!session || runner !== null || session.role !== 'teacher') return;
-    setTeacherTab('author');
-    window.requestAnimationFrame(() => {
-      document.getElementById('author-question-prompt')?.focus();
-    });
+    setQuickAnnounceOpen(true);
   };
 
   const handleStartAssignment = (assignment: Assignment) => {
@@ -652,7 +653,24 @@ export function App() {
   };
 
   const handlePublishAssignment = (assignment: Assignment) => {
-    updateState((prev) => addAssignment(prev, assignment));
+    updateState((prev) => {
+      const withAssignment = addAssignment(prev, assignment);
+      if (assignment.createdBy !== 'teacher' || !assignment.teacherId) {
+        return withAssignment;
+      }
+      const dueLabel = assignment.dueDate ? formatDueDateLabel(assignment.dueDate) : null;
+      const duePart = dueLabel ? ` · Due ${dueLabel}` : '';
+      const livePart = assignment.liveSchedule
+        ? ` · Live (${assignment.liveSchedule.durationMinutes} min)`
+        : '';
+      return sendTeacherAnnouncement(withAssignment, {
+        teacherId: assignment.teacherId,
+        teacherName: assignment.teacherName ?? 'Teacher',
+        assignmentId: assignment.id,
+        assignmentTitle: assignment.title,
+        message: `New assignment published: "${assignment.title}"${livePart}${duePart}.`,
+      }).nextState;
+    });
   };
 
   const handleDeleteAssignment = (assignmentId: string) => {
@@ -1387,6 +1405,21 @@ export function App() {
         }
         onClose={() => setPasswordModalOpen(false)}
       />
+
+      {session.role === 'teacher' && (
+        <QuickAnnouncementDialog
+          open={quickAnnounceOpen}
+          studentCount={teacherAssignedStudentCount ?? 0}
+          onSend={(message) =>
+            handleSendTeacherAnnouncement({
+              teacherId: session.accessId ?? '',
+              teacherName: session.displayName,
+              message,
+            })
+          }
+          onClose={() => setQuickAnnounceOpen(false)}
+        />
+      )}
 
       <ConfirmDialog
         open={pendingExitAction !== null}

@@ -276,6 +276,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
     await user.click(screen.getByRole('button', { name: /Add Writing Question/i }));
 
     fireEvent.change(screen.getByLabelText(/^Writing Topic$/i), {
@@ -399,6 +404,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
     await user.click(screen.getByRole('button', { name: /Add Speaking Question/i }));
     fireEvent.change(screen.getByLabelText(/Paragraph Title/i), {
       target: { value: 'Solar Power Basics' },

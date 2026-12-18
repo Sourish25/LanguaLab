@@ -168,7 +168,7 @@ export function PasswordChangeDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className="modal-dialog profile-dialog"
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
       onCancel={(e) => {
@@ -176,82 +176,70 @@ export function PasswordChangeDialog({
         handleClose();
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
-          marginBottom: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span
-            className="avatar-badge-btn"
-            aria-hidden="true"
-            style={{ cursor: 'default', flexShrink: 0 }}
-          >
-            <span>{initials}</span>
+      <div className="profile-hero">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+          <span className="profile-avatar" aria-hidden="true">
+            {initials}
           </span>
-          <div>
-            <h2 id={titleId} style={{ fontSize: '1.35rem', textTransform: 'uppercase' }}>
+          <div style={{ minWidth: 0 }}>
+            <h2 id={titleId} className="profile-title">
               {profileHeading}
             </h2>
-            <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
-              {displayName}
+            <p className="profile-subtitle">
+              {displayName} · <span style={{ fontFamily: 'var(--font-mono)' }}>{accessId}</span>
             </p>
           </div>
         </div>
         <span className="status-tag status-tag-passed">{roleLabel}</span>
       </div>
 
-      <ul
-        className="section-breakdown-list"
-        aria-label="Profile details"
-        style={{ marginBottom: '18px' }}
-      >
-        <li className="section-pill-row">
-          <span>Display Name</span>
-          <strong>{displayName}</strong>
-        </li>
-        <li className="section-pill-row">
-          <span>Access ID</span>
-          <strong style={{ fontFamily: 'var(--font-mono)' }}>{accessId}</strong>
-        </li>
-        {credential?.instituteId && (
-          <li className="section-pill-row">
-            <span>Institute</span>
-            <strong>
-              {instituteName
-                ? `${instituteName} (${credential.instituteId})`
-                : credential.instituteId}
-            </strong>
+      <div className="profile-body">
+        <ul className="profile-meta-grid" aria-label="Profile details">
+          <li className="profile-meta-tile">
+            <span className="profile-meta-label">Display Name</span>
+            <strong className="profile-meta-value">{displayName}</strong>
           </li>
-        )}
-        {session?.role === 'student' && credential?.assignedTeacherId && (
-          <li className="section-pill-row">
-            <span>Assigned Teacher</span>
-            <strong style={{ fontFamily: 'var(--font-mono)' }}>
-              {credential.assignedTeacherId}
-            </strong>
+          <li className="profile-meta-tile">
+            <span className="profile-meta-label">Access ID</span>
+            <strong className="profile-meta-value is-mono">{accessId}</strong>
           </li>
-        )}
-        {session?.signedInAt && (
-          <li className="section-pill-row">
-            <span>Signed In</span>
-            <strong>{new Date(session.signedInAt).toLocaleString()}</strong>
-          </li>
-        )}
-      </ul>
+          {credential?.instituteId && (
+            <li className="profile-meta-tile">
+              <span className="profile-meta-label">Institute</span>
+              <strong className="profile-meta-value">
+                {instituteName
+                  ? `${instituteName} (${credential.instituteId})`
+                  : credential.instituteId}
+              </strong>
+            </li>
+          )}
+          {session?.role === 'student' && credential?.assignedTeacherId && (
+            <li className="profile-meta-tile">
+              <span className="profile-meta-label">Assigned Teacher</span>
+              <strong className="profile-meta-value is-mono">
+                {credential.assignedTeacherId}
+              </strong>
+            </li>
+          )}
+          {session?.signedInAt && (
+            <li className="profile-meta-tile">
+              <span className="profile-meta-label">Signed In</span>
+              <strong className="profile-meta-value is-mono">
+                {new Date(session.signedInAt).toLocaleString()}
+              </strong>
+            </li>
+          )}
+        </ul>
 
-      {allowPasswordChange ? (
-        <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '16px' }}>
-          <h3 style={{ fontSize: '1.05rem', textTransform: 'uppercase', marginBottom: '10px' }}>
-            Change Password
-          </h3>
+        {allowPasswordChange ? (
+          <form onSubmit={handleSubmit} className="profile-security-card">
+            <div className="profile-security-head">
+              <h3>Change Password</h3>
+              <p className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                Verify your current password to set a new one.
+              </p>
+            </div>
 
-          <form onSubmit={handleSubmit} className="stack-sm">
             <div className="field-group">
               <label htmlFor="cp-current-pw">Current Password</label>
               <input
@@ -265,31 +253,33 @@ export function PasswordChangeDialog({
               />
             </div>
 
-            <div className="field-group">
-              <label htmlFor="cp-new-pw">New Password</label>
-              <input
-                id="cp-new-pw"
-                type="password"
-                className="field-control"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                autoComplete="new-password"
-                required
-              />
-            </div>
+            <div className="responsive-two-col">
+              <div className="field-group">
+                <label htmlFor="cp-new-pw">New Password</label>
+                <input
+                  id="cp-new-pw"
+                  type="password"
+                  className="field-control"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
 
-            <div className="field-group">
-              <label htmlFor="cp-confirm-pw">Confirm New Password</label>
-              <input
-                id="cp-confirm-pw"
-                type="password"
-                className="field-control"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-              />
+              <div className="field-group">
+                <label htmlFor="cp-confirm-pw">Confirm New Password</label>
+                <input
+                  id="cp-confirm-pw"
+                  type="password"
+                  className="field-control"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                />
+              </div>
             </div>
 
             {errorMsg && (
@@ -303,7 +293,7 @@ export function PasswordChangeDialog({
               </p>
             )}
 
-            <div className="dialog-actions">
+            <div className="profile-footer">
               <button type="button" className="btn btn-secondary" onClick={handleClose}>
                 Close
               </button>
@@ -312,19 +302,19 @@ export function PasswordChangeDialog({
               </button>
             </div>
           </form>
-        </div>
-      ) : (
-        <>
-          <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-            Password updates are locked while an assessment is in progress. Submit or exit the active test first to change your password.
-          </p>
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-secondary" onClick={handleClose}>
-              Close
-            </button>
+        ) : (
+          <div className="profile-security-card">
+            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+              Password updates are locked while an assessment is in progress. Submit or exit the active test first to change your password.
+            </p>
+            <div className="profile-footer">
+              <button type="button" className="btn btn-secondary" onClick={handleClose}>
+                Close
+              </button>
+            </div>
           </div>
-        </>
-      )}
+        )}
+      </div>
     </dialog>
   );
 }

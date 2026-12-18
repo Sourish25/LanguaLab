@@ -9,7 +9,7 @@ import {
   DEMO_TEACHER_ID,
   DEMO_TEACHER_PASSWORD,
 } from '../domain/accessIds';
-import { recordAssessmentSubmission } from '../domain/actions';
+import { recordAssessmentSubmission, recordMistakeRetry } from '../domain/actions';
 import { buildTopicPracticeAssessment } from '../domain/picker';
 
 async function signInWithId(
@@ -79,7 +79,8 @@ describe('3-Level Progression, Topic Gating, Mistakes 6-Skill Order, On-Site Lis
     expect(screen.getByText('Civic History')).toBeInTheDocument();
     expect(screen.queryByText('Urban Ecology')).not.toBeInTheDocument();
     expect(screen.queryByText('Historical Linguistics')).not.toBeInTheDocument();
-    expect(screen.getByText(/5 higher-level topics will unlock once you complete Level 1 completely/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Higher levels locked/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/higher-level topics will unlock/i)).not.toBeInTheDocument();
 
     // Now clear all Easy Reading questions -> Level 2 unlocks Urban Ecology (still hides Level 3 Historical Linguistics)
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -244,5 +245,93 @@ describe('3-Level Progression, Topic Gating, Mistakes 6-Skill Order, On-Site Lis
     expect(within(assignTableRegion).getByText(gramHard.prompt)).toBeInTheDocument();
     expect(within(assignTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
     expect(within(assignTableRegion).queryByText(gramMed.prompt)).not.toBeInTheDocument();
+  });
+
+  it('lets teachers filter submitted questions by Correct, Wrong, Pending Mistakes, and Cleared Mistakes in Skill and Assignment views', async () => {
+    const user = userEvent.setup({ delay: null });
+    const base = createInitialState();
+    const gramEasy = base.bank.find((q) => q.skill === 'grammar' && q.difficulty === 'easy')!;
+    const gramMed = base.bank.find((q) => q.skill === 'grammar' && q.difficulty === 'medium')!;
+    const gramHard = base.bank.find((q) => q.skill === 'grammar' && q.difficulty === 'hard')!;
+
+    const submitted = recordAssessmentSubmission(base, {
+      assignmentId: 'status-filter-check',
+      assignmentTitle: 'Status Filter Diagnostic',
+      startedAt: '2026-06-02T10:00:00.000Z',
+      items: [
+        { sectionNumber: 1, question: gramEasy },
+        { sectionNumber: 2, question: gramMed },
+        { sectionNumber: 3, question: gramHard },
+      ],
+      answers: {
+        [gramEasy.id]: gramEasy.correctIndex,
+        [gramMed.id]: (gramMed.correctIndex + 1) % 4,
+        [gramHard.id]: (gramHard.correctIndex + 1) % 4,
+      },
+      questionTimingsMs: {
+        [gramEasy.id]: 2000,
+        [gramMed.id]: 4000,
+        [gramHard.id]: 6000,
+      },
+      totalDurationMs: 12000,
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Demo Student' },
+    }).nextState;
+
+    const medMistake = submitted.mistakes.find((m) => m.questionId === gramMed.id)!;
+    const withCleared = recordMistakeRetry(submitted, medMistake.id, gramMed.correctIndex).nextState;
+    window.localStorage.setItem('langualab:workspace:v1', JSON.stringify(withCleared));
+
+    render(<App />);
+    await signInWithId(user, DEMO_TEACHER_ID);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /Assigned Students/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
+
+    const skillStatusFilter = screen.getByLabelText(/Filter submitted questions by status/i);
+    const gramTableRegion = screen.getByRole('region', { name: /Grammar question timings/i });
+
+    await user.selectOptions(skillStatusFilter, 'correct');
+    expect(within(gramTableRegion).getByText(gramEasy.prompt)).toBeInTheDocument();
+    expect(within(gramTableRegion).queryByText(gramMed.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).queryByText(gramHard.prompt)).not.toBeInTheDocument();
+
+    await user.selectOptions(skillStatusFilter, 'wrong');
+    expect(within(gramTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(gramMed.prompt)).toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(gramHard.prompt)).toBeInTheDocument();
+
+    await user.selectOptions(skillStatusFilter, 'pending');
+    expect(within(gramTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).queryByText(gramMed.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(gramHard.prompt)).toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(/^Pending$/i)).toBeInTheDocument();
+
+    await user.selectOptions(skillStatusFilter, 'cleared');
+    expect(within(gramTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(gramMed.prompt)).toBeInTheDocument();
+    expect(within(gramTableRegion).queryByText(gramHard.prompt)).not.toBeInTheDocument();
+    expect(within(gramTableRegion).getByText(/^Cleared$/i)).toBeInTheDocument();
+
+    await user.selectOptions(skillStatusFilter, 'all');
+
+    const detailNav = screen.getByRole('group', { name: /Skill and assignment views for STU-00001-1-1/i });
+    await user.click(within(detailNav).getByRole('button', { name: /^Assignments/i }));
+    const assignStatusFilter = screen.getByLabelText(/Filter assignment questions by status/i);
+    const assignTableRegion = screen.getByRole('region', {
+      name: /Per-question timing for Status Filter Diagnostic/i,
+    });
+
+    await user.selectOptions(assignStatusFilter, 'pending');
+    expect(within(assignTableRegion).getByText(gramHard.prompt)).toBeInTheDocument();
+    expect(within(assignTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
+    expect(within(assignTableRegion).queryByText(gramMed.prompt)).not.toBeInTheDocument();
+
+    await user.selectOptions(assignStatusFilter, 'cleared');
+    expect(within(assignTableRegion).getByText(gramMed.prompt)).toBeInTheDocument();
+    expect(within(assignTableRegion).queryByText(gramEasy.prompt)).not.toBeInTheDocument();
+    expect(within(assignTableRegion).queryByText(gramHard.prompt)).not.toBeInTheDocument();
   });
 });

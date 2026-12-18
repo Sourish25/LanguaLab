@@ -19,6 +19,7 @@ export type StudentTab =
 
 export type TeacherTab =
   | 'home'
+  | 'questions'
   | 'distribute'
   | 'author'
   | 'upload'
@@ -155,6 +156,7 @@ export interface Assignment {
   liveSchedule?: LiveSchedule;
   skills: AllSkill[];
   sections: SectionPlan[];
+  customQuestions?: Question[];
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
   teacherName?: string;

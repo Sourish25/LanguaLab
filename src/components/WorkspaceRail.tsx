@@ -1,6 +1,6 @@
 import { playSound } from '../domain/soundFx';
 import type { AppRole } from '../types/domain';
-import { ArrowUpIcon, PlusIcon, SoundOffIcon, SoundOnIcon } from './Icons';
+import { ArrowUpIcon, BellIcon, SoundOffIcon, SoundOnIcon } from './Icons';
 
 export interface WorkspaceRailProps {
   role: AppRole;
@@ -55,14 +55,14 @@ export function WorkspaceRail({
           type="button"
           className="rail-plus-btn"
           disabled={isTesting}
-          aria-label="Add New Question"
-          title="Add New Question"
+          aria-label="Broadcast Announcement"
+          title="Broadcast Announcement"
           onClick={() => {
             playSound('click');
             onQuickAction();
           }}
         >
-          <PlusIcon size={19} />
+          <BellIcon size={18} />
         </button>
       )}
     </aside>

@@ -368,10 +368,9 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
         .map((b) => b.textContent?.replace(/\d+/g, '').trim()),
     ).toEqual([
       'Home',
+      'Set Questions',
       'Assigned Students',
-      'Set Question',
-      'Set Assignment',
-      'Bulk Upload',
+      'Assignment',
       'Question Bank',
     ]);
 

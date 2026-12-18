@@ -413,7 +413,6 @@ export function MistakesView({
                   </span>
                   <span className="meta-label">Topic: {mistakeTopic}</span>
                   <span className="meta-label">Skill: {mistake.skill}</span>
-                  <span className="meta-label">Section {mistake.sectionNumber}</span>
                   <span className="meta-label">{mistake.assignmentTitle}</span>
                   <span className="meta-label">Attempts: {mistake.attemptCount}</span>
                 </div>

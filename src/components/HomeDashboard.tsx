@@ -56,7 +56,7 @@ export function HomeDashboard({
         if (activeTier) {
           chosen = skillDeadlines.find((d) => d.difficulty === activeTier.difficulty);
           if (chosen) {
-            prefix = `Due (${activeTier.stageLabel})`;
+            prefix = `Due (Level ${activeTier.stageNumber})`;
           }
         }
         if (!chosen) {
@@ -65,7 +65,7 @@ export function HomeDashboard({
             const match = skillDeadlines.find((d) => d.difficulty === t.difficulty);
             if (match) {
               chosen = match;
-              prefix = `Due (${t.stageLabel})`;
+              prefix = `Due (Level ${t.stageNumber})`;
               break;
             }
           }

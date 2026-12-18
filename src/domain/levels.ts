@@ -197,15 +197,15 @@ export function computeSkillLevels(state: LanguaLabState): SkillLevelReport[] {
     if (unresolvedMistakes > 0) {
       statusNote = `${unresolvedMistakes} unresolved mistake(s) pending clearance.`;
     } else if (answeredCount === 0 && threeLevel.level === 1) {
-      statusNote = `Start Level 1 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount} Easy completed).`;
+      statusNote = `Start Level 1 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount} completed).`;
     } else if (threeLevel.level === 1) {
-      statusNote = `Complete all Easy questions to reach Level 2 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount}).`;
+      statusNote = `Complete Level 1 to reach Level 2 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount}).`;
     } else if (threeLevel.level === 2) {
-      statusNote = `Complete all Medium questions to reach Level 3 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount}).`;
+      statusNote = `Complete Level 2 to reach Level 3 (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount}).`;
     } else if (threeLevel.levelCompletionPercent < 100) {
-      statusNote = `Level 3 unlocked (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount} Hard completed).`;
+      statusNote = `Level 3 in progress (${threeLevel.levelCompletedCount}/${threeLevel.levelTotalCount} completed).`;
     } else {
-      statusNote = 'Level 3 Mastery achieved with zero pending mistakes.';
+      statusNote = 'Level 3 completed with zero pending mistakes.';
     }
 
     return {
@@ -306,6 +306,9 @@ export interface SkillDetailAnalytics {
     title: string;
     accuracyRatio: number;
     missRatio: number;
+    hits: number;
+    total: number;
+    avgTimeMs: number;
   }>;
 }
 
@@ -515,22 +518,38 @@ export function computeSkillDetailAnalytics(
       const details = (att.questionDetails ?? []).filter((d) => d.skill === skill);
       if (details.length > 0) {
         const hits = details.filter((d) => d.isCorrect).length;
+        const totalTimeMs = details.reduce(
+          (sum, d) => sum + (Number.isFinite(d.timeSpentMs) && d.timeSpentMs > 0 ? d.timeSpentMs : 0),
+          0,
+        );
         return {
           attemptId: att.id,
           title: att.assignmentTitle,
           accuracyRatio: hits / details.length,
           missRatio: (details.length - hits) / details.length,
+          hits,
+          total: details.length,
+          avgTimeMs: Math.round(totalTimeMs / details.length),
         };
       }
       const matchingIds = att.questionIds.filter((id) => poolIdSet.has(id));
       if (matchingIds.length === 0) return null;
       const wrongSet = new Set(att.wrongQuestionIds);
       const misses = matchingIds.filter((id) => wrongSet.has(id)).length;
+      const hits = matchingIds.length - misses;
+      const dur = att.totalDurationMs ?? 0;
+      const avgPerQ =
+        att.totalQuestions > 0 && Number.isFinite(dur) && dur > 0
+          ? Math.round(dur / att.totalQuestions)
+          : 0;
       return {
         attemptId: att.id,
         title: att.assignmentTitle,
-        accuracyRatio: (matchingIds.length - misses) / matchingIds.length,
+        accuracyRatio: hits / matchingIds.length,
         missRatio: misses / matchingIds.length,
+        hits,
+        total: matchingIds.length,
+        avgTimeMs: avgPerQ,
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
@@ -672,7 +691,7 @@ export function computeAllSkillCards(state: LanguaLabState): UnifiedSkillCardRep
   const mcqCards: UnifiedSkillCardReport[] = mcqReports.map((item) => {
     const detail = computeSkillDetailAnalytics(state, item.skill);
     const stageText = detail.activeTier
-      ? `${detail.activeTier.completed} / ${detail.activeTier.total} in Level ${detail.level} (${detail.activeTier.stageLabel})`
+      ? `${detail.activeTier.completed} / ${detail.activeTier.total} in Level ${detail.level}`
       : detail.totalCount > 0
         ? '100% completed'
         : 'No questions yet';
@@ -870,7 +889,7 @@ export function buildMistakeReminders(mistakes: readonly MistakeRecord[]): Mista
       sectionNumber: sample.sectionNumber,
       difficulty: sample.difficulty,
       pendingCount: group.length,
-      message: `Clear ${group.length} ${noun} in Section ${sample.sectionNumber} of "${sample.assignmentTitle}" to pass this section.`,
+      message: `Clear ${group.length} ${noun} in "${sample.assignmentTitle}" to pass.`,
     });
   }
 

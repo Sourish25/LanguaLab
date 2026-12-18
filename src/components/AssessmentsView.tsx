@@ -172,9 +172,6 @@ export function AssessmentsView({
                 assignment.skills.some((s) => s !== 'writing' && s !== 'speaking');
               const hasWriting = assignment.skills.includes('writing');
               const hasSpeaking = assignment.skills.includes('speaking');
-              const isMultiSection =
-                assignment.sections.length > 1 &&
-                assignment.sections.every((s) => s.difficulty !== 'mixed');
               const dueLabel = formatDueDateLabel(assignment.dueDate);
               const overdue =
                 Boolean(dueLabel) &&
@@ -258,52 +255,6 @@ export function AssessmentsView({
                         </span>
                       )}
                     </div>
-                    {isMultiSection && (
-                      <ul
-                        className="section-breakdown-list"
-                        aria-label={`Section distribution for ${assignment.title}`}
-                      >
-                        {assignment.sections.map((sec) => {
-                          const secStat = report?.sectionStatuses.find(
-                            (s) => s.sectionNumber === sec.sectionNumber,
-                          );
-                          const diffLabel =
-                            sec.difficulty.charAt(0).toUpperCase() + sec.difficulty.slice(1);
-                          return (
-                            <li key={sec.sectionNumber} className="section-pill-row">
-                              <span>
-                                Section {sec.sectionNumber} ({diffLabel})
-                              </span>
-                              <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                                <strong>{sec.questionCount} Qs</strong>
-                                {secStat?.status === 'blocked' && (
-                                  <span
-                                    style={{
-                                      color: 'var(--accent-orange-text)',
-                                      marginLeft: '0.45rem',
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    ({secStat.blockingMistakes} to clear)
-                                  </span>
-                                )}
-                                {secStat?.status === 'passed' && (
-                                  <span
-                                    style={{
-                                      color: 'var(--accent-lime-text)',
-                                      marginLeft: '0.45rem',
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    (Passed)
-                                  </span>
-                                )}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
                   </div>
 
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -378,7 +329,7 @@ export function AssessmentsView({
           <div className="section-header-row">
             <div>
               <h2 id="attempt-history-heading" style={{ textTransform: 'uppercase' }}>
-                Completed Assignments &amp; Section Pass Status
+                Completed Assignments
               </h2>
               <p className="muted-copy">
                 Tracks your submitted teacher assignment attempts and mistake clearance status.
@@ -395,7 +346,7 @@ export function AssessmentsView({
             </div>
           ) : (
             <div className="assignments-stack">
-              {visibleAttemptReports.map(({ attempt, blockingMistakes, status, sectionStatuses }) => (
+              {visibleAttemptReports.map(({ attempt, blockingMistakes, status }) => (
                 <article key={attempt.id} className="assignment-card scroll-reveal">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                     <div
@@ -423,27 +374,6 @@ export function AssessmentsView({
                       Score: {attempt.correctCount} / {attempt.totalQuestions} (
                       {Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100)}%)
                     </p>
-                    <ul className="section-breakdown-list">
-                      {sectionStatuses.map((sec) => (
-                        <li key={sec.sectionNumber} className="section-pill-row">
-                          <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                            {sectionStatuses.length > 1
-                              ? `Sec ${sec.sectionNumber}: ${sec.correctCount}/${sec.totalQuestions}`
-                              : `Questions: ${sec.correctCount}/${sec.totalQuestions}`}
-                          </span>
-                          <span
-                            style={{
-                              fontFamily: 'var(--font-mono)',
-                              fontVariantNumeric: 'tabular-nums',
-                              fontWeight: 700,
-                              color: sec.status === 'blocked' ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)',
-                            }}
-                          >
-                            {sec.status === 'blocked' ? `${sec.blockingMistakes} to clear` : 'Passed'}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
                   </div>
                 </article>
               ))}

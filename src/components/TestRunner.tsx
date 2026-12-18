@@ -13,7 +13,6 @@ import { getYouTubeEmbedUrl, parseYouTubeUrl } from '../domain/youtube';
 import type {
   MistakeRecord,
   Question,
-  SectionNumber,
   StudyLink,
   TestAttempt,
   TopicMaterial,
@@ -641,13 +640,13 @@ function AssessmentSessionRunner({
           <div>
             <h1 id="result-heading">Assessment Summary: {attempt.assignmentTitle}</h1>
             <p className="muted-copy">
-              Completed {attempt.totalQuestions} unique questions across {attempt.sectionSummaries.length} section(s).
+              Completed {attempt.totalQuestions} unique questions.
             </p>
           </div>
           <span className={`status-tag ${totalPending > 0 ? 'status-tag-blocked' : 'status-tag-passed'}`}>
             {totalPending > 0
               ? `Clear ${totalPending} Mistake${totalPending === 1 ? '' : 's'} to Pass`
-              : 'All Sections Passed'}
+              : 'Passed'}
           </span>
         </div>
 
@@ -727,43 +726,6 @@ function AssessmentSessionRunner({
           </div>
         </div>
 
-        <h2 style={{ fontSize: '1.15rem', marginBottom: '12px', textTransform: 'uppercase' }}>
-          Section Pass Gate Breakdown
-        </h2>
-        <ul className="section-breakdown-list" style={{ marginBottom: '20px' }}>
-          {attempt.sectionSummaries.map((sec) => (
-            <li
-              key={sec.sectionNumber}
-              className="section-pill-row"
-              style={{
-                padding: '12px 14px',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-control)',
-              }}
-            >
-              <span>
-                <strong style={{ color: 'var(--text-primary)' }}>
-                  Section {sec.sectionNumber}
-                </strong>{' '}
-                <span
-                  style={{
-                    color: 'var(--text-muted)',
-                    fontFamily: 'var(--font-mono)',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  · {sec.correctCount}/{sec.totalQuestions} correct
-                </span>
-              </span>
-              <span className={`status-tag ${sec.passed ? 'status-tag-passed' : 'status-tag-blocked'}`}>
-                {sec.passed
-                  ? 'Section Passed'
-                  : `Reminder: Clear ${sec.blockingMistakeCount} mistake(s) to pass`}
-              </span>
-            </li>
-          ))}
-        </ul>
-
         {newMistakes.length > 0 && (
           <div
             style={{
@@ -801,14 +763,6 @@ function AssessmentSessionRunner({
     );
   }
 
-  const jumpToSection = (sectionNumber: SectionNumber) => {
-    const idx = items.findIndex((i) => i.sectionNumber === sectionNumber);
-    if (idx !== -1) {
-      playSound('click');
-      setCurrentIndex(idx);
-    }
-  };
-
   return (
     <div>
       {assessment.shortages.length > 0 && (
@@ -827,19 +781,19 @@ function AssessmentSessionRunner({
           {assessment.assignmentId.startsWith('custom-progressive-') ? (
             <>
               <strong>Progressive pool notice:</strong> Selected {assessment.totalSelected} of{' '}
-              {assessment.totalRequested} requested questions from your active skill progression tier. Complete remaining questions and clear pending mistakes to advance automatically.
+              {assessment.totalRequested} requested questions from your current level. Complete remaining questions and clear pending mistakes to advance automatically.
             </>
           ) : (
             <>
               <strong>No-repetition pool notice:</strong> Selected {assessment.totalSelected} of{' '}
-              {assessment.totalRequested} requested questions because remaining unseen questions in the bank are exhausted for some tiers.
+              {assessment.totalRequested} requested questions from the remaining unseen questions in the bank.
             </>
           )}
         </div>
       )}
 
       <div className="test-workspace">
-        <aside className="section-nav-sidebar" aria-label="Assessment section navigation">
+        <aside className="section-nav-sidebar" aria-label="Assessment navigation">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
               <h2 style={{ fontSize: '1.1rem', textTransform: 'uppercase' }}>
@@ -889,61 +843,6 @@ function AssessmentSessionRunner({
               </p>
             )}
 
-            <div>
-              <strong
-                style={{
-                  fontSize: '0.82rem',
-                  color: 'var(--text-muted)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
-                  display: 'block',
-                  marginBottom: '8px',
-                }}
-              >
-                Section Navigation
-              </strong>
-              <ul className="section-breakdown-list">
-                {assessment.sections.map((sec) => {
-                  const isActive = currentItem.sectionNumber === sec.sectionNumber;
-                  return (
-                    <li key={sec.sectionNumber}>
-                      <button
-                        type="button"
-                        className="section-pill-row"
-                        style={{
-                          width: '100%',
-                          background: isActive ? 'var(--accent-lime-soft)' : 'var(--bg-pill)',
-                          border: isActive
-                            ? '2px solid var(--accent-lime)'
-                            : '1px solid var(--border-subtle)',
-                          color: 'var(--text-primary)',
-                          cursor: sec.questions.length > 0 ? 'pointer' : 'not-allowed',
-                        }}
-                        disabled={sec.questions.length === 0}
-                        onClick={(e) => {
-                          if (isUntrustedBrowserEvent(e.nativeEvent)) {
-                            untrustedInteractionRef.current = true;
-                          }
-                          jumpToSection(sec.sectionNumber);
-                        }}
-                      >
-                        <span>Section {sec.sectionNumber}</span>
-                        <strong
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontVariantNumeric: 'tabular-nums',
-                            color: isActive ? 'var(--accent-lime-text)' : 'var(--text-primary)',
-                          }}
-                        >
-                          {sec.questions.length} Qs
-                        </strong>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-
             <details className="question-nav-details" open={navOpen}>
               <summary style={{ color: 'var(--text-primary)' }}>
                 Question Navigator ({items.length} questions)
@@ -957,7 +856,7 @@ function AssessmentSessionRunner({
                       key={item.question.id}
                       type="button"
                       className={`q-dot ${isCurrent ? 'current' : isAnswered ? 'answered' : ''}`}
-                      aria-label={`Question ${idx + 1}, Section ${item.sectionNumber}${isAnswered ? ', answered' : ''}`}
+                      aria-label={`Question ${idx + 1}${isAnswered ? ', answered' : ''}`}
                       onClick={(e) => {
                         if (isUntrustedBrowserEvent(e.nativeEvent)) {
                           untrustedInteractionRef.current = true;
@@ -995,9 +894,6 @@ function AssessmentSessionRunner({
 
         <section className="question-stage scroll-reveal" aria-live="off" translate="no" data-nosnippet="">
           <div className="mistake-meta-strip">
-            <span className="status-tag status-tag-neutral">
-              Section {currentItem.sectionNumber}
-            </span>
             <span className="meta-label">
               Skill: {SKILL_META[currentItem.question.skill].label}
             </span>
@@ -1269,7 +1165,7 @@ function MistakeClearanceRunner({
       setClearedCount((c) => c + 1);
       setFeedback({
         cleared: true,
-        message: `Cleared. Section ${current.sectionNumber} blocker removed for this question.`,
+        message: 'Cleared. Removed from your pending mistakes.',
       });
     } else {
       playSound('error');
@@ -1392,7 +1288,6 @@ function MistakeClearanceRunner({
       <div className="mistake-meta-strip">
         <span className="meta-label">Topic: {currentTopic}</span>
         <span className="meta-label">Skill: {current.skill}</span>
-        <span className="meta-label">Section {current.sectionNumber}</span>
         <span className="meta-label">{current.assignmentTitle}</span>
         <span
           className="question-timer-pill"

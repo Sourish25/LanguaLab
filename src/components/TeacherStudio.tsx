@@ -55,9 +55,10 @@ import type {
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   ArrowLeftIcon,
-  ResetFiltersIcon,
+  CloseIcon,
   SkillIcon,
 } from './Icons';
+import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 
 export interface TeacherStudioProps {
@@ -192,12 +193,30 @@ export function TeacherStudio({
   const [assignDueDate, setAssignDueDate] = useState('');
   const [assignDescription, setAssignDescription] = useState('');
   const [assignSkills, setAssignSkills] = useState<AllSkill[]>([...ACTIVE_SKILLS]);
-  const [assignQuestionCount, setAssignQuestionCount] = useState(12);
-  const [preventRepeat, setPreventRepeat] = useState(true);
   const [assignIsLive, setAssignIsLive] = useState(false);
   const [assignLiveStart, setAssignLiveStart] = useState('');
   const [assignLiveDuration, setAssignLiveDuration] = useState('30');
   const [assignFeedback, setAssignFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [assignmentView, setAssignmentView] = useState<'overview' | 'create'>('overview');
+  const [assignmentCustomQuestions, setAssignmentCustomQuestions] = useState<Question[]>([]);
+  const [assignManualOpen, setAssignManualOpen] = useState(false);
+  const [assignBulkOpen, setAssignBulkOpen] = useState(false);
+  const [authorBulkOpen, setAuthorBulkOpen] = useState(false);
+  const [amSkill, setAmSkill] = useState<ActiveSkill>('grammar');
+  const [amDifficulty, setAmDifficulty] = useState<Difficulty>('easy');
+  const [amTopic, setAmTopic] = useState('');
+  const [amPrompt, setAmPrompt] = useState('');
+  const [amOptA, setAmOptA] = useState('');
+  const [amOptB, setAmOptB] = useState('');
+  const [amOptC, setAmOptC] = useState('');
+  const [amOptD, setAmOptD] = useState('');
+  const [amCorrectIdx, setAmCorrectIdx] = useState<0 | 1 | 2 | 3>(0);
+  const [amExplanation, setAmExplanation] = useState('');
+  const [amYtUrl, setAmYtUrl] = useState('');
+  const [amYtTitle, setAmYtTitle] = useState('');
+  const [amPassageTitle, setAmPassageTitle] = useState('');
+  const [amPassageText, setAmPassageText] = useState('');
+  const [amFeedback, setAmFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [assignmentDueDrafts, setAssignmentDueDrafts] = useState<Record<string, string>>({});
   const [assignmentDueNotice, setAssignmentDueNotice] = useState<Record<string, string>>({});
 
@@ -212,7 +231,6 @@ export function TeacherStudio({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
-  const [authorMode, setAuthorMode] = useState<'single' | 'topic-set'>('single');
   const [authorSkill, setAuthorSkill] = useState<AllSkill>('grammar');
   const qSkill: ActiveSkill =
     authorSkill === 'writing' || authorSkill === 'speaking' ? 'grammar' : authorSkill;
@@ -280,8 +298,8 @@ export function TeacherStudio({
   const [speakingReviewNotice, setSpeakingReviewNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [deleteSpeakingTarget, setDeleteSpeakingTarget] = useState<SpeakingParagraph | null>(null);
 
-  const resetAuthorForm = () => {
-    setAuthorSkill('grammar');
+  const resetAuthorForm = (preserveSkill = false) => {
+    if (!preserveSkill) setAuthorSkill('grammar');
     setQDifficulty('easy');
     setQTopic('');
     setQStudyNote('');
@@ -328,6 +346,9 @@ export function TeacherStudio({
       setAuthorFeedback(null);
       setSetFeedback(null);
     }
+    if (prevTabRef.current === 'distribute' && activeTab !== 'distribute') {
+      setAssignmentView('overview');
+    }
     prevTabRef.current = activeTab;
   }, [activeTab]);
 
@@ -362,11 +383,6 @@ export function TeacherStudio({
     () => assignSkills.filter((s): s is ActiveSkill => s !== 'writing' && s !== 'speaking'),
     [assignSkills],
   );
-
-  const availableMcqCount = useMemo(() => {
-    const allowed = new Set(selectedMcqSkills);
-    return state.bank.filter((q) => allowed.has(q.skill)).length;
-  }, [state.bank, selectedMcqSkills]);
 
   const knownTopics = useMemo(
     () => listKnownTopics({ topicMaterials: state.topicMaterials, bank: state.bank }),
@@ -443,12 +459,15 @@ export function TeacherStudio({
   }, [hasLiveTeacherAssignments]);
 
   const parsedPreviewYt = authorSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
+  const parsedTopicSetYt =
+    authorSkill === 'listening' && topicSetYtUrl.trim() ? parseYouTubeUrl(topicSetYtUrl) : null;
 
   const handleAuthorSkillChange = (nextSkill: AllSkill) => {
     setAuthorSkill(nextSkill);
     setAuthorFeedback(null);
     setWritingFeedbackMsg(null);
     setSpeakingFeedbackMsg(null);
+    setSetFeedback(null);
     if (nextSkill !== 'listening') {
       setYtUrl('');
       setYtTitle('');
@@ -463,7 +482,6 @@ export function TeacherStudio({
   };
 
   const handleStartEditQuestion = (question: Question) => {
-    setAuthorMode('single');
     setEditingQuestionId(question.id);
     setAuthorSkill(question.skill);
     setQDifficulty(question.difficulty);
@@ -515,7 +533,7 @@ export function TeacherStudio({
 
   const handleCancelEdit = () => {
     setEditingQuestionId(null);
-    resetAuthorForm();
+    resetAuthorForm(true);
     setAuthorFeedback(null);
   };
 
@@ -530,11 +548,8 @@ export function TeacherStudio({
       return;
     }
     const hasMcq = selectedMcqSkills.length > 0;
-    const normalizedQuestionCount = Math.min(200, Math.max(0, Math.floor(assignQuestionCount)));
-    if (hasMcq && normalizedQuestionCount <= 0) {
-      setAssignFeedback({ ok: false, text: 'Number of questions must be at least 1.' });
-      return;
-    }
+    const customCount = assignmentCustomQuestions.length;
+    const effectiveQuestionCount = customCount > 0 ? customCount : 12;
 
     let liveSchedulePayload: Assignment['liveSchedule'];
     if (assignIsLive) {
@@ -568,28 +583,30 @@ export function TeacherStudio({
       title: assignTitle.trim(),
       description:
         assignDescription.trim() ||
-        (hasMcq
-          ? `Teacher-published assignment (${normalizedQuestionCount} Qs across ${skillSummary}).`
+        (customCount > 0
+          ? `Teacher-uploaded assignment (${customCount} Qs).`
           : `Teacher-published assignment (${skillSummary}).`),
       ...(cleanTopic ? { topic: cleanTopic } : {}),
       ...(cleanDue ? { dueDate: cleanDue } : {}),
       ...(liveSchedulePayload ? { liveSchedule: liveSchedulePayload } : {}),
       skills: assignSkills,
-      sections: hasMcq
-        ? [
-            {
-              sectionNumber: 1,
-              label: 'Assignment Questions',
-              difficulty: 'mixed',
-              questionCount: normalizedQuestionCount,
-            },
-          ]
-        : [],
+      sections:
+        hasMcq || customCount > 0
+          ? [
+              {
+                sectionNumber: 1,
+                label: 'Assignment Questions',
+                difficulty: 'mixed',
+                questionCount: effectiveQuestionCount,
+              },
+            ]
+          : [],
+      ...(customCount > 0 ? { customQuestions: assignmentCustomQuestions } : {}),
       createdBy: 'teacher',
       teacherId: currentTeacherId,
       teacherName: session.displayName,
       createdAt: new Date().toISOString(),
-      preventRepeat,
+      preventRepeat: true,
     };
 
     onPublishAssignment(newAssignment);
@@ -601,12 +618,101 @@ export function TeacherStudio({
     setAssignIsLive(false);
     setAssignLiveStart('');
     setAssignLiveDuration('30');
+    setAssignmentCustomQuestions([]);
+    setAssignManualOpen(false);
+    setAssignBulkOpen(false);
+    setAmFeedback(null);
+    setAssignmentView('overview');
     setAssignFeedback({
       ok: true,
       text: liveSchedulePayload
         ? `Published live assignment "${newAssignment.title}" (${formatLiveStartLabel(liveSchedulePayload.startsAt)}, ${liveSchedulePayload.durationMinutes} min).`
         : `Published "${newAssignment.title}" to Student Assignments.`,
     });
+  };
+
+  const resetAssignManualDraft = () => {
+    setAmTopic('');
+    setAmPrompt('');
+    setAmOptA('');
+    setAmOptB('');
+    setAmOptC('');
+    setAmOptD('');
+    setAmCorrectIdx(0);
+    setAmExplanation('');
+    setAmYtUrl('');
+    setAmYtTitle('');
+    setAmPassageTitle('');
+    setAmPassageText('');
+  };
+
+  const handleAddManualAssignmentQuestion = () => {
+    setAmFeedback(null);
+    const cleanPrompt = amPrompt.trim();
+    if (cleanPrompt.length < 5) {
+      setAmFeedback({ ok: false, text: 'Enter a question prompt (at least 5 characters).' });
+      return;
+    }
+    const opts = [amOptA.trim(), amOptB.trim(), amOptC.trim(), amOptD.trim()];
+    if (opts.some((o) => !o)) {
+      setAmFeedback({ ok: false, text: 'Fill in all four MCQ options (A, B, C, D).' });
+      return;
+    }
+    let ytPayload: Question['youtube'];
+    if (amSkill === 'listening') {
+      const parsed = parseYouTubeUrl(amYtUrl);
+      if (!parsed) {
+        setAmFeedback({ ok: false, text: 'Enter a valid YouTube URL for Listening questions.' });
+        return;
+      }
+      ytPayload = {
+        url: parsed.watchUrl,
+        videoId: parsed.videoId,
+        title: amYtTitle.trim() || 'Listening Clip',
+        channel: 'YouTube Lesson',
+      };
+    }
+    let readingFields: Pick<Question, 'passageId' | 'passage'> = {};
+    if (amSkill === 'reading') {
+      const paragraphs = amPassageText
+        .split(/\n\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (paragraphs.length === 0) {
+        setAmFeedback({ ok: false, text: 'Enter at least one paragraph for Reading questions.' });
+        return;
+      }
+      const pid = `assign-pass-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      readingFields = {
+        passageId: pid,
+        passage: {
+          id: pid,
+          title: amPassageTitle.trim() || 'Reading Passage',
+          topic: amTopic.trim() || 'Reading Comprehension',
+          paragraphs,
+        },
+      };
+    }
+    const newQ: Question = {
+      id: `assign-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      skill: amSkill,
+      difficulty: amDifficulty,
+      topic: amTopic.trim() || SKILL_META[amSkill].label,
+      prompt: cleanPrompt,
+      options: [opts[0], opts[1], opts[2], opts[3]],
+      correctIndex: amCorrectIdx,
+      explanation: amExplanation.trim() || 'Review the question and options carefully.',
+      source: 'teacher',
+      createdAt: new Date().toISOString(),
+      ...(ytPayload ? { youtube: ytPayload } : {}),
+      ...readingFields,
+    };
+    setAssignmentCustomQuestions((prev) => [...prev, newQ]);
+    if (!assignSkills.includes(amSkill)) {
+      setAssignSkills((prev) => [...prev, amSkill]);
+    }
+    resetAssignManualDraft();
+    setAmFeedback({ ok: true, text: `Added ${SKILL_META[amSkill].label} question to this assignment.` });
   };
 
   const handleSaveProgressionDeadline = (event: React.FormEvent) => {
@@ -996,42 +1102,17 @@ export function TeacherStudio({
         setSetFeedback({ ok: false, text: `Question ${i + 1}: Fill in all four MCQ options (A, B, C, D).` });
         return;
       }
-      if (draft.skill === 'listening' && (!primaryYtLink || !primaryYtParsed)) {
+      if (!primaryYtLink || !primaryYtParsed) {
         setSetFeedback({
           ok: false,
-          text: `Question ${i + 1} is set to Listening, so attach at least one valid YouTube Video URL above.`,
+          text: `Question ${i + 1}: attach at least one valid YouTube Video URL above for Listening questions.`,
         });
         return;
       }
 
-      let readingFields: Pick<Question, 'passageId' | 'passage'> = {};
-      if (draft.skill === 'reading') {
-        const paragraphs = draft.passageText
-          .split(/\n\s*\n/)
-          .map((p) => p.trim())
-          .filter(Boolean);
-        if (paragraphs.length === 0) {
-          setSetFeedback({
-            ok: false,
-            text: `Question ${i + 1} is set to Reading, so provide at least one paragraph.`,
-          });
-          return;
-        }
-        const pid = `teacher-pass-${Date.now()}-${i}`;
-        readingFields = {
-          passageId: pid,
-          passage: {
-            id: pid,
-            title: draft.passageTitle.trim() || `${cleanTopic} Passage`,
-            topic: cleanTopic,
-            paragraphs,
-          },
-        };
-      }
-
       builtQuestions.push({
         id: `teacher-q-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        skill: draft.skill,
+        skill: 'listening',
         difficulty: draft.difficulty,
         topic: cleanTopic,
         prompt: draft.prompt.trim(),
@@ -1042,17 +1123,12 @@ export function TeacherStudio({
         ...(links.length > 0 ? { topicLinks: links.map((l) => ({ ...l })) } : {}),
         source: 'teacher',
         createdAt: now,
-        ...(draft.skill === 'listening' && primaryYtLink && primaryYtParsed
-          ? {
-              youtube: {
-                url: primaryYtParsed.watchUrl,
-                videoId: primaryYtParsed.videoId,
-                title: primaryYtLink.title,
-                channel: primaryYtLink.channelOrSource || 'YouTube Lesson',
-              },
-            }
-          : {}),
-        ...readingFields,
+        youtube: {
+          url: primaryYtParsed.watchUrl,
+          videoId: primaryYtParsed.videoId,
+          title: primaryYtLink.title,
+          channel: primaryYtLink.channelOrSource || 'YouTube Lesson',
+        },
       });
     }
 
@@ -1124,17 +1200,228 @@ export function TeacherStudio({
     }
   };
 
-  const handleCommitUpload = () => {
+  const handleCommitUpload = (target: 'bank' | 'assignment' = 'bank') => {
     if (!uploadPreview || uploadPreview.validQuestions.length === 0) return;
-    onAddQuestions(uploadPreview.validQuestions);
-    setUploadDoneMsg(
-      `Imported ${uploadPreview.validQuestions.length} valid question(s) into the LanguaLab bank.`,
-    );
+    const count = uploadPreview.validQuestions.length;
+    if (target === 'assignment') {
+      setAssignmentCustomQuestions((prev) => [...prev, ...uploadPreview.validQuestions]);
+      const addedSkills = new Set(uploadPreview.validQuestions.map((q) => q.skill));
+      setAssignSkills((prev) => {
+        const next = [...prev];
+        for (const sk of addedSkills) {
+          if (!next.includes(sk)) next.push(sk);
+        }
+        return next;
+      });
+      setUploadDoneMsg(`Attached ${count} valid question(s) to this assignment.`);
+    } else {
+      onAddQuestions(uploadPreview.validQuestions);
+      setUploadDoneMsg(`Imported ${count} valid question(s) into the LanguaLab bank.`);
+    }
     setUploadError(null);
     setUploadPreview(null);
     setUploadFilename('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
+
+  const renderBulkUploadPanel = (target: 'bank' | 'assignment') => (
+    <div
+      data-teacher-editor="true"
+      style={{
+        padding: '16px',
+        borderRadius: 'var(--radius-tile)',
+        background: 'var(--bg-card-hover)',
+        border: '1px solid var(--border-subtle)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '14px',
+      }}
+    >
+      <div>
+        <h3>
+          {target === 'assignment'
+            ? 'Bulk Upload Assignment Questions (CSV or JSON)'
+            : 'Bulk Upload Questions (CSV or JSON)'}
+        </h3>
+        <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+          {target === 'assignment'
+            ? 'Upload a CSV or JSON file to attach your own questions directly to this assignment.'
+            : 'Upload spreadsheet packs exported as CSV or JSON to expand your question bank at any time.'}
+        </p>
+      </div>
+
+      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => downloadTextFile('langualab-template.csv', SAMPLE_CSV_TEMPLATE, 'text/csv')}
+        >
+          Download CSV Template
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() =>
+            downloadTextFile(
+              'langualab-bank-export.json',
+              exportQuestionsToJson(state.bank),
+              'application/json',
+            )
+          }
+        >
+          Export Current Bank ({state.bank.length} Qs)
+        </button>
+      </div>
+
+      <div className="field-group" style={{ width: '100%', maxWidth: '460px' }}>
+        <label htmlFor={`bulk-file-input-${target}`}>Select CSV or JSON Question File</label>
+        <input
+          ref={fileInputRef}
+          id={`bulk-file-input-${target}`}
+          type="file"
+          accept=".csv,.json"
+          className="field-control"
+          disabled={uploadLoading}
+          onChange={handleFileUpload}
+        />
+      </div>
+
+      {uploadLoading && (
+        <div role="status" aria-live="polite" aria-busy="true" className="empty-state-box">
+          <strong>Reading and validating {uploadFilename}...</strong>
+          <p className="muted-copy">
+            Parsing rows and verifying skills, difficulty tiers, options, and YouTube or reading payloads.
+          </p>
+        </div>
+      )}
+
+      {uploadError && (
+        <div
+          role="alert"
+          className="alert-inline-error"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            <strong>Upload Error:</strong> {uploadError}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setUploadError(null);
+              setUploadPreview(null);
+              setUploadFilename('');
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {uploadDoneMsg && (
+        <p role="status" className="alert-inline-pass">
+          {uploadDoneMsg}
+        </p>
+      )}
+
+      {!uploadLoading && !uploadError && !uploadPreview && !uploadDoneMsg && (
+        <div className="empty-state-box">
+          <h4>No Question File Queued</h4>
+          <p className="muted-copy">
+            Select a CSV or JSON file above to preview and validate rows before adding them.
+          </p>
+        </div>
+      )}
+
+      {uploadPreview && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <h4>Import Validation Summary: {uploadFilename}</h4>
+          <p>
+            Valid questions ready: <strong>{uploadPreview.validQuestions.length}</strong> · Rows with errors:{' '}
+            <strong
+              style={{
+                color: uploadPreview.errors.length > 0 ? 'var(--accent-orange-text)' : 'inherit',
+              }}
+            >
+              {uploadPreview.errors.length}
+            </strong>
+          </p>
+
+          {uploadPreview.errors.length > 0 && (
+            <ul
+              style={{
+                margin: 0,
+                paddingLeft: '1.2rem',
+                color: 'var(--accent-orange-text)',
+                fontSize: '0.88rem',
+              }}
+            >
+              {uploadPreview.errors.map((err, i) => (
+                <li key={i}>
+                  Row {err.rowNumber}: {err.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {uploadPreview.validQuestions.length > 0 && (
+            <>
+              <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Upload preview table">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Skill</th>
+                      <th scope="col">Topic</th>
+                      <th scope="col">Difficulty</th>
+                      <th scope="col">Prompt</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {uploadPreview.validQuestions.slice(0, 5).map((q) => (
+                      <tr key={q.id}>
+                        <td>{SKILL_META[q.skill].label}</td>
+                        <td>{getQuestionTopic(q)}</td>
+                        <td>{q.difficulty}</td>
+                        <td>{q.prompt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => handleCommitUpload(target)}
+                >
+                  {target === 'assignment'
+                    ? `Attach ${uploadPreview.validQuestions.length} Valid Question(s)`
+                    : `Import ${uploadPreview.validQuestions.length} Valid Question(s)`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setUploadError(null);
+                    setUploadPreview(null);
+                    setUploadFilename('');
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   const downloadTextFile = (filename: string, content: string, mimeType: string) => {
     const blob = new Blob([content], { type: mimeType });
@@ -1151,7 +1438,6 @@ export function TeacherStudio({
   const handleOpenSkillAuthor = (skill: AllSkill) => {
     playSound('click');
     setEditingQuestionId(null);
-    setAuthorMode('single');
     handleAuthorSkillChange(skill);
     onChangeTab('author');
   };
@@ -1368,44 +1654,43 @@ export function TeacherStudio({
             </>
           )}
 
-          <button
-            type="button"
-            className="filter-reset-btn"
-            aria-label="Reset teacher filters"
-            title="Reset filters"
-            onClick={resetFilters}
-          >
-            <ResetFiltersIcon size={17} />
-          </button>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="filter-reset-btn"
+              aria-label="Reset teacher filters"
+              title="Reset filters"
+              onClick={resetFilters}
+            >
+              <CloseIcon size={16} />
+            </button>
+          )}
           </div>
         )}
       </div>
 
-      <section className="panel-card scroll-reveal" aria-label="Teacher Classroom Studio Workspace">
+      <section className="stack-lg" aria-label="Teacher Classroom Studio Workspace">
         {activeTab === 'home' && (
+          <TeacherHomeDashboard
+            state={state}
+            session={session}
+            onNavigateTab={onChangeTab}
+          />
+        )}
+
+        {activeTab === 'questions' && (
           <div
-            id="t-panel-home"
+            id="t-panel-questions"
             role="region"
-            aria-label="Teacher Home"
+            aria-label="Set Questions"
             className="stack-lg"
           >
-            <section
-              className="stack-md"
-              aria-label="Add questions separately for all 6 skills"
-              style={{
-                padding: '18px',
-                borderRadius: 'var(--radius-tile)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-card-hover)',
-              }}
-            >
-                <div className="section-header-row" style={{ marginBottom: 0 }}>
-                  <div>
-                    <h2>Add Questions by Skill &amp; Difficulty</h2>
-                    <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                      Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
-                    </p>
-                  </div>
+            <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 6 skills">
+                <div className="bento-card-head" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: '4px' }}>
+                  <h2 className="bento-card-title" style={{ fontSize: '1.2rem' }}>Add Questions by Skill &amp; Difficulty</h2>
+                  <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                    Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
+                  </p>
                 </div>
 
                 <div className="teacher-skill-grid">
@@ -1439,28 +1724,29 @@ export function TeacherStudio({
         )}
 
         {activeTab === 'distribute' && (
-          <div id="t-panel-distribute" role="region" aria-label="Set Assignment" className="stack-lg">
-            <div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  playSound('click');
-                  onChangeTab('home');
-                }}
-              >
-                <ArrowLeftIcon size={16} />
-                <span>Back to Teacher Home</span>
-              </button>
-            </div>
-
-            <div className="teacher-grid">
-              <form
-                onSubmit={handlePublishAssignment}
-                data-teacher-editor="true"
-                style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
-              >
-                <h2>Set Assignment</h2>
+          <div id="t-panel-distribute" role="region" aria-label="Assignment" className="stack-lg">
+            {assignmentView === 'create' ? (
+              <div className="stack-md" style={{ width: '100%', maxWidth: '920px', marginInline: 'auto' }}>
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      setAssignmentView('overview');
+                    }}
+                  >
+                    <ArrowLeftIcon size={16} />
+                    <span>Back to Assignments</span>
+                  </button>
+                </div>
+                <form
+                  onSubmit={handlePublishAssignment}
+                  data-teacher-editor="true"
+                  className="bento-card scroll-reveal"
+                  style={{ width: '100%' }}
+                >
+                  <h2 className="bento-card-title" style={{ fontSize: '1.25rem' }}>Set Assignment</h2>
 
                 <div className="field-group">
                   <label htmlFor="teacher-assign-title">Assignment Title</label>
@@ -1567,60 +1853,277 @@ export function TeacherStudio({
                   </div>
                 </fieldset>
 
-                {selectedMcqSkills.length > 0 && (
-                  <div className="field-group">
-                    <label htmlFor="teacher-assign-count">Number of Questions</label>
-                    <input
-                      id="teacher-assign-count"
-                      type="number"
-                      min={0}
-                      max={200}
-                      className="field-control"
-                      value={assignQuestionCount}
-                      onChange={(e) => {
-                        setAssignFeedback(null);
-                        setAssignQuestionCount(
-                          Math.min(200, Math.max(0, Math.floor(Number(e.target.value) || 0))),
-                        );
-                      }}
-                    />
-                    <span className="field-hint">
-                      Available in bank for selected skills: {availableMcqCount} question(s)
-                    </span>
-                    {assignQuestionCount > availableMcqCount && (
-                      <p
-                        style={{
-                          color: 'var(--accent-orange-text)',
-                          fontSize: '0.84rem',
-                          fontWeight: 600,
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-card-hover)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <strong style={{ fontSize: '0.96rem' }}>
+                        Assignment Questions ({assignmentCustomQuestions.length})
+                      </strong>
+                      <p className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        Add your own questions manually one by one or bulk upload a CSV/JSON file.
+                      </p>
+                    </div>
+                    <div className="row-wrap" style={{ gap: '8px' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${assignManualOpen ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          setAssignManualOpen((v) => !v);
+                          setAssignBulkOpen(false);
+                          setAmFeedback(null);
                         }}
                       >
-                        Requested questions ({assignQuestionCount}) exceeds the {availableMcqCount} matching
-                        question(s) currently in the bank. Upload more questions later or lower the count.
-                      </p>
-                    )}
+                        + Add Question Manually
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${assignBulkOpen ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          setAssignBulkOpen((v) => !v);
+                          setAssignManualOpen(false);
+                          setUploadDoneMsg(null);
+                        }}
+                      >
+                        Bulk Upload (CSV / JSON)
+                      </button>
+                    </div>
                   </div>
-                )}
 
-                {selectedMcqSkills.length > 0 && (
-                  <label
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      minBlockSize: '44px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={preventRepeat}
-                      onChange={(e) => setPreventRepeat(e.target.checked)}
-                      style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
-                    />
-                    <span>Enforce zero repetition across student attempts</span>
-                  </label>
-                )}
+                  {assignManualOpen && (
+                    <div
+                      data-teacher-editor="true"
+                      style={{
+                        padding: '14px',
+                        borderRadius: 'var(--radius-control)',
+                        border: '1px solid var(--border-control)',
+                        background: 'var(--bg-card)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                      }}
+                    >
+                      <div className="responsive-split-col">
+                        <div className="field-group">
+                          <label htmlFor="am-skill">Question Skill</label>
+                          <select
+                            id="am-skill"
+                            className="field-control"
+                            value={amSkill}
+                            onChange={(e) => setAmSkill(e.target.value as ActiveSkill)}
+                          >
+                            <option value="grammar">Grammar (MCQ)</option>
+                            <option value="vocabulary">Vocabulary (MCQ)</option>
+                            <option value="listening">Listening (YouTube + MCQ)</option>
+                            <option value="reading">Reading (Passage + MCQ)</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-diff">Difficulty</label>
+                          <select
+                            id="am-diff"
+                            className="field-control"
+                            value={amDifficulty}
+                            onChange={(e) => setAmDifficulty(e.target.value as Difficulty)}
+                          >
+                            <option value="easy">Easy</option>
+                            <option value="medium">Medium</option>
+                            <option value="hard">Hard</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-topic">Topic</label>
+                          <input
+                            id="am-topic"
+                            type="text"
+                            className="field-control"
+                            value={amTopic}
+                            onChange={(e) => setAmTopic(e.target.value)}
+                            placeholder="Optional topic label"
+                          />
+                        </div>
+                      </div>
+
+                      {amSkill === 'listening' && (
+                        <div className="responsive-two-col">
+                          <div className="field-group">
+                            <label htmlFor="am-yt-url">YouTube Video URL</label>
+                            <input
+                              id="am-yt-url"
+                              type="url"
+                              className="field-control"
+                              value={amYtUrl}
+                              onChange={(e) => setAmYtUrl(e.target.value)}
+                              placeholder="https://www.youtube.com/watch?v=..."
+                            />
+                          </div>
+                          <div className="field-group">
+                            <label htmlFor="am-yt-title">Video Title</label>
+                            <input
+                              id="am-yt-title"
+                              type="text"
+                              className="field-control"
+                              value={amYtTitle}
+                              onChange={(e) => setAmYtTitle(e.target.value)}
+                              placeholder="e.g., Unit 3 Listening Clip"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {amSkill === 'reading' && (
+                        <div className="stack-sm">
+                          <div className="field-group">
+                            <label htmlFor="am-pass-title">Passage Title</label>
+                            <input
+                              id="am-pass-title"
+                              type="text"
+                              className="field-control"
+                              value={amPassageTitle}
+                              onChange={(e) => setAmPassageTitle(e.target.value)}
+                              placeholder="e.g., Renewable Cities"
+                            />
+                          </div>
+                          <div className="field-group">
+                            <label htmlFor="am-pass-text">Reading Passage</label>
+                            <textarea
+                              id="am-pass-text"
+                              className="field-control"
+                              style={{ minBlockSize: '84px' }}
+                              value={amPassageText}
+                              onChange={(e) => setAmPassageText(e.target.value)}
+                              placeholder="Separate paragraphs with a blank line"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="field-group">
+                        <label htmlFor="am-prompt">Question Prompt</label>
+                        <textarea
+                          id="am-prompt"
+                          className="field-control"
+                          style={{ minBlockSize: '68px' }}
+                          value={amPrompt}
+                          onChange={(e) => setAmPrompt(e.target.value)}
+                          placeholder="Type the question..."
+                        />
+                      </div>
+
+                      <div className="responsive-two-col">
+                        <div className="field-group">
+                          <label htmlFor="am-opt-a">Option A</label>
+                          <input id="am-opt-a" type="text" className="field-control" value={amOptA} onChange={(e) => setAmOptA(e.target.value)} />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-opt-b">Option B</label>
+                          <input id="am-opt-b" type="text" className="field-control" value={amOptB} onChange={(e) => setAmOptB(e.target.value)} />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-opt-c">Option C</label>
+                          <input id="am-opt-c" type="text" className="field-control" value={amOptC} onChange={(e) => setAmOptC(e.target.value)} />
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-opt-d">Option D</label>
+                          <input id="am-opt-d" type="text" className="field-control" value={amOptD} onChange={(e) => setAmOptD(e.target.value)} />
+                        </div>
+                      </div>
+
+                      <div className="responsive-two-col">
+                        <div className="field-group">
+                          <label htmlFor="am-correct">Correct Option</label>
+                          <select
+                            id="am-correct"
+                            className="field-control"
+                            value={amCorrectIdx}
+                            onChange={(e) => setAmCorrectIdx(Number(e.target.value) as 0 | 1 | 2 | 3)}
+                          >
+                            <option value={0}>Option A</option>
+                            <option value={1}>Option B</option>
+                            <option value={2}>Option C</option>
+                            <option value={3}>Option D</option>
+                          </select>
+                        </div>
+                        <div className="field-group">
+                          <label htmlFor="am-expl">Explanation (Optional)</label>
+                          <input
+                            id="am-expl"
+                            type="text"
+                            className="field-control"
+                            value={amExplanation}
+                            onChange={(e) => setAmExplanation(e.target.value)}
+                            placeholder="Short rationale for the correct answer"
+                          />
+                        </div>
+                      </div>
+
+                      {amFeedback && (
+                        <p role="status" className={amFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                          {amFeedback.text}
+                        </p>
+                      )}
+
+                      <div className="row-wrap" style={{ gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={handleAddManualAssignmentQuestion}
+                        >
+                          Add Question to Assignment
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setAssignManualOpen(false);
+                            setAmFeedback(null);
+                          }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {assignBulkOpen && renderBulkUploadPanel('assignment')}
+
+                  {assignmentCustomQuestions.length > 0 && (
+                    <ul className="section-breakdown-list" aria-label="Attached assignment questions">
+                      {assignmentCustomQuestions.map((q, idx) => (
+                        <li key={q.id} className="section-pill-row" style={{ gap: '10px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: '1 1 240px' }}>
+                            <div className="row-wrap" style={{ gap: '6px' }}>
+                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                                Q{idx + 1}
+                              </span>
+                              <span className="status-tag status-tag-neutral">{SKILL_META[q.skill].label}</span>
+                              <span className="status-tag status-tag-neutral">{q.difficulty}</span>
+                            </div>
+                            <span style={{ fontSize: '0.88rem' }}>{q.prompt}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              setAssignmentCustomQuestions((prev) => prev.filter((item) => item.id !== q.id))
+                            }
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
                 <div
                   style={{
@@ -1704,94 +2207,241 @@ export function TeacherStudio({
 
                 <div>
                   <button type="submit" className="btn btn-primary">
-                    {selectedMcqSkills.length > 0
-                      ? `Publish Assignment (${assignQuestionCount} Total Qs)`
+                    {assignmentCustomQuestions.length > 0
+                      ? `Publish Assignment (${assignmentCustomQuestions.length} Qs)`
                       : 'Publish Assignment'}
                   </button>
                 </div>
               </form>
+              </div>
+            ) : (
+              (() => {
+                const normCurTeacher = normalizeAccessId(currentTeacherId);
+                const teacherAssignments = state.assignments.filter(
+                  (a) =>
+                    a.createdBy === 'teacher' &&
+                    (!a.teacherId || normalizeAccessId(a.teacherId) === normCurTeacher),
+                );
+                const cohortStudents = getStudentsForTeacher(state.accessIds, currentTeacherId);
+                const cohortIdSet = new Set(cohortStudents.map((s) => normalizeAccessId(s.id)));
+                const assignmentStats = new Map<
+                  string,
+                  { done: number; correct: number; total: number }
+                >();
+                for (const att of state.attempts) {
+                  const sid = att.studentId ? normalizeAccessId(att.studentId) : '';
+                  if (!sid || !cohortIdSet.has(sid)) continue;
+                  const existing = assignmentStats.get(att.assignmentId) ?? {
+                    done: 0,
+                    correct: 0,
+                    total: 0,
+                  };
+                  existing.done += 1;
+                  existing.correct += att.correctCount;
+                  existing.total += att.totalQuestions;
+                  assignmentStats.set(att.assignmentId, existing);
+                }
+                const liveOrUpcomingCount = teacherAssignments.filter((a) => {
+                  const win = getLiveAssignmentWindow(a.liveSchedule, liveNowMs);
+                  return win && (win.phase === 'live' || win.phase === 'upcoming');
+                }).length;
+                const overdueCount = teacherAssignments.filter(
+                  (a) => Boolean(a.dueDate) && isDueDateOverdue(a.dueDate),
+                ).length;
+                const totalPairs = teacherAssignments.length * cohortStudents.length;
+                const donePairs = teacherAssignments.reduce((sum, a) => {
+                  const distinct = new Set(
+                    state.attempts
+                      .filter(
+                        (att) =>
+                          att.assignmentId === a.id &&
+                          att.studentId &&
+                          cohortIdSet.has(normalizeAccessId(att.studentId)),
+                      )
+                      .map((att) => normalizeAccessId(att.studentId!)),
+                  );
+                  return sum + distinct.size;
+                }, 0);
+                const avgCompletionPct =
+                  totalPairs > 0 ? Math.round((donePairs / totalPairs) * 100) : null;
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <h2>Active Classroom Assignments ({filteredAssignments.length})</h2>
-                <p className="muted-copy">
-                  Assigned students see your published assignments immediately in their Assignments tab.
-                </p>
-
-                {filteredAssignments.length === 0 ? (
-                  <div className="empty-state-box">
-                    <h3>No Assignments Published Yet</h3>
-                    <p className="muted-copy">
-                      {skillFilter !== 'all' || normalizedQuery
-                        ? 'Adjust your search query or skill filter pill to view distributed assignments.'
-                        : 'Use the form on the left to publish your first assignment.'}
-                    </p>
-                    {skillFilter !== 'all' && (
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSkillFilter('all')}>
-                        Reset Filters
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  filteredAssignments.map((a) => {
-                    const dueDraft = assignmentDueDrafts[a.id] ?? a.dueDate ?? '';
-                    const dueLabel = formatDueDateLabel(a.dueDate);
-                    const overdue = Boolean(dueLabel) && isDueDateOverdue(a.dueDate);
-                    const liveWin = getLiveAssignmentWindow(a.liveSchedule, liveNowMs);
-                    const liveStartLabel = formatLiveStartLabel(a.liveSchedule?.startsAt);
-                    return (
-                      <article
-                        key={a.id}
-                        style={{
-                          padding: '16px',
-                          borderRadius: 'var(--radius-tile)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-card-hover)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '10px',
+                return (
+                  <div className="stack-lg">
+                    <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                      <div>
+                        <h2 style={{ fontFamily: 'var(--font-display)', textTransform: 'uppercase', letterSpacing: '0.02em', fontSize: 'clamp(1.35rem, 1.1rem + 0.9vw, 1.85rem)' }}>Assignments</h2>
+                        <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                          Track current and upcoming assignments, completion rates, and deadlines.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          playSound('click');
+                          setAssignFeedback(null);
+                          setAssignmentView('create');
                         }}
                       >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            flexWrap: 'wrap',
-                            gap: '8px',
-                          }}
-                        >
-                          <strong>{a.title}</strong>
-                          <div className="row-wrap">
-                            {liveWin && (
-                              <span
-                                className={`status-tag ${
-                                  liveWin.phase === 'live'
-                                    ? 'status-tag-passed'
-                                    : liveWin.phase === 'upcoming'
-                                      ? 'status-tag-neutral'
-                                      : 'status-tag-blocked'
-                                }`}
-                              >
-                                {liveWin.phase === 'live'
-                                  ? `Live Now · ${formatTimerClock(liveWin.msRemaining)} left`
-                                  : liveWin.phase === 'upcoming'
-                                    ? `Live: ${liveStartLabel ?? 'Scheduled'} (${liveWin.durationMinutes} min)`
-                                    : `Live Ended (${liveWin.durationMinutes} min)`}
-                              </span>
-                            )}
-                            {dueLabel ? (
-                              <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
-                                Due: {dueLabel}
-                                {overdue ? ' (Overdue)' : ''}
-                              </span>
-                            ) : (
-                              <span className="status-tag status-tag-neutral">No due date</span>
-                            )}
-                            <span className="meta-label">
-                              {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
-                            </span>
-                          </div>
+                        Set Assignment
+                      </button>
+                    </div>
+
+                    {assignFeedback && (
+                      <p
+                        role="status"
+                        className={assignFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                      >
+                        {assignFeedback.text}
+                      </p>
+                    )}
+
+                    <div className="teacher-kpi-grid">
+                      <article className="bento-card scroll-reveal">
+                        <span className="bento-card-title">Active</span>
+                        <div className="kpi-item">
+                          <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                          <span className="kpi-value">{teacherAssignments.length}</span>
+                          <span className="kpi-label">Published to {cohortStudents.length} student{cohortStudents.length === 1 ? '' : 's'}</span>
                         </div>
+                      </article>
+                      <article className="bento-card scroll-reveal">
+                        <span className="bento-card-title">Live / Upcoming</span>
+                        <div className="kpi-item">
+                          <span className="kpi-triangle-up" style={{ color: liveOrUpcomingCount > 0 ? 'var(--accent-lime)' : 'var(--text-muted)' }} aria-hidden="true">●</span>
+                          <span className="kpi-value">{liveOrUpcomingCount}</span>
+                          <span className="kpi-label">Scheduled timed sessions</span>
+                        </div>
+                      </article>
+                      <article className="bento-card scroll-reveal">
+                        <span className="bento-card-title">Avg Completion</span>
+                        <div className="kpi-item">
+                          <span className="kpi-triangle-up" aria-hidden="true">▲</span>
+                          <span className="kpi-value">{avgCompletionPct !== null ? `${avgCompletionPct}%` : '--'}</span>
+                          <span className="kpi-label">
+                            {totalPairs > 0 ? `${donePairs}/${totalPairs} submissions` : 'No submissions yet'}
+                          </span>
+                        </div>
+                      </article>
+                      <article className="bento-card scroll-reveal">
+                        <span className="bento-card-title">Overdue</span>
+                        <div className="kpi-item">
+                          <span className={overdueCount > 0 ? 'kpi-triangle-down' : 'kpi-triangle-up'} aria-hidden="true">
+                            {overdueCount > 0 ? '▼' : '▲'}
+                          </span>
+                          <span className="kpi-value">{overdueCount}</span>
+                          <span className="kpi-label">Past due date</span>
+                        </div>
+                      </article>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                      <h3>Active Classroom Assignments ({filteredAssignments.length})</h3>
+                      <p className="muted-copy">
+                        Assigned students see your published assignments immediately in their Assignments tab.
+                      </p>
+
+                      {filteredAssignments.length === 0 ? (
+                        <div className="empty-state-box">
+                          <h3>No Assignments Published Yet</h3>
+                          <p className="muted-copy">
+                            {skillFilter !== 'all' || normalizedQuery
+                              ? 'Adjust your search query or skill filter pill to view distributed assignments.'
+                              : 'Click "Set Assignment" above to publish your first assignment.'}
+                          </p>
+                          {skillFilter !== 'all' && (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSkillFilter('all')}>
+                              Reset Filters
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        filteredAssignments.map((a) => {
+                          const dueDraft = assignmentDueDrafts[a.id] ?? a.dueDate ?? '';
+                          const dueLabel = formatDueDateLabel(a.dueDate);
+                          const overdue = Boolean(dueLabel) && isDueDateOverdue(a.dueDate);
+                          const liveWin = getLiveAssignmentWindow(a.liveSchedule, liveNowMs);
+                          const liveStartLabel = formatLiveStartLabel(a.liveSchedule?.startsAt);
+                          const doneStudents = new Set(
+                            state.attempts
+                              .filter(
+                                (att) =>
+                                  att.assignmentId === a.id &&
+                                  att.studentId &&
+                                  cohortIdSet.has(normalizeAccessId(att.studentId)),
+                              )
+                              .map((att) => normalizeAccessId(att.studentId!)),
+                          ).size;
+                          const compPct =
+                            cohortStudents.length > 0
+                              ? Math.round((doneStudents / cohortStudents.length) * 100)
+                              : 0;
+                          const stat = assignmentStats.get(a.id);
+                          const avgAcc =
+                            stat && stat.total > 0
+                              ? Math.round((stat.correct / stat.total) * 100)
+                              : null;
+                          return (
+                            <article
+                              key={a.id}
+                              className="bento-card scroll-reveal"
+                              style={{ gap: '12px' }}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'flex-start',
+                                  flexWrap: 'wrap',
+                                  gap: '8px',
+                                }}
+                              >
+                                <strong>{a.title}</strong>
+                                <div className="row-wrap">
+                                  <span className="status-tag status-tag-neutral">
+                                    {doneStudents}/{cohortStudents.length} Done ({compPct}%)
+                                  </span>
+                                  {avgAcc !== null && (
+                                    <span className={`status-tag ${avgAcc >= 80 ? 'status-tag-passed' : avgAcc < 50 ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                                      Avg {avgAcc}%
+                                    </span>
+                                  )}
+                                  {liveWin && (
+                                    <span
+                                      className={`status-tag ${
+                                        liveWin.phase === 'live'
+                                          ? 'status-tag-passed'
+                                          : liveWin.phase === 'upcoming'
+                                            ? 'status-tag-neutral'
+                                            : 'status-tag-blocked'
+                                      }`}
+                                    >
+                                      {liveWin.phase === 'live'
+                                        ? `Live Now · ${formatTimerClock(liveWin.msRemaining)} left`
+                                        : liveWin.phase === 'upcoming'
+                                          ? `Live: ${liveStartLabel ?? 'Scheduled'} (${liveWin.durationMinutes} min)`
+                                          : `Live Ended (${liveWin.durationMinutes} min)`}
+                                    </span>
+                                  )}
+                                  {dueLabel ? (
+                                    <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
+                                      Due: {dueLabel}
+                                      {overdue ? ' (Overdue)' : ''}
+                                    </span>
+                                  ) : (
+                                    <span className="status-tag status-tag-neutral">No due date</span>
+                                  )}
+                                  <span className="meta-label">
+                                    {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                                  </span>
+                                </div>
+                              </div>
+                              <progress
+                                className="skill-progress-bar"
+                                value={compPct}
+                                max={100}
+                                aria-label={`${a.title} student completion ${compPct}%`}
+                              />
                         <div className="mistake-meta-strip">
                           <span className="meta-label">
                             Skills: {a.skills.map((s) => getSkillLabel(s)).join(', ')}
@@ -1890,19 +2540,14 @@ export function TeacherStudio({
                   })
                 )}
               </div>
-            </div>
+                  </div>
+                );
+              })()
+            )}
 
             <section
+              className="bento-card scroll-reveal"
               aria-labelledby="progression-deadlines-heading"
-              style={{
-                padding: '18px',
-                borderRadius: 'var(--radius-tile)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-card-hover)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '16px',
-              }}
             >
               <div>
                 <h2 id="progression-deadlines-heading">Normal Progression Level Deadlines</h2>
@@ -2105,65 +2750,39 @@ export function TeacherStudio({
         )}
 
         {activeTab === 'author' && (
-          <div id="t-panel-author" role="region" aria-label="Set Question" className="stack-md">
-            <div>
+          <div id="t-panel-author" role="region" aria-label="Set Question" className="bento-card scroll-reveal stack-md">
+            <div className="row-wrap" style={{ gap: '10px', justifyContent: 'space-between' }}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
                   playSound('click');
-                  onChangeTab('home');
+                  onChangeTab('questions');
                 }}
               >
                 <ArrowLeftIcon size={16} />
-                <span>Back to Teacher Home</span>
+                <span>Back to Set Questions</span>
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${authorBulkOpen ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  playSound('click');
+                  setAuthorBulkOpen((v) => !v);
+                  setUploadDoneMsg(null);
+                }}
+              >
+                Bulk Upload (CSV / JSON)
               </button>
             </div>
+
+            {authorBulkOpen && renderBulkUploadPanel('bank')}
 
             <datalist id="teacher-topic-datalist">
               {knownTopics.map((topicItem) => (
                 <option key={topicItem} value={topicItem} />
               ))}
             </datalist>
-
-            {!isEditing && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {ALL_SKILLS.map((sk) => {
-                  const isCurrent =
-                    (authorSkill === 'writing' || authorSkill === 'speaking' || authorMode === 'single') &&
-                    authorSkill === sk;
-                  return (
-                    <button
-                      key={sk}
-                      type="button"
-                      className={`btn btn-sm ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => handleOpenSkillAuthor(sk)}
-                    >
-                      {ALL_SKILL_DESCRIPTIONS[sk].label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {!isEditing && authorSkill !== 'writing' && authorSkill !== 'speaking' && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${authorMode === 'single' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setAuthorMode('single')}
-                >
-                  Single Question
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${authorMode === 'topic-set' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setAuthorMode('topic-set')}
-                >
-                  YouTube &amp; Topic Question Set
-                </button>
-              </div>
-            )}
 
             {!isEditing && authorSkill === 'writing' ? (
               <form
@@ -2173,26 +2792,10 @@ export function TeacherStudio({
               >
                 <h2>Set Writing Topic &amp; Word Limit</h2>
                 <p className="muted-copy">
-                  Create writing practice topics with clear minimum and maximum word limits for students.
+                  Create one writing prompt with minimum and maximum word limits for students.
                 </p>
 
-                <div className="responsive-split-col">
-                  <div className="field-group">
-                    <label htmlFor="author-skill">Skill Module</label>
-                    <select
-                      id="author-skill"
-                      className="field-control"
-                      value={authorSkill}
-                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
-                    >
-                      <option value="grammar">Grammar (MCQ)</option>
-                      <option value="vocabulary">Vocabulary (MCQ)</option>
-                      <option value="listening">Listening (YouTube Video + MCQ)</option>
-                      <option value="reading">Reading (Paragraphs + MCQ)</option>
-                      <option value="writing">Writing (Topic &amp; Word Limit)</option>
-                      <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
-                    </select>
-                  </div>
+                <div className="responsive-two-col">
                   <div className="field-group">
                     <label htmlFor="teacher-writing-topic">Writing Topic</label>
                     <input
@@ -2286,36 +2889,18 @@ export function TeacherStudio({
                   Provide a paragraph for students to practice reading out loud with word accuracy and pace feedback.
                 </p>
 
-                <div className="responsive-two-col">
-                  <div className="field-group">
-                    <label htmlFor="author-skill">Skill Module</label>
-                    <select
-                      id="author-skill"
-                      className="field-control"
-                      value={authorSkill}
-                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
-                    >
-                      <option value="grammar">Grammar (MCQ)</option>
-                      <option value="vocabulary">Vocabulary (MCQ)</option>
-                      <option value="listening">Listening (YouTube Video + MCQ)</option>
-                      <option value="reading">Reading (Paragraphs + MCQ)</option>
-                      <option value="writing">Writing (Topic &amp; Word Limit)</option>
-                      <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
-                    </select>
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="teacher-speaking-difficulty">Difficulty Category</label>
-                    <select
-                      id="teacher-speaking-difficulty"
-                      className="field-control"
-                      value={speakingDifficulty}
-                      onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
-                    >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
-                    </select>
-                  </div>
+                <div className="field-group" style={{ maxWidth: '320px' }}>
+                  <label htmlFor="teacher-speaking-difficulty">Difficulty Category</label>
+                  <select
+                    id="teacher-speaking-difficulty"
+                    className="field-control"
+                    value={speakingDifficulty}
+                    onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
                 </div>
 
                 <div className="responsive-two-col">
@@ -2389,7 +2974,7 @@ export function TeacherStudio({
                   </button>
                 </div>
               </form>
-            ) : (isEditing || authorMode === 'single') ? (
+            ) : (isEditing || authorSkill !== 'listening') ? (
               <form
                 onSubmit={handleSaveQuestion}
                 data-teacher-editor="true"
@@ -2404,43 +2989,28 @@ export function TeacherStudio({
                     gap: '10px',
                   }}
                 >
-                  <h2>{isEditing ? 'Edit Bank Question' : 'Add Individual Question to Bank'}</h2>
+                  <h2>
+                    {isEditing
+                      ? `Edit ${ALL_SKILL_DESCRIPTIONS[qSkill].label} Question`
+                      : qSkill === 'reading'
+                        ? 'Add Reading Passage & Question'
+                        : `Add ${ALL_SKILL_DESCRIPTIONS[qSkill].label} Question`}
+                  </h2>
                   {isEditing && (
                     <span className="status-tag status-tag-neutral">Editing {editingQuestionId}</span>
                   )}
                 </div>
                 <p className="muted-copy">
-                  Attach a topic and optional study links or YouTube lessons so missed questions appear with practice material in the Mistakes tab.
+                  {qSkill === 'grammar'
+                    ? 'Create a multiple-choice grammar question with difficulty, topic, and optional study notes.'
+                    : qSkill === 'vocabulary'
+                      ? 'Create a multiple-choice vocabulary question covering meaning, usage, or context.'
+                      : qSkill === 'reading'
+                        ? 'Enter the reading passage paragraphs first, then add the comprehension question tied to it.'
+                        : 'Attach a YouTube lesson video and edit the comprehension question based on that video.'}
                 </p>
 
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))',
-                    gap: '14px',
-                  }}
-                >
-                  <div className="field-group">
-                    <label htmlFor="author-skill">Skill Module</label>
-                    <select
-                      id="author-skill"
-                      className="field-control"
-                      value={qSkill}
-                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
-                    >
-                      <option value="grammar">Grammar (MCQ)</option>
-                      <option value="vocabulary">Vocabulary (MCQ)</option>
-                      <option value="listening">Listening (YouTube Video + MCQ)</option>
-                      <option value="reading">Reading (Paragraphs + MCQ)</option>
-                      {!isEditing && (
-                        <>
-                          <option value="writing">Writing (Topic &amp; Word Limit)</option>
-                          <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
-                        </>
-                      )}
-                    </select>
-                  </div>
-
+                <div className="responsive-two-col">
                   <div className="field-group">
                     <label htmlFor="author-diff">Difficulty &amp; Target Section</label>
                     <select
@@ -2456,7 +3026,9 @@ export function TeacherStudio({
                   </div>
 
                   <div className="field-group">
-                    <label htmlFor="author-topic">Question Topic</label>
+                    <label htmlFor="author-topic">
+                      {qSkill === 'reading' ? 'Reading Topic' : qSkill === 'vocabulary' ? 'Vocabulary Topic' : 'Question Topic'}
+                    </label>
                     <input
                       id="author-topic"
                       type="text"
@@ -2464,7 +3036,13 @@ export function TeacherStudio({
                       className="field-control"
                       value={qTopic}
                       onChange={(e) => setQTopic(e.target.value)}
-                      placeholder="e.g., Subject-Verb Agreement"
+                      placeholder={
+                        qSkill === 'vocabulary'
+                          ? 'e.g., Synonyms & Context Clues'
+                          : qSkill === 'reading'
+                            ? 'e.g., Cultural History'
+                            : 'e.g., Subject-Verb Agreement'
+                      }
                     />
                   </div>
                 </div>
@@ -2596,13 +3174,26 @@ export function TeacherStudio({
               )}
 
               <div className="field-group">
-                <label htmlFor="author-question-prompt">Question Prompt</label>
+                <label htmlFor="author-question-prompt">
+                  {qSkill === 'vocabulary'
+                    ? 'Word / Question Prompt'
+                    : qSkill === 'reading'
+                      ? 'Comprehension Question Prompt'
+                      : 'Question Prompt'}
+                </label>
                 <textarea
                   id="author-question-prompt"
                   className="field-control"
                   style={{ minBlockSize: '84px' }}
                   value={qPrompt}
                   onChange={(e) => setQPrompt(e.target.value)}
+                  placeholder={
+                    qSkill === 'vocabulary'
+                      ? 'e.g., Choose the word closest in meaning to "pragmatic".'
+                      : qSkill === 'reading'
+                        ? 'e.g., According to the second paragraph, why did the policy change?'
+                        : undefined
+                  }
                   required
                 />
               </div>
@@ -2701,7 +3292,7 @@ export function TeacherStudio({
               >
                 <h3>Topic Study Material &amp; Links (Optional)</h3>
                 <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                  Students who miss this question see these study notes, YouTube videos, and reference links in the Mistakes tab.
+                  Students who miss this question see these study notes and reference links in the Mistakes tab.
                 </p>
                 <div className="field-group">
                   <label htmlFor="author-study-note">Topic Study Notes</label>
@@ -2714,30 +3305,32 @@ export function TeacherStudio({
                     placeholder="Key rule or practice tip for this topic"
                   />
                 </div>
-                <div className="responsive-two-col">
-                  <div className="field-group">
-                    <label htmlFor="author-topic-yt-url">Study Clip Link (YouTube)</label>
-                    <input
-                      id="author-topic-yt-url"
-                      type="url"
-                      className="field-control"
-                      value={qTopicYtUrl}
-                      onChange={(e) => setQTopicYtUrl(e.target.value)}
-                      placeholder="https://www.youtube.com/watch?v=..."
-                    />
+                {qSkill === 'listening' && (
+                  <div className="responsive-two-col">
+                    <div className="field-group">
+                      <label htmlFor="author-topic-yt-url">Study Clip Link (YouTube)</label>
+                      <input
+                        id="author-topic-yt-url"
+                        type="url"
+                        className="field-control"
+                        value={qTopicYtUrl}
+                        onChange={(e) => setQTopicYtUrl(e.target.value)}
+                        placeholder="https://www.youtube.com/watch?v=..."
+                      />
+                    </div>
+                    <div className="field-group">
+                      <label htmlFor="author-topic-yt-title">Study Clip Label</label>
+                      <input
+                        id="author-topic-yt-title"
+                        type="text"
+                        className="field-control"
+                        value={qTopicYtTitle}
+                        onChange={(e) => setQTopicYtTitle(e.target.value)}
+                        placeholder="e.g., Listening Walkthrough"
+                      />
+                    </div>
                   </div>
-                  <div className="field-group">
-                    <label htmlFor="author-topic-yt-title">Study Clip Label</label>
-                    <input
-                      id="author-topic-yt-title"
-                      type="text"
-                      className="field-control"
-                      value={qTopicYtTitle}
-                      onChange={(e) => setQTopicYtTitle(e.target.value)}
-                      placeholder="e.g., Verb Tenses Overview"
-                    />
-                  </div>
-                </div>
+                )}
                 <div className="responsive-two-col">
                   <div className="field-group">
                     <label htmlFor="author-study-link-url">Study Material / Article URL</label>
@@ -2818,9 +3411,9 @@ export function TeacherStudio({
                 style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxWidth: '860px' }}
               >
                 <div>
-                  <h2>Insert YouTube / Topic Question Set</h2>
+                  <h2>Add Listening Video &amp; Questions</h2>
                   <p className="muted-copy">
-                    Attach a topic, YouTube video links, and study material, then insert a set of questions pertaining to that topic.
+                    Attach a YouTube lesson video and optional study notes, then add one or more comprehension MCQs based on that video.
                   </p>
                 </div>
 
@@ -2835,7 +3428,7 @@ export function TeacherStudio({
                     gap: '14px',
                   }}
                 >
-                  <h3>1. Topic &amp; Study Links</h3>
+                  <h3>1. YouTube Video Source &amp; Notes</h3>
                   <div className="field-group">
                     <label htmlFor="set-topic-name">Topic Name</label>
                     <input
@@ -2933,6 +3526,29 @@ export function TeacherStudio({
                     </button>
                   </div>
 
+                  {topicSetYtUrl.trim() && !parsedTopicSetYt && (
+                    <p role="status" className="alert-inline-error" style={{ fontSize: '0.84rem' }}>
+                      Enter a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).
+                    </p>
+                  )}
+                  {parsedTopicSetYt && (
+                    <div className="stack-sm">
+                      <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
+                        Verified YouTube ID: {parsedTopicSetYt.videoId}
+                      </p>
+                      <div className="youtube-frame-wrap">
+                        <iframe
+                          key={parsedTopicSetYt.videoId}
+                          src={parsedTopicSetYt.embedUrl}
+                          title={`Preview: ${topicSetYtTitle || parsedTopicSetYt.videoId}`}
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="responsive-two-col">
                     <div className="field-group">
                       <label htmlFor="set-article-url">Study Material / Reference Link</label>
@@ -3011,7 +3627,7 @@ export function TeacherStudio({
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h3>2. Questions for This Topic &amp; Video Set ({setQuestions.length})</h3>
+                    <h3>2. Questions Based on This Video ({setQuestions.length})</h3>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -3038,83 +3654,24 @@ export function TeacherStudio({
                         )}
                       </div>
 
-                      <div className="responsive-two-col">
-                        <div className="field-group">
-                          <label htmlFor={`set-q-skill-${draft.key}`}>Skill</label>
-                          <select
-                            id={`set-q-skill-${draft.key}`}
-                            className="field-control"
-                            value={draft.skill}
-                            onChange={(e) => {
-                              const val = e.target.value as ActiveSkill;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, skill: val } : q)),
-                              );
-                            }}
-                          >
-                            <option value="listening">Listening (Uses Attached YouTube Video)</option>
-                            <option value="grammar">Grammar (MCQ)</option>
-                            <option value="vocabulary">Vocabulary (MCQ)</option>
-                            <option value="reading">Reading (Paragraphs + MCQ)</option>
-                          </select>
-                        </div>
-
-                        <div className="field-group">
-                          <label htmlFor={`set-q-diff-${draft.key}`}>Difficulty</label>
-                          <select
-                            id={`set-q-diff-${draft.key}`}
-                            className="field-control"
-                            value={draft.difficulty}
-                            onChange={(e) => {
-                              const val = e.target.value as Difficulty;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, difficulty: val } : q)),
-                              );
-                            }}
-                          >
-                            <option value="easy">Easy</option>
-                            <option value="medium">Medium</option>
-                            <option value="hard">Hard</option>
-                          </select>
-                        </div>
+                      <div className="field-group" style={{ maxWidth: '280px' }}>
+                        <label htmlFor={`set-q-diff-${draft.key}`}>Difficulty</label>
+                        <select
+                          id={`set-q-diff-${draft.key}`}
+                          className="field-control"
+                          value={draft.difficulty}
+                          onChange={(e) => {
+                            const val = e.target.value as Difficulty;
+                            setSetQuestions((prev) =>
+                              prev.map((q) => (q.key === draft.key ? { ...q, difficulty: val } : q)),
+                            );
+                          }}
+                        >
+                          <option value="easy">Easy</option>
+                          <option value="medium">Medium</option>
+                          <option value="hard">Hard</option>
+                        </select>
                       </div>
-
-                      {draft.skill === 'reading' && (
-                        <div className="responsive-two-col">
-                          <div className="field-group">
-                            <label htmlFor={`set-q-ptitle-${draft.key}`}>Passage Title</label>
-                            <input
-                              id={`set-q-ptitle-${draft.key}`}
-                              type="text"
-                              className="field-control"
-                              value={draft.passageTitle}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setSetQuestions((prev) =>
-                                  prev.map((q) => (q.key === draft.key ? { ...q, passageTitle: val } : q)),
-                                );
-                              }}
-                              placeholder="Passage title"
-                            />
-                          </div>
-                          <div className="field-group">
-                            <label htmlFor={`set-q-ptext-${draft.key}`}>Passage Paragraphs</label>
-                            <textarea
-                              id={`set-q-ptext-${draft.key}`}
-                              className="field-control"
-                              style={{ minBlockSize: '72px' }}
-                              value={draft.passageText}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setSetQuestions((prev) =>
-                                  prev.map((q) => (q.key === draft.key ? { ...q, passageText: val } : q)),
-                                );
-                              }}
-                              placeholder="Separate paragraphs with a blank line"
-                            />
-                          </div>
-                        </div>
-                      )}
 
                       <div className="field-group">
                         <label htmlFor={`set-q-prompt-${draft.key}`}>Question Prompt</label>
@@ -3263,7 +3820,7 @@ export function TeacherStudio({
             role="region"
             aria-label="Bulk Upload"
             data-teacher-editor="true"
-            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+            className="bento-card scroll-reveal stack-md"
           >
             <div>
               <button
@@ -3271,192 +3828,14 @@ export function TeacherStudio({
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
                   playSound('click');
-                  onChangeTab('home');
+                  onChangeTab('questions');
                 }}
               >
                 <ArrowLeftIcon size={16} />
-                <span>Back to Teacher Home</span>
+                <span>Back to Set Questions</span>
               </button>
             </div>
-            <h2>Bulk Upload Questions (CSV or JSON)</h2>
-            <p className="muted-copy">
-              Upload spreadsheet packs exported as CSV or JSON to expand your question bank at any time.
-            </p>
-
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => downloadTextFile('langualab-template.csv', SAMPLE_CSV_TEMPLATE, 'text/csv')}
-              >
-                Download CSV Template
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  downloadTextFile(
-                    'langualab-bank-export.json',
-                    exportQuestionsToJson(state.bank),
-                    'application/json',
-                  )
-                }
-              >
-                Export Current Bank ({state.bank.length} Qs)
-              </button>
-            </div>
-
-            <div className="field-group" style={{ width: '100%', maxWidth: '460px' }}>
-              <label htmlFor="bulk-file-input">Select CSV or JSON Question File</label>
-              <input
-                ref={fileInputRef}
-                id="bulk-file-input"
-                type="file"
-                accept=".csv,.json"
-                className="field-control"
-                disabled={uploadLoading}
-                onChange={handleFileUpload}
-              />
-            </div>
-
-            {uploadLoading && (
-              <div role="status" aria-live="polite" aria-busy="true" className="empty-state-box">
-                <strong>Reading and validating {uploadFilename}...</strong>
-                <p className="muted-copy">
-                  Parsing rows and verifying skills, difficulty tiers, options, and YouTube or reading payloads.
-                </p>
-              </div>
-            )}
-
-            {uploadError && (
-              <div
-                role="alert"
-                className="alert-inline-error"
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '12px',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span>
-                  <strong>Upload Error:</strong> {uploadError}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setUploadError(null);
-                    setUploadPreview(null);
-                    setUploadFilename('');
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-
-            {uploadDoneMsg && (
-              <p role="status" className="alert-inline-pass">
-                {uploadDoneMsg}
-              </p>
-            )}
-
-            {!uploadLoading && !uploadError && !uploadPreview && !uploadDoneMsg && (
-              <div className="empty-state-box">
-                <h3>No Question File Queued</h3>
-                <p className="muted-copy">
-                  Select a CSV or JSON file above to preview and validate rows before adding them to the classroom bank.
-                </p>
-              </div>
-            )}
-
-            {uploadPreview && (
-              <div
-                style={{
-                  padding: '16px',
-                  borderRadius: 'var(--radius-tile)',
-                  background: 'var(--bg-card-hover)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                <h3>Import Validation Summary: {uploadFilename}</h3>
-                <p>
-                  Valid questions ready: <strong>{uploadPreview.validQuestions.length}</strong> · Rows with errors:{' '}
-                  <strong
-                    style={{
-                      color: uploadPreview.errors.length > 0 ? 'var(--accent-orange-text)' : 'inherit',
-                    }}
-                  >
-                    {uploadPreview.errors.length}
-                  </strong>
-                </p>
-
-                {uploadPreview.errors.length > 0 && (
-                  <ul
-                    style={{
-                      margin: 0,
-                      paddingLeft: '1.2rem',
-                      color: 'var(--accent-orange-text)',
-                      fontSize: '0.88rem',
-                    }}
-                  >
-                    {uploadPreview.errors.map((err, i) => (
-                      <li key={i}>
-                        Row {err.rowNumber}: {err.reason}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {uploadPreview.validQuestions.length > 0 && (
-                  <>
-                    <div className="data-table-wrap" tabIndex={0} role="region" aria-label="Upload preview table">
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th scope="col">Skill</th>
-                            <th scope="col">Topic</th>
-                            <th scope="col">Difficulty</th>
-                            <th scope="col">Prompt</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {uploadPreview.validQuestions.slice(0, 5).map((q) => (
-                            <tr key={q.id}>
-                              <td>{SKILL_META[q.skill].label}</td>
-                              <td>{getQuestionTopic(q)}</td>
-                              <td>{q.difficulty}</td>
-                              <td>{q.prompt}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-primary" onClick={handleCommitUpload}>
-                        Import {uploadPreview.validQuestions.length} Valid Question(s)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => {
-                          setUploadError(null);
-                          setUploadPreview(null);
-                          setUploadFilename('');
-                        }}
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+            {renderBulkUploadPanel('bank')}
           </div>
         )}
 
@@ -3465,21 +3844,9 @@ export function TeacherStudio({
             id="t-panel-bank"
             role="region"
             aria-label="Question Bank"
+            className="bento-card scroll-reveal"
             style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
-            <div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  playSound('click');
-                  onChangeTab('home');
-                }}
-              >
-                <ArrowLeftIcon size={16} />
-                <span>Back to Teacher Home</span>
-              </button>
-            </div>
             {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 0 ? (
               <div className="empty-state-box">
                 <h3>No Questions Match Current Filters</h3>
@@ -3933,20 +4300,7 @@ export function TeacherStudio({
         )}
 
         {activeTab === 'students' && (
-          <div className="stack-md">
-            <div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  playSound('click');
-                  onChangeTab('home');
-                }}
-              >
-                <ArrowLeftIcon size={16} />
-                <span>Back to Teacher Home</span>
-              </button>
-            </div>
+          <div className="bento-card scroll-reveal stack-md">
             <TeacherStudentReportsPanel
               state={state}
               session={session}

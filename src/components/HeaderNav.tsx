@@ -14,7 +14,6 @@ import {
   SearchIcon,
   SignOutIcon,
   StudentsIcon,
-  UploadIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
@@ -108,7 +107,7 @@ export function HeaderNav({
             aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to LanguaLab home'}
           >
             <span className="brand-disc">
-              <BrandSealIcon size={28} variant="disc" />
+              <BrandSealIcon size={36} variant="disc" />
             </span>
             <span className="brand-text-group">
               <span className="brand-title">LanguaLab</span>
@@ -212,6 +211,18 @@ export function HeaderNav({
                   <button
                     type="button"
                     className="nav-tab-btn"
+                    aria-current={teacherTab === 'questions' || teacherTab === 'author' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('questions');
+                    }}
+                  >
+                    <EditIcon size={16} />
+                    <span>Set Questions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
                     aria-current={teacherTab === 'students' ? 'page' : undefined}
                     onClick={() => {
                       playSound('click');
@@ -232,18 +243,6 @@ export function HeaderNav({
                   <button
                     type="button"
                     className="nav-tab-btn"
-                    aria-current={teacherTab === 'author' ? 'page' : undefined}
-                    onClick={() => {
-                      playSound('click');
-                      onSelectTeacherTab('author');
-                    }}
-                  >
-                    <EditIcon size={16} />
-                    <span>Set Question</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
                     aria-current={teacherTab === 'distribute' ? 'page' : undefined}
                     onClick={() => {
                       playSound('click');
@@ -251,19 +250,7 @@ export function HeaderNav({
                     }}
                   >
                     <AssessmentsIcon size={16} />
-                    <span>Set Assignment</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="nav-tab-btn"
-                    aria-current={teacherTab === 'upload' ? 'page' : undefined}
-                    onClick={() => {
-                      playSound('click');
-                      onSelectTeacherTab('upload');
-                    }}
-                  >
-                    <UploadIcon size={16} />
-                    <span>Bulk Upload</span>
+                    <span>Assignment</span>
                   </button>
                   <button
                     type="button"

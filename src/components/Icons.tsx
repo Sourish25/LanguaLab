@@ -8,44 +8,18 @@ interface BrandSealProps extends IconProps {
   variant?: 'tile' | 'disc';
 }
 
-export function BrandSealIcon({ size = 44, variant = 'tile' }: BrandSealProps) {
-  const isDisc = variant === 'disc';
+export function BrandSealIcon({ size = 44 }: BrandSealProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox={isDisc ? '7 5.5 34 38.5' : '0 0 48 48'}
+      viewBox="9 9 29.5 29.5"
       fill="none"
       aria-hidden="true"
     >
-      {!isDisc && (
-        <rect
-          x="3"
-          y="3"
-          width="42"
-          height="42"
-          rx="12"
-          fill="var(--logo-surface, #161616)"
-          stroke="var(--logo-border, #616161)"
-          strokeWidth="1.5"
-        />
-      )}
-      <path
-        d="M24 7L26.1 11.4L30.5 13.5L26.1 15.6L24 20L21.9 15.6L17.5 13.5L21.9 11.4Z"
-        fill="var(--logo-lime, #B8F25A)"
-      />
-      <path
-        d="M10 16.5L14.6 18.6V27.4L22.5 31V35.2L10 29.6Z"
-        fill="var(--logo-ink, #FFFFFF)"
-      />
-      <path
-        d="M38 16.5L33.4 18.6V27.4L25.5 31V35.2L38 29.6Z"
-        fill="var(--logo-ink, #FFFFFF)"
-      />
-      <path
-        d="M24 35.8L27.4 39.2L24 42.6L20.6 39.2Z"
-        fill="var(--logo-orange, #FF8A1E)"
-      />
+      <path d="M10.5 15.5H15.5V32H26.5V37H10.5Z" fill="var(--logo-ink, #FFFFFF)" />
+      <path d="M19.5 10.5H24.5V23.5H37V28.5H19.5Z" fill="var(--logo-lime, #B8F25A)" />
+      <circle cx="33" cy="14.5" r="3.6" fill="var(--logo-orange, #FF8A1E)" />
     </svg>
   );
 }
@@ -368,6 +342,14 @@ export function PracticeAgainIcon({ size = 17 }: IconProps) {
         strokeWidth="1.9"
         strokeLinecap="square"
       />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
     </svg>
   );
 }

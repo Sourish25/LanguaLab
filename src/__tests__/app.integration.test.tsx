@@ -184,11 +184,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.queryByText(/3-Section Pool Capacity/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/bank questions/i)).not.toBeInTheDocument();
 
-    // Teacher top bar has Home, Assigned Students, Set Question, and Set Assignment (without removed Assigned Student IDs / Remarks panels)
+    // Teacher top bar has Home, Set Questions, Assigned Students, Assignment, Question Bank
     const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
     expect(within(teacherNav).getByRole('button', { name: /^Home$/i })).toBeInTheDocument();
-    expect(within(teacherNav).getByRole('button', { name: /^Set Question$/i })).toBeInTheDocument();
-    expect(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i })).toBeInTheDocument();
+    expect(within(teacherNav).queryByRole('button', { name: /^Set Question$/i })).not.toBeInTheDocument();
+    expect(within(teacherNav).getByRole('button', { name: /^Assignment$/i })).toBeInTheDocument();
     await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
     expect(screen.getByRole('heading', { name: /^Assigned Students$/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Assigned Student IDs/i })).not.toBeInTheDocument();
@@ -249,6 +249,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(loginPaste.defaultPrevented).toBe(false);
 
     await signInAsDemoTeacher(user);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
     await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
     const teacherEditor = document.querySelector('[data-teacher-editor="true"]') as HTMLElement;
     expect(teacherEditor).not.toBeNull();
@@ -568,9 +573,18 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.queryByRole('heading', { name: /Skill Proficiency Levels/i })).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
-    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
-    await user.selectOptions(screen.getByLabelText(/Skill Module/i), 'listening');
-    fireEvent.change(screen.getByLabelText(/YouTube Video URL/i), {
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Add Listening Question/i }));
+    expect(screen.queryByLabelText(/Skill Module/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /YouTube & Topic Question Set/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Topic Name/i), {
+      target: { value: 'Polite Modals' },
+    });
+    fireEvent.change(screen.getByLabelText(/YouTube Video Link/i), {
       target: { value: 'https://www.youtube.com/watch?v=XakoA2D0Okw' },
     });
     fireEvent.change(screen.getByLabelText(/Video Title/i), {
@@ -579,6 +593,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     fireEvent.change(screen.getByLabelText(/Channel Name/i), {
       target: { value: 'TED-Ed' },
     });
+    await user.click(screen.getByRole('button', { name: /\+ Add YouTube Link/i }));
+    await user.selectOptions(screen.getByLabelText(/^Difficulty$/i), 'easy');
     fireEvent.change(screen.getByLabelText(/Question Prompt/i), {
       target: { value: 'Which modal verb signals polite permission in the clip?' },
     });
@@ -586,8 +602,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     fireEvent.change(screen.getByLabelText(/Option B/i), { target: { value: 'Musted' } });
     fireEvent.change(screen.getByLabelText(/Option C/i), { target: { value: 'Canning' } });
     fireEvent.change(screen.getByLabelText(/Option D/i), { target: { value: 'Shall to' } });
-    await user.click(screen.getByRole('button', { name: /Save Question to Bank/i }));
-    expect(screen.getByText(/Added listening \(easy\) question to the bank/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Insert Question Set to Bank/i }));
+    expect(screen.getByText(/Inserted 1 question\(s\) for topic "Polite Modals"/i)).toBeInTheDocument();
 
     const beforeEditState = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
     const createdQuestion = beforeEditState.bank.find(
@@ -602,10 +618,10 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
       .closest('tr') as HTMLElement;
     await user.click(within(createdRow).getByRole('button', { name: /^Edit$/i }));
 
-    expect(screen.getByRole('heading', { name: /Edit Bank Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Edit Listening Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cancel Edit/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Cancel Edit/i }));
-    expect(screen.getByRole('heading', { name: /Add Individual Question to Bank/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Add Listening Video & Questions/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Question Bank 105/i }));
     const rowAgain = screen
@@ -613,13 +629,12 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
       .closest('tr') as HTMLElement;
     await user.click(within(rowAgain).getByRole('button', { name: /^Edit$/i }));
 
-    await user.selectOptions(screen.getByLabelText(/Skill Module/i), 'grammar');
     await user.selectOptions(screen.getByLabelText(/Difficulty & Target Section/i), 'hard');
     fireEvent.change(screen.getByLabelText(/Question Prompt/i), {
       target: { value: 'Select the formal modal verb for polite permission.' },
     });
     await user.click(screen.getByRole('button', { name: /Save Question Changes/i }));
-    expect(screen.getByText(/Updated grammar \(hard\) question in the bank/i)).toBeInTheDocument();
+    expect(screen.getByText(/Updated listening \(hard\) question in the bank/i)).toBeInTheDocument();
 
     const afterEditState = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
     const updatedQuestion = afterEditState.bank.find(
@@ -628,12 +643,13 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(updatedQuestion.id).toBe(createdQuestion.id);
     expect(updatedQuestion.source).toBe('teacher');
     expect(updatedQuestion.createdAt).toBe(createdQuestion.createdAt);
-    expect(updatedQuestion.skill).toBe('grammar');
+    expect(updatedQuestion.skill).toBe('listening');
     expect(updatedQuestion.difficulty).toBe('hard');
     expect(updatedQuestion.prompt).toBe('Select the formal modal verb for polite permission.');
-    expect(updatedQuestion.youtube).toBeUndefined();
+    expect(updatedQuestion.youtube?.videoId).toBe('XakoA2D0Okw');
 
     await user.click(screen.getByRole('button', { name: /^Home$/i }));
+    await user.click(screen.getByRole('button', { name: /^Assignment$/i }));
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Friday 3-Tier Sprint' },
@@ -654,7 +670,13 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     render(<App />);
     await signInAsDemoTeacher(user);
 
-    await user.click(screen.getByRole('button', { name: /^Bulk Upload$/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /^Set Questions$/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
+    await user.click(screen.getByRole('button', { name: /Bulk Upload \(CSV \/ JSON\)/i }));
     expect(screen.getByRole('heading', { name: /No Question File Queued/i })).toBeInTheDocument();
 
     let rejectText!: (err: Error) => void;
@@ -803,6 +825,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     // Another teacher (TCH-00001-2) publishes an assignment for their students
     await signInWithId(user, 'TCH-00001-2', 'Teacher#00002');
+    await user.click(screen.getByRole('button', { name: /^Assignment$/i }));
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Teacher 2 Exclusive Quiz' },
@@ -813,6 +836,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     // Demo teacher (TCH-00001-1) publishes an assignment for STU-00001-1-1
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInAsDemoTeacher(user);
+    await user.click(screen.getByRole('button', { name: /^Assignment$/i }));
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Teacher 1 Shared Quiz' },

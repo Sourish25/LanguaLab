@@ -250,11 +250,10 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(
       within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
-        name: /^Set Assignment$/i,
+        name: /^Assignment$/i,
       }),
     );
-
-    // Enable Live Assignment option and test duration validation
+    await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     await user.type(screen.getByLabelText(/Assignment Title/i), 'Live Validation Test');
     await user.click(screen.getByRole('checkbox', { name: /Set as Live Assignment/i }));
 
@@ -273,6 +272,7 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     expect(screen.getByText(/Published live assignment "Live Validation Test"/i)).toBeInTheDocument();
 
     // 2) Publish an ENDED live assignment (started 120m ago, lasted 30m)
+    await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     await user.type(screen.getByLabelText(/Assignment Title/i), 'Past Live Drill');
     await user.click(screen.getByRole('checkbox', { name: /Set as Live Assignment/i }));
     const pastStart = new Date(fixedNow.getTime() - 120 * 60_000);
@@ -284,6 +284,7 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     expect(screen.getByText(/Published live assignment "Past Live Drill"/i)).toBeInTheDocument();
 
     // 3) Publish a currently LIVE assignment (started 1m ago, lasts 2m -> 1m remaining)
+    await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     await user.type(screen.getByLabelText(/Assignment Title/i), 'Active Live Quiz');
     await user.click(screen.getByRole('checkbox', { name: /Set as Live Assignment/i }));
     const activeStart = new Date(fixedNow.getTime() - 60_000);
@@ -506,7 +507,7 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(
       within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
-        name: /^Set Assignment$/i,
+        name: /^Assignment$/i,
       }),
     );
     const teacherCard = screen.getByText('Live Teacher Tick Check').closest('article')!;

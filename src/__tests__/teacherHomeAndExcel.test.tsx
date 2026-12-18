@@ -71,27 +71,31 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     expect(screen.queryByText(/3-Section Pool Capacity/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/bank questions/i)).not.toBeInTheDocument();
 
-    // Teacher top bar buttons: Home, Assigned Students, Set Question, Set Assignment, Bulk Upload, Question Bank
+    // Teacher top bar buttons: Home, Assigned Students, Set Assignment, Question Bank (no redundant Set Question or Bulk Upload tabs)
     const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
     expect(within(teacherNav).getByRole('button', { name: /^Home$/i })).toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /Assigned Students/i })).toBeInTheDocument();
-    expect(within(teacherNav).getByRole('button', { name: /^Set Question$/i })).toBeInTheDocument();
-    expect(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i })).toBeInTheDocument();
-    expect(within(teacherNav).getByRole('button', { name: /^Bulk Upload$/i })).toBeInTheDocument();
+    expect(within(teacherNav).queryByRole('button', { name: /^Set Question$/i })).not.toBeInTheDocument();
+    expect(within(teacherNav).getByRole('button', { name: /^Assignment$/i })).toBeInTheDocument();
+    expect(within(teacherNav).queryByRole('button', { name: /^Bulk Upload$/i })).not.toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /Question Bank/i })).toBeInTheDocument();
 
-    // All 6 skills available separately under Set Questions
+    // Teacher Home shows Class Overview widgets; Set Questions tab holds all 6 skill editors
+    expect(screen.getByRole('heading', { name: /Class Overview/i })).toBeInTheDocument();
+    await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
     for (const skillLabel of ['Grammar', 'Vocabulary', 'Listening', 'Reading', 'Writing', 'Speaking']) {
       expect(
         screen.getByRole('button', { name: new RegExp(`Add ${skillLabel} Question`, 'i') }),
       ).toBeInTheDocument();
     }
 
-    // Add a Vocabulary question with Hard difficulty from Home
+    // Add a Vocabulary question with Hard difficulty from Home (locked to Vocabulary, no skill switcher)
     await user.click(screen.getByRole('button', { name: /Add Vocabulary Question/i }));
-    expect(screen.getByLabelText(/Skill Module/i)).toHaveValue('vocabulary');
+    expect(screen.getByRole('heading', { name: /Add Vocabulary Question/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Skill Module/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/YouTube/i)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/Difficulty & Target Section/i), 'hard');
-    fireEvent.change(screen.getByLabelText(/Question Prompt/i), {
+    fireEvent.change(screen.getByLabelText(/Word \/ Question Prompt/i), {
       target: { value: 'Choose the best synonym for "ubiquitous".' },
     });
     fireEvent.change(screen.getByLabelText(/Option A/i), { target: { value: 'Omnipresent' } });
@@ -101,8 +105,10 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     await user.click(screen.getByRole('button', { name: /Save Question to Bank/i }));
     expect(screen.getByText(/Added vocabulary \(hard\) question to the bank/i)).toBeInTheDocument();
 
-    // Return to Teacher Home via brand click, open Writing, and set Difficulty Category = Hard
+    // Return to Teacher Home via brand click, open Set Questions -> Writing, and set Difficulty Category = Hard
     await user.click(screen.getByRole('button', { name: /Return to LanguaLab home/i }));
+    expect(screen.getByRole('heading', { name: /Class Overview/i })).toBeInTheDocument();
+    await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
     await user.click(screen.getByRole('button', { name: /Add Writing Question/i }));
     await user.selectOptions(screen.getByLabelText(/Difficulty Category/i), 'hard');
     fireEvent.change(screen.getByLabelText(/^Writing Topic$/i), {
@@ -114,8 +120,8 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     await user.click(screen.getByRole('button', { name: /Publish Writing Topic/i }));
     expect(screen.getByText(/Published writing topic "AI Ethics in Education"/i)).toBeInTheDocument();
 
-    // Open Speaking from home and set Difficulty Category = Easy
-    await user.click(within(teacherNav).getByRole('button', { name: /^Home$/i }));
+    // Open Speaking from Set Questions and set Difficulty Category = Easy
+    await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
     await user.click(screen.getByRole('button', { name: /Add Speaking Question/i }));
     await user.selectOptions(screen.getByLabelText(/Difficulty Category/i), 'easy');
     fireEvent.change(screen.getByLabelText(/Paragraph Title/i), {

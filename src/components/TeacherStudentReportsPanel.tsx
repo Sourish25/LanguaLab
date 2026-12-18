@@ -39,6 +39,7 @@ import type {
   AllSkill,
   Difficulty,
   LanguaLabState,
+  QuestionAttemptDetail,
   TeacherMessageKind,
   UserSession,
 } from '../types/domain';
@@ -54,6 +55,27 @@ export interface TeacherStudentReportsPanelProps {
 }
 
 type DetailSection = AllSkill | 'assignments';
+type QuestionStatusFilter = 'all' | 'correct' | 'wrong' | 'pending' | 'cleared';
+
+const QUESTION_STATUS_LABELS: Record<QuestionStatusFilter, string> = {
+  all: 'All Questions',
+  correct: 'Correct',
+  wrong: 'Wrong',
+  pending: 'Pending Mistakes',
+  cleared: 'Cleared Mistakes',
+};
+
+function matchesQuestionStatusFilter(
+  detail: QuestionAttemptDetail,
+  mistakeStatus: 'unresolved' | 'cleared' | undefined,
+  filter: QuestionStatusFilter,
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'correct') return detail.isCorrect;
+  if (filter === 'wrong') return !detail.isCorrect;
+  if (filter === 'pending') return !detail.isCorrect && mistakeStatus === 'unresolved';
+  return !detail.isCorrect && mistakeStatus === 'cleared';
+}
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
@@ -124,6 +146,7 @@ export function TeacherStudentReportsPanel({
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [activeDetailSection, setActiveDetailSection] = useState<DetailSection>('grammar');
   const [questionLevelFilter, setQuestionLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
+  const [questionStatusFilter, setQuestionStatusFilter] = useState<QuestionStatusFilter>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [activeComposerStudentId, setActiveComposerStudentId] = useState<string | null>(null);
@@ -143,6 +166,7 @@ export function TeacherStudentReportsPanel({
     setSelectedStudentId(null);
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
+    setQuestionStatusFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setAnnouncementOpen(false);
@@ -352,6 +376,7 @@ export function TeacherStudentReportsPanel({
     setSelectedStudentId(studentId);
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
+    setQuestionStatusFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -363,6 +388,7 @@ export function TeacherStudentReportsPanel({
     setSelectedStudentId(null);
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
+    setQuestionStatusFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -711,15 +737,38 @@ export function TeacherStudentReportsPanel({
     ? computeSkillDetailAnalytics(selectedStudentScoped, activeDetailSection as ActiveSkill)
     : null;
 
+  const mistakeStatusByAssignmentQuestion = new Map<string, 'unresolved' | 'cleared'>();
+  const mistakeStatusByQuestion = new Map<string, 'unresolved' | 'cleared'>();
+  for (const m of selectedStudentScoped.mistakes) {
+    const exactKey = `${m.assignmentId}::${m.questionId}`;
+    const existingExact = mistakeStatusByAssignmentQuestion.get(exactKey);
+    if (!existingExact || m.status === 'unresolved') {
+      mistakeStatusByAssignmentQuestion.set(exactKey, m.status);
+    }
+    const existingByQ = mistakeStatusByQuestion.get(m.questionId);
+    if (!existingByQ || m.status === 'unresolved') {
+      mistakeStatusByQuestion.set(m.questionId, m.status);
+    }
+  }
+
+  const resolveMistakeStatus = (
+    assignmentId: string,
+    questionId: string,
+  ): 'unresolved' | 'cleared' | undefined =>
+    mistakeStatusByAssignmentQuestion.get(`${assignmentId}::${questionId}`) ??
+    mistakeStatusByQuestion.get(questionId);
+
   const allMcqQuestionEntries = isMcqSkill
     ? selectedStudent.attempts.flatMap((att) =>
         (att.questionDetails ?? [])
           .filter((d) => d.skill === activeDetailSection)
           .map((d, idx) => ({
             key: `${att.id}-${d.questionId}-${idx}`,
+            assignmentId: att.assignmentId,
             assignmentTitle: att.assignmentTitle,
             completedAt: att.completedAt,
             detail: d,
+            mistakeStatus: resolveMistakeStatus(att.assignmentId, d.questionId),
           })),
       )
     : [];
@@ -729,16 +778,36 @@ export function TeacherStudentReportsPanel({
     mcqLevelCounts[difficultyToLevelNumber(entry.detail.difficulty)] += 1;
   }
 
-  const visibleMcqQuestionEntries = allMcqQuestionEntries.filter((entry) => {
+  const levelScopedMcqEntries = allMcqQuestionEntries.filter(
+    (entry) =>
+      questionLevelFilter === 'all' ||
+      String(difficultyToLevelNumber(entry.detail.difficulty)) === questionLevelFilter,
+  );
+
+  const mcqStatusCounts: Record<QuestionStatusFilter, number> = {
+    all: levelScopedMcqEntries.length,
+    correct: 0,
+    wrong: 0,
+    pending: 0,
+    cleared: 0,
+  };
+  for (const entry of levelScopedMcqEntries) {
+    if (entry.detail.isCorrect) {
+      mcqStatusCounts.correct += 1;
+    } else {
+      mcqStatusCounts.wrong += 1;
+      if (entry.mistakeStatus === 'unresolved') mcqStatusCounts.pending += 1;
+      else if (entry.mistakeStatus === 'cleared') mcqStatusCounts.cleared += 1;
+    }
+  }
+
+  const visibleMcqQuestionEntries = levelScopedMcqEntries.filter((entry) => {
     const d = entry.detail;
-    if (
-      questionLevelFilter !== 'all' &&
-      String(difficultyToLevelNumber(d.difficulty)) !== questionLevelFilter
-    ) {
+    if (!matchesQuestionStatusFilter(d, entry.mistakeStatus, questionStatusFilter)) {
       return false;
     }
     if (normalizedQuery) {
-      const haystack = `${entry.assignmentTitle} ${d.topic} ${d.prompt} ${d.difficulty} level ${difficultyToLevelNumber(d.difficulty)}`.toLowerCase();
+      const haystack = `${entry.assignmentTitle} ${d.topic} ${d.prompt} ${d.difficulty} level ${difficultyToLevelNumber(d.difficulty)} ${entry.mistakeStatus ?? ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     }
     return true;
@@ -761,7 +830,12 @@ export function TeacherStudentReportsPanel({
       : mcqDetail?.topicBreakdowns ?? [];
 
   const mcqSkillMistakes = isMcqSkill
-    ? selectedStudentScoped.mistakes.filter((m) => m.skill === activeDetailSection)
+    ? selectedStudentScoped.mistakes.filter((m) => {
+        if (m.skill !== activeDetailSection) return false;
+        if (questionStatusFilter === 'pending') return m.status === 'unresolved';
+        if (questionStatusFilter === 'cleared') return m.status === 'cleared';
+        return true;
+      })
     : [];
 
   const writingAnalytics =
@@ -925,46 +999,69 @@ export function TeacherStudentReportsPanel({
           </div>
         </div>
 
-        <div className="responsive-two-col">
-          <div className="section-pill-row">
-            <span>Final Result (Accuracy)</span>
-            <strong>
-              {selectedStudent.accuracyPercent !== null
-                ? `${selectedStudent.accuracyPercent}% (${selectedStudent.totalCorrect}/${selectedStudent.totalQuestions})`
-                : 'No attempts'}
-            </strong>
-          </div>
-          <div className="section-pill-row">
-            <span>Total Time Taken / Avg per Q</span>
-            <strong
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
+        <div className="teacher-kpi-grid">
+          <div className="teacher-kpi-card">
+            <span className="teacher-kpi-label">Accuracy</span>
+            <span
+              className={`teacher-kpi-value ${
+                selectedStudent.accuracyPercent !== null && selectedStudent.accuracyPercent >= 80
+                  ? 'is-lime'
+                  : selectedStudent.accuracyPercent !== null && selectedStudent.accuracyPercent < 50
+                    ? 'is-orange'
+                    : ''
+              }`}
             >
+              {selectedStudent.accuracyPercent !== null ? `${selectedStudent.accuracyPercent}%` : '--'}
+            </span>
+            <span className="teacher-kpi-sub">
+              {selectedStudent.totalQuestions > 0
+                ? `${selectedStudent.totalCorrect}/${selectedStudent.totalQuestions} correct`
+                : 'No attempts yet'}
+            </span>
+          </div>
+          <div className="teacher-kpi-card">
+            <span className="teacher-kpi-label">Study Time</span>
+            <span className="teacher-kpi-value">
               {totalStudyTimeMs > 0 || selectedStudent.attempts.length > 0
-                ? selectedStudent.avgQuestionMs !== null
-                  ? `${formatDurationLabel(totalStudyTimeMs)} (${formatDurationLabel(selectedStudent.avgQuestionMs)}/Q)`
-                  : formatDurationLabel(totalStudyTimeMs)
+                ? formatDurationLabel(totalStudyTimeMs)
                 : '0s'}
-            </strong>
+            </span>
+            <span className="teacher-kpi-sub">
+              {selectedStudent.avgQuestionMs !== null
+                ? `${formatDurationLabel(selectedStudent.avgQuestionMs)} avg / Q`
+                : 'Across all attempts'}
+            </span>
           </div>
-          <div className="section-pill-row">
-            <span>Pending / Cleared Mistakes</span>
-            <strong>
-              {selectedStudent.unresolvedMistakes} pending · {selectedStudent.clearedMistakes}{' '}
-              cleared
-            </strong>
+          <div className="teacher-kpi-card">
+            <span className="teacher-kpi-label">Mistakes</span>
+            <span
+              className={`teacher-kpi-value ${
+                selectedStudent.unresolvedMistakes > 0 ? 'is-orange' : ''
+              }`}
+            >
+              {selectedStudent.unresolvedMistakes}
+            </span>
+            <span className="teacher-kpi-sub">
+              {selectedStudent.unresolvedMistakes} pending · {selectedStudent.clearedMistakes} cleared
+            </span>
           </div>
-          <div className="section-pill-row">
-            <span>Integrity Alerts / Focus Switches</span>
-            <strong>
-              {selectedStudent.integrityBlockedCount} paste alert(s) ·{' '}
-              {selectedStudent.focusLossCount} tab switch(es)
+          <div className="teacher-kpi-card">
+            <span className="teacher-kpi-label">Integrity</span>
+            <span
+              className={`teacher-kpi-value ${
+                selectedStudent.integrityBlockedCount > 0 || selectedStudent.flaggedExpressiveCount > 0
+                  ? 'is-orange'
+                  : ''
+              }`}
+            >
+              {selectedStudent.focusLossCount}
+            </span>
+            <span className="teacher-kpi-sub">
+              {selectedStudent.focusLossCount} tab switch(es) · {selectedStudent.integrityBlockedCount} paste alert(s)
               {selectedStudent.flaggedExpressiveCount > 0
-                ? ` · ${selectedStudent.flaggedExpressiveCount} flagged essay/speech`
+                ? ` · ${selectedStudent.flaggedExpressiveCount} flagged`
                 : ''}
-            </strong>
+            </span>
           </div>
         </div>
 
@@ -1190,84 +1287,101 @@ export function TeacherStudentReportsPanel({
             </span>
           </div>
 
-          <div className="responsive-two-col">
-            <div className="section-pill-row">
-              <span>Questions Mastered</span>
-              <strong>
-                {mcqDetail.completedCount} / {mcqDetail.totalCount} ({mcqDetail.completionPercent}%)
-              </strong>
+          <div className="teacher-kpi-grid">
+            <div className="teacher-kpi-card">
+              <span className="teacher-kpi-label">Mastered</span>
+              <span className="teacher-kpi-value is-lime">
+                {mcqDetail.completedCount}/{mcqDetail.totalCount}
+              </span>
+              <span className="teacher-kpi-sub">{mcqDetail.completionPercent}% overall completion</span>
             </div>
-            <div className="section-pill-row">
-              <span>Skill Accuracy</span>
-              <strong>
-                {mcqDetail.accuracyPercent !== null
-                  ? `${mcqDetail.accuracyPercent}% (${mcqDetail.correctCount}/${mcqDetail.answeredCount})`
-                  : 'No attempts yet'}
-              </strong>
-            </div>
-            <div className="section-pill-row">
-              <span>Time Taken in {mcqDetail.label}</span>
-              <strong
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
+            <div className="teacher-kpi-card">
+              <span className="teacher-kpi-label">Skill Accuracy</span>
+              <span
+                className={`teacher-kpi-value ${
+                  mcqDetail.accuracyPercent !== null && mcqDetail.accuracyPercent >= 80
+                    ? 'is-lime'
+                    : mcqDetail.accuracyPercent !== null && mcqDetail.accuracyPercent < 50
+                      ? 'is-orange'
+                      : ''
+                }`}
               >
-                {allMcqQuestionEntries.length > 0
-                  ? `${formatDurationLabel(mcqSkillTotalMs)} (${
-                      mcqSkillAvgMs !== null ? `${formatDurationLabel(mcqSkillAvgMs)}/Q` : 'N/A'
-                    })`
-                  : '0s'}
-              </strong>
+                {mcqDetail.accuracyPercent !== null ? `${mcqDetail.accuracyPercent}%` : '--'}
+              </span>
+              <span className="teacher-kpi-sub">
+                {mcqDetail.answeredCount > 0
+                  ? `${mcqDetail.correctCount}/${mcqDetail.answeredCount} correct`
+                  : 'No attempts yet'}
+              </span>
             </div>
-            <div className="section-pill-row">
-              <span>Skill Mistakes</span>
-              <strong>
+            <div className="teacher-kpi-card">
+              <span className="teacher-kpi-label">Time Spent</span>
+              <span className="teacher-kpi-value">
+                {allMcqQuestionEntries.length > 0 ? formatDurationLabel(mcqSkillTotalMs) : '0s'}
+              </span>
+              <span className="teacher-kpi-sub">
+                {mcqSkillAvgMs !== null ? `${formatDurationLabel(mcqSkillAvgMs)} avg / Q` : 'No timing data'}
+              </span>
+            </div>
+            <div className="teacher-kpi-card">
+              <span className="teacher-kpi-label">Mistakes</span>
+              <span
+                className={`teacher-kpi-value ${
+                  mcqDetail.unresolvedMistakes > 0 ? 'is-orange' : ''
+                }`}
+              >
+                {mcqDetail.unresolvedMistakes}
+              </span>
+              <span className="teacher-kpi-sub">
                 {mcqDetail.unresolvedMistakes} pending · {mcqDetail.clearedMistakes} cleared
-              </strong>
+              </span>
             </div>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
-              gap: '10px',
-            }}
-          >
-            {mcqDetail.tiers.map((tier) => (
-              <div key={tier.difficulty} className="student-skill-mini-card">
-                <div className="row-between">
-                  <strong style={{ fontSize: '0.86rem' }}>
-                    {DIFFICULTY_STAGE_LABELS[tier.difficulty]}
-                  </strong>
-                  <span
-                    className={`status-tag ${
-                      tier.isComplete && tier.total > 0
-                        ? 'status-tag-passed'
-                        : tier.unresolved > 0
-                          ? 'status-tag-blocked'
-                          : 'status-tag-neutral'
-                    }`}
-                  >
-                    {tier.total === 0
-                      ? 'Empty'
-                      : tier.isComplete
-                        ? 'Complete'
-                        : tier.unlocked
-                          ? 'Active'
-                          : 'Locked'}
-                  </span>
+          <div className="teacher-level-strip">
+            {mcqDetail.tiers.map((tier) => {
+              const tierPct =
+                tier.total > 0 ? Math.round((tier.completed / tier.total) * 100) : 0;
+              return (
+                <div key={tier.difficulty} className="teacher-level-item">
+                  <div className="row-between" style={{ gap: '8px' }}>
+                    <strong style={{ fontSize: '0.84rem' }}>
+                      {DIFFICULTY_STAGE_LABELS[tier.difficulty]}
+                    </strong>
+                    <span
+                      className={`status-tag ${
+                        tier.isComplete && tier.total > 0
+                          ? 'status-tag-passed'
+                          : tier.unresolved > 0
+                            ? 'status-tag-blocked'
+                            : 'status-tag-neutral'
+                      }`}
+                    >
+                      {tier.total === 0
+                        ? 'Empty'
+                        : tier.isComplete
+                          ? 'Complete'
+                          : tier.unlocked
+                            ? 'Active'
+                            : 'Locked'}
+                    </span>
+                  </div>
+                  <progress
+                    className="skill-progress-bar skill-progress-bar-lg"
+                    value={tierPct}
+                    max={100}
+                    aria-label={`${DIFFICULTY_STAGE_LABELS[tier.difficulty]} ${tierPct}%`}
+                  />
+                  <div className="muted-copy" style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>
+                    {tier.completed}/{tier.total} mastered · {tier.unseen} unseen
+                    {tier.unresolved > 0 ? ` · ${tier.unresolved} pending` : ''}
+                  </div>
                 </div>
-                <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                  {tier.completed}/{tier.total} mastered · {tier.unseen} unseen
-                  {tier.unresolved > 0 ? ` · ${tier.unresolved} pending` : ''}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <h4>Topic Breakdown ({visibleTopicBreakdowns.length})</h4>
             {mcqDetail.topicBreakdowns.length === 0 ? (
               <p className="muted-copy">No topics available for this skill yet.</p>
@@ -1276,39 +1390,34 @@ export function TeacherStudentReportsPanel({
                 No topics match "{searchQuery.trim()}" in {mcqDetail.label}. Clear the top search filter to view all {mcqDetail.topicBreakdowns.length} topic(s).
               </p>
             ) : (
-              <div className="data-table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Topic</th>
-                      <th scope="col">Mastered</th>
-                      <th scope="col">Completion</th>
-                      <th scope="col">Accuracy</th>
-                      <th scope="col">Pending Mistakes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleTopicBreakdowns.map((tb) => (
-                        <tr key={tb.topic}>
-                          <td>
-                            <strong>{tb.topic}</strong>
-                          </td>
-                          <td style={{ fontFamily: 'var(--font-mono)' }}>
-                            {tb.completed}/{tb.total}
-                          </td>
-                          <td style={{ fontFamily: 'var(--font-mono)' }}>
-                            {tb.completionPercent}%
-                          </td>
-                          <td style={{ fontFamily: 'var(--font-mono)' }}>
-                            {tb.accuracyPercent !== null
-                              ? `${tb.accuracyPercent}% (${tb.correct}/${tb.answered})`
-                              : 'Not attempted'}
-                          </td>
-                          <td>{tb.unresolvedMistakes}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+              <div className="teacher-topic-grid">
+                {visibleTopicBreakdowns.map((tb) => (
+                  <div key={tb.topic} className="teacher-topic-card">
+                    <div className="teacher-topic-head">
+                      <span className="teacher-topic-name">{tb.topic}</span>
+                      <span className="teacher-topic-pct">{tb.completionPercent}%</span>
+                    </div>
+                    <progress
+                      className="skill-progress-bar"
+                      value={tb.completionPercent}
+                      max={100}
+                      aria-label={`${tb.topic} completion ${tb.completionPercent}%`}
+                    />
+                    <div className="teacher-topic-meta">
+                      <span>{tb.completed}/{tb.total} mastered</span>
+                      <span>
+                        {tb.accuracyPercent !== null
+                          ? `${tb.accuracyPercent}% acc (${tb.correct}/${tb.answered})`
+                          : 'Not attempted'}
+                      </span>
+                      {tb.unresolvedMistakes > 0 && (
+                        <span className="teacher-topic-pending">
+                          {tb.unresolvedMistakes} pending
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1318,21 +1427,39 @@ export function TeacherStudentReportsPanel({
               <h4>
                 {mcqDetail.label} Question Attempts &amp; Time Taken ({visibleMcqQuestionEntries.length})
               </h4>
-              <label className="filter-pill-wrap" htmlFor="teacher-skill-question-level">
-                <span className="filter-pill-prefix">Level:</span>
-                <select
-                  id="teacher-skill-question-level"
-                  aria-label="Filter submitted questions by level"
-                  className="filter-pill-select"
-                  value={questionLevelFilter}
-                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
-                >
-                  <option value="all">All Levels ({allMcqQuestionEntries.length})</option>
-                  <option value="1">Level 1 · Easy ({mcqLevelCounts[1]})</option>
-                  <option value="2">Level 2 · Medium ({mcqLevelCounts[2]})</option>
-                  <option value="3">Level 3 · Hard ({mcqLevelCounts[3]})</option>
-                </select>
-              </label>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <label className="filter-pill-wrap" htmlFor="teacher-skill-question-status">
+                  <span className="filter-pill-prefix">Status:</span>
+                  <select
+                    id="teacher-skill-question-status"
+                    aria-label="Filter submitted questions by status"
+                    className="filter-pill-select"
+                    value={questionStatusFilter}
+                    onChange={(e) => setQuestionStatusFilter(e.target.value as QuestionStatusFilter)}
+                  >
+                    <option value="all">All Questions ({mcqStatusCounts.all})</option>
+                    <option value="correct">Correct ({mcqStatusCounts.correct})</option>
+                    <option value="wrong">Wrong ({mcqStatusCounts.wrong})</option>
+                    <option value="pending">Pending Mistakes ({mcqStatusCounts.pending})</option>
+                    <option value="cleared">Cleared Mistakes ({mcqStatusCounts.cleared})</option>
+                  </select>
+                </label>
+                <label className="filter-pill-wrap" htmlFor="teacher-skill-question-level">
+                  <span className="filter-pill-prefix">Level:</span>
+                  <select
+                    id="teacher-skill-question-level"
+                    aria-label="Filter submitted questions by level"
+                    className="filter-pill-select"
+                    value={questionLevelFilter}
+                    onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                  >
+                    <option value="all">All Levels ({allMcqQuestionEntries.length})</option>
+                    <option value="1">Level 1 · Easy ({mcqLevelCounts[1]})</option>
+                    <option value="2">Level 2 · Medium ({mcqLevelCounts[2]})</option>
+                    <option value="3">Level 3 · Hard ({mcqLevelCounts[3]})</option>
+                  </select>
+                </label>
+              </div>
             </div>
             {allMcqQuestionEntries.length === 0 ? (
               <div className="empty-state-box">
@@ -1344,13 +1471,15 @@ export function TeacherStudentReportsPanel({
             ) : visibleMcqQuestionEntries.length === 0 ? (
               <div className="empty-state-box">
                 <h4>
-                  {questionLevelFilter !== 'all'
-                    ? `No ${mcqDetail.label} Attempts Match Level ${questionLevelFilter}`
-                    : `No ${mcqDetail.label} Attempts Match Current Search`}
+                  {questionStatusFilter !== 'all'
+                    ? `No ${QUESTION_STATUS_LABELS[questionStatusFilter]} Found`
+                    : questionLevelFilter !== 'all'
+                      ? `No ${mcqDetail.label} Attempts Match Level ${questionLevelFilter}`
+                      : `No ${mcqDetail.label} Attempts Match Current Search`}
                 </h4>
                 <p className="muted-copy">
-                  {questionLevelFilter !== 'all'
-                    ? 'Switch the Level filter to inspect questions submitted at other levels.'
+                  {questionStatusFilter !== 'all' || questionLevelFilter !== 'all'
+                    ? 'Adjust the Status or Level filter to inspect other submitted questions.'
                     : `Clear the top search filter to view all ${allMcqQuestionEntries.length} question attempt(s).`}
                 </p>
               </div>
@@ -1393,13 +1522,26 @@ export function TeacherStudentReportsPanel({
                           <td>{chosenLabel}</td>
                           <td>{correctLabel}</td>
                           <td>
-                            <span
-                              className={`status-tag ${
-                                d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
-                              }`}
-                            >
-                              {d.isCorrect ? 'Correct' : d.selectedIndex === -1 ? 'Blank' : 'Wrong'}
-                            </span>
+                            <div className="result-badges-cell">
+                              <span
+                                className={`status-tag ${
+                                  d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                                }`}
+                              >
+                                {d.isCorrect ? 'Correct' : d.selectedIndex === -1 ? 'Blank' : 'Wrong'}
+                              </span>
+                              {!d.isCorrect && entry.mistakeStatus && (
+                                <span
+                                  className={`status-tag ${
+                                    entry.mistakeStatus === 'cleared'
+                                      ? 'status-tag-passed'
+                                      : 'status-tag-neutral'
+                                  }`}
+                                >
+                                  {entry.mistakeStatus === 'cleared' ? 'Cleared' : 'Pending'}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td
                             style={{
@@ -2108,21 +2250,39 @@ export function TeacherStudentReportsPanel({
                   Every submitted assessment and practice session includes level, score, total time, and exact time spent on each question.
                 </p>
               </div>
-              <label className="filter-pill-wrap" htmlFor="teacher-assignment-question-level">
-                <span className="filter-pill-prefix">Level:</span>
-                <select
-                  id="teacher-assignment-question-level"
-                  aria-label="Filter assignment questions by level"
-                  className="filter-pill-select"
-                  value={questionLevelFilter}
-                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
-                >
-                  <option value="all">All Levels</option>
-                  <option value="1">Level 1 · Easy</option>
-                  <option value="2">Level 2 · Medium</option>
-                  <option value="3">Level 3 · Hard</option>
-                </select>
-              </label>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <label className="filter-pill-wrap" htmlFor="teacher-assignment-question-status">
+                  <span className="filter-pill-prefix">Status:</span>
+                  <select
+                    id="teacher-assignment-question-status"
+                    aria-label="Filter assignment questions by status"
+                    className="filter-pill-select"
+                    value={questionStatusFilter}
+                    onChange={(e) => setQuestionStatusFilter(e.target.value as QuestionStatusFilter)}
+                  >
+                    <option value="all">All Questions</option>
+                    <option value="correct">Correct</option>
+                    <option value="wrong">Wrong</option>
+                    <option value="pending">Pending Mistakes</option>
+                    <option value="cleared">Cleared Mistakes</option>
+                  </select>
+                </label>
+                <label className="filter-pill-wrap" htmlFor="teacher-assignment-question-level">
+                  <span className="filter-pill-prefix">Level:</span>
+                  <select
+                    id="teacher-assignment-question-level"
+                    aria-label="Filter assignment questions by level"
+                    className="filter-pill-select"
+                    value={questionLevelFilter}
+                    onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                  >
+                    <option value="all">All Levels</option>
+                    <option value="1">Level 1 · Easy</option>
+                    <option value="2">Level 2 · Medium</option>
+                    <option value="3">Level 3 · Hard</option>
+                  </select>
+                </label>
+              </div>
             </div>
 
             {selectedStudent.attempts.length === 0 ? (
@@ -2145,12 +2305,16 @@ export function TeacherStudentReportsPanel({
                   (attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100,
                 );
                 const allDetails = attempt.questionDetails ?? [];
-                const details =
-                  questionLevelFilter === 'all'
-                    ? allDetails
-                    : allDetails.filter(
-                        (d) => String(difficultyToLevelNumber(d.difficulty)) === questionLevelFilter,
-                      );
+                const details = allDetails.filter((d) => {
+                  if (
+                    questionLevelFilter !== 'all' &&
+                    String(difficultyToLevelNumber(d.difficulty)) !== questionLevelFilter
+                  ) {
+                    return false;
+                  }
+                  const mStatus = resolveMistakeStatus(attempt.assignmentId, d.questionId);
+                  return matchesQuestionStatusFilter(d, mStatus, questionStatusFilter);
+                });
                 const isTeacherAssignment = teacherAssignments.some(
                   (a) => a.id === attempt.assignmentId,
                 );
@@ -2219,7 +2383,12 @@ export function TeacherStudentReportsPanel({
                       </p>
                     ) : details.length === 0 ? (
                       <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                        No Level {questionLevelFilter} questions in this submission.
+                        No matching questions
+                        {questionLevelFilter !== 'all' ? ` at Level ${questionLevelFilter}` : ''}
+                        {questionStatusFilter !== 'all'
+                          ? ` (${QUESTION_STATUS_LABELS[questionStatusFilter]})`
+                          : ''}{' '}
+                        in this submission.
                       </p>
                     ) : (
                       <div
@@ -2252,6 +2421,10 @@ export function TeacherStudentReportsPanel({
                               const correctLabel = `${OPTION_LETTERS[d.correctIndex]}. ${
                                 d.options[d.correctIndex] ?? ''
                               }`;
+                              const mistakeStatus = resolveMistakeStatus(
+                                attempt.assignmentId,
+                                d.questionId,
+                              );
                               return (
                                 <tr key={`${attempt.id}-${d.questionId}-${qIdx}`}>
                                   <td style={{ fontFamily: 'var(--font-mono)' }}>{qIdx + 1}</td>
@@ -2264,17 +2437,30 @@ export function TeacherStudentReportsPanel({
                                   <td>{chosenLabel}</td>
                                   <td>{correctLabel}</td>
                                   <td>
-                                    <span
-                                      className={`status-tag ${
-                                        d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
-                                      }`}
-                                    >
-                                      {d.isCorrect
-                                        ? 'Correct'
-                                        : d.selectedIndex === -1
-                                          ? 'Blank'
-                                          : 'Wrong'}
-                                    </span>
+                                    <div className="result-badges-cell">
+                                      <span
+                                        className={`status-tag ${
+                                          d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                                        }`}
+                                      >
+                                        {d.isCorrect
+                                          ? 'Correct'
+                                          : d.selectedIndex === -1
+                                            ? 'Blank'
+                                            : 'Wrong'}
+                                      </span>
+                                      {!d.isCorrect && mistakeStatus && (
+                                        <span
+                                          className={`status-tag ${
+                                            mistakeStatus === 'cleared'
+                                              ? 'status-tag-passed'
+                                              : 'status-tag-neutral'
+                                          }`}
+                                        >
+                                          {mistakeStatus === 'cleared' ? 'Cleared' : 'Pending'}
+                                        </span>
+                                      )}
+                                    </div>
                                   </td>
                                   <td
                                     style={{

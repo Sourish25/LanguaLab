@@ -32,7 +32,7 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
     window.localStorage.clear();
   });
 
-  it('places Home, Assigned Students, Set Question, Set Assignment, Bulk Upload, and Question Bank in the Teacher top bar like Student nav', async () => {
+  it('places Home, Set Questions, Assigned Students, Assignment, and Question Bank in the Teacher top bar', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await signInWithId(user, DEMO_TEACHER_ID);
@@ -41,16 +41,16 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
     const navButtons = within(teacherNav).getAllByRole('button');
     expect(navButtons.map((b) => b.textContent?.replace(/\d+/g, '').trim())).toEqual([
       'Home',
+      'Set Questions',
       'Assigned Students',
-      'Set Question',
-      'Set Assignment',
-      'Bulk Upload',
+      'Assignment',
       'Question Bank',
     ]);
     expect(within(teacherNav).getByRole('button', { name: /^Home$/i })).toHaveAttribute(
       'aria-current',
       'page',
     );
+    expect(screen.getByRole('heading', { name: /Class Overview/i })).toBeInTheDocument();
 
     await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
     expect(within(teacherNav).getByRole('button', { name: /Assigned Students/i })).toHaveAttribute(
@@ -59,26 +59,25 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
     );
     expect(screen.getByRole('heading', { name: /^Assigned Students$/i })).toBeInTheDocument();
 
-    await user.click(within(teacherNav).getByRole('button', { name: /^Set Question$/i }));
-    expect(within(teacherNav).getByRole('button', { name: /^Set Question$/i })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(screen.getByRole('heading', { name: /Add Individual Question to Bank/i })).toBeInTheDocument();
-
-    await user.click(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i }));
-    expect(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(screen.getByRole('heading', { name: /^Set Assignment$/i })).toBeInTheDocument();
-
-    await user.click(within(teacherNav).getByRole('button', { name: /^Bulk Upload$/i }));
-    expect(within(teacherNav).getByRole('button', { name: /^Bulk Upload$/i })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
+    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
+    expect(screen.getByRole('heading', { name: /Add Grammar Question/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /YouTube & Topic Question Set/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Skill Module/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Bulk Upload \(CSV \/ JSON\)/i }));
     expect(screen.getByRole('heading', { name: /Bulk Upload Questions/i })).toBeInTheDocument();
+
+    await user.click(within(teacherNav).getByRole('button', { name: /^Assignment$/i }));
+    expect(within(teacherNav).getByRole('button', { name: /^Assignment$/i })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('heading', { name: /^Assignments$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
+    expect(screen.getByRole('heading', { name: /^Set Assignment$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bulk Upload \(CSV \/ JSON\)/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Number of Questions/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Enforce zero repetition/i)).not.toBeInTheDocument();
 
     await user.click(within(teacherNav).getByRole('button', { name: /Question Bank/i }));
     expect(within(teacherNav).getByRole('button', { name: /Question Bank/i })).toHaveAttribute(
@@ -92,6 +91,8 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
       'aria-current',
       'page',
     );
+    expect(screen.getByRole('heading', { name: /Class Overview/i })).toBeInTheDocument();
+    await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
     expect(screen.getByRole('heading', { name: /Add Questions by Skill & Difficulty/i })).toBeInTheDocument();
   });
 
