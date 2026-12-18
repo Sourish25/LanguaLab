@@ -6,6 +6,7 @@ import {
   buildThreeSectionAssessment,
   buildTopicPracticeAssessment,
   getActiveProgressiveDifficulty,
+  pickQuestionsFromPools,
 } from '../domain/picker';
 import { parseYouTubeUrl } from '../domain/youtube';
 
@@ -287,5 +288,89 @@ describe('Question Bank & 3-Section Non-Repetition Picker', () => {
     );
     expect(runCustom.sections).toHaveLength(1);
     expect(runCustom.allQuestions.map((i) => i.question.id)).toEqual(['cust-m-1']);
+  });
+
+  it('picks mixed-difficulty assignments across selected skills including writing/speaking safely', () => {
+    const state = createInitialState();
+    const builtMixed = buildThreeSectionAssessment(
+      state.bank,
+      {
+        id: 'assign-mixed-1',
+        title: 'Mixed Skill Boost',
+        description: 'Mixed assignment',
+        skills: ['grammar', 'vocabulary', 'writing', 'speaking'],
+        sections: [
+          {
+            sectionNumber: 1,
+            label: 'Assignment Questions',
+            difficulty: 'mixed',
+            questionCount: 10,
+          },
+        ],
+        createdBy: 'teacher',
+        createdAt: '2026-06-01T00:00:00.000Z',
+        preventRepeat: true,
+      },
+      [],
+      () => 0.25,
+    );
+
+    expect(builtMixed.totalRequested).toBe(10);
+    expect(builtMixed.totalSelected).toBe(10);
+    expect(builtMixed.shortages).toHaveLength(0);
+    expect(
+      builtMixed.allQuestions.every(
+        (item) => item.question.skill === 'grammar' || item.question.skill === 'vocabulary',
+      ),
+    ).toBe(true);
+    const uniqueMixedIds = new Set(builtMixed.allQuestions.map((i) => i.question.id));
+    expect(uniqueMixedIds.size).toBe(10);
+
+    const expressiveOnly = buildThreeSectionAssessment(
+      state.bank,
+      {
+        id: 'assign-expressive-only',
+        title: 'Writing & Speaking Only',
+        description: 'Expressive only',
+        skills: ['writing', 'speaking'],
+        sections: [],
+        createdBy: 'teacher',
+        createdAt: '2026-06-01T00:00:00.000Z',
+        preventRepeat: true,
+      },
+      [],
+    );
+    expect(expressiveOnly.totalRequested).toBe(0);
+    expect(expressiveOnly.totalSelected).toBe(0);
+    expect(expressiveOnly.allQuestions).toHaveLength(0);
+
+    // Duplicate skill entries in skills array must still balance evenly across unique skills
+    const dedupedMixed = pickQuestionsFromPools(
+      state.bank,
+      ['grammar', 'grammar', 'vocabulary'],
+      'mixed',
+      6,
+      new Set(),
+      new Set(),
+      true,
+      () => 0.1,
+    );
+    expect(dedupedMixed.selected).toHaveLength(6);
+    const grammarCount = dedupedMixed.selected.filter((q) => q.skill === 'grammar').length;
+    const vocabCount = dedupedMixed.selected.filter((q) => q.skill === 'vocabulary').length;
+    expect(grammarCount).toBe(3);
+    expect(vocabCount).toBe(3);
+
+    // NaN count returns empty safely
+    const nanCount = pickQuestionsFromPools(
+      state.bank,
+      ['grammar'],
+      'mixed',
+      Number.NaN,
+      new Set(),
+      new Set(),
+      true,
+    );
+    expect(nanCount.selected).toHaveLength(0);
   });
 });

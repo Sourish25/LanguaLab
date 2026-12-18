@@ -80,27 +80,17 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     await loginAs(user, DEMO_TEACHER_ID, DEMO_TEACHER_PASSWORD);
     await screen.findByRole('heading', { name: /Teacher Studio/i });
 
-    // Top tab bar contains ONLY Home, Bulk Upload (CSV / JSON), and Question Bank
-    const tablist = screen.getByRole('tablist', { name: /Teacher Classroom Sections/i });
-    const tabs = within(tablist).getAllByRole('tab');
-    const tabNames = tabs.map((t) => t.textContent?.trim() ?? '');
-    expect(tabNames).toHaveLength(3);
-    expect(tabNames[0]).toBe('Home');
-    expect(tabNames[1]).toMatch(/Bulk Upload/i);
-    expect(tabNames[2]).toMatch(/Question Bank/i);
+    // Lower tab bar removed; all Teacher navigation lives in the top header bar
+    expect(screen.queryByRole('tablist', { name: /Teacher Classroom Sections/i })).not.toBeInTheDocument();
 
-    expect(within(tablist).queryByRole('tab', { name: /3-Section Distribution/i })).not.toBeInTheDocument();
-    expect(within(tablist).queryByRole('tab', { name: /^Set Question$/i })).not.toBeInTheDocument();
-    expect(within(tablist).queryByRole('tab', { name: /^Writing/i })).not.toBeInTheDocument();
-    expect(within(tablist).queryByRole('tab', { name: /^Speaking/i })).not.toBeInTheDocument();
-    expect(within(tablist).queryByRole('tab', { name: /Student Reports & Remarks/i })).not.toBeInTheDocument();
-
-    // Teacher top bar exposes Home, Assigned Students, Set Question, Set Assignment
+    // Teacher top bar exposes Home, Assigned Students, Set Question, Set Assignment, Bulk Upload, Question Bank
     const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
     expect(within(teacherNav).getByRole('button', { name: /^Home$/i })).toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /Assigned Students/i })).toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /^Set Question$/i })).toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i })).toBeInTheDocument();
+    expect(within(teacherNav).getByRole('button', { name: /^Bulk Upload$/i })).toBeInTheDocument();
+    expect(within(teacherNav).getByRole('button', { name: /Question Bank/i })).toBeInTheDocument();
 
     // Add Writing Question on Home opens unified authoring with all 6 skills
     await user.click(screen.getByRole('button', { name: /Add Writing Question/i }));
@@ -119,7 +109,7 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     await user.click(screen.getByRole('button', { name: /Back to Teacher Home/i }));
 
     // Unified Question Bank exposes Writing & Speaking filters alongside the other 4 skills
-    await user.click(within(tablist).getByRole('tab', { name: /Question Bank/i }));
+    await user.click(within(teacherNav).getByRole('button', { name: /Question Bank/i }));
     const bankSkillFilter = await screen.findByLabelText(/Skill:/i);
     const bankSkillOptions = within(bankSkillFilter)
       .getAllByRole('option')
@@ -134,15 +124,20 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
 
     // Open Assigned Students from top bar and verify Screenshot 3 & 4 sections are removed
     await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
-    await screen.findByRole('heading', { name: /Assigned Students/i });
+    await screen.findByRole('heading', { name: /^Assigned Students$/i });
 
     expect(screen.queryByText(/Share Report, Remark or Warning/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Sent Remarks & Warnings/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Assigned Student IDs/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Teachers in Institute/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Send Report \/ Remark/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Send Warning/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download All Reports \(Excel\)/i })).toBeInTheDocument();
+
+    // Roster initially shows only student name/ID buttons; clicking a student reveals controls + 6 skills + Assignments
+    expect(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Student 1-2.*STU-00001-1-2/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Student 1-3.*STU-00001-1-3/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
+    expect(screen.getByRole('button', { name: /Send Remark \/ Warning/i })).toBeInTheDocument();
 
     expectNoEmDashesInUi();
   });
@@ -155,12 +150,21 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     await screen.findByRole('heading', { name: /Teacher Studio/i });
 
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
-    await screen.findByRole('heading', { name: /Distribute Questions Across 3 Sections/i });
+    await screen.findByRole('heading', { name: /^Set Assignment$/i });
+    expect(screen.queryByText(/Distribute Questions Across 3 Sections/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Allocate question counts across 3 difficulty sections/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Section 1 Difficulty/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Section 1 Questions/i)).not.toBeInTheDocument();
+
+    const skillsGroup = screen.getByRole('group', { name: /Skills Included/i });
+    for (const sk of ['Grammar', 'Vocabulary', 'Listening', 'Reading', 'Writing', 'Speaking']) {
+      expect(within(skillsGroup).getByRole('checkbox', { name: new RegExp(`^${sk}$`, 'i') })).toBeInTheDocument();
+    }
 
     // 1) Publish Assignment WITHOUT a due date
     await user.type(screen.getByLabelText(/Assignment Title/i), 'Week 4 Syntax Lab');
     await user.type(screen.getByLabelText(/Topic \(Optional\)/i), 'Verb Tenses & Aspect');
-    await user.click(screen.getByRole('button', { name: /Publish 3-Section Assignment/i }));
+    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
     await screen.findByText(/Published "Week 4 Syntax Lab"/i);
 
     // 2) Publish Assignment WITH a due date
@@ -171,7 +175,7 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     fireEvent.change(screen.getByLabelText(/Due Date \(Optional\)/i), {
       target: { value: '2028-05-15' },
     });
-    await user.click(screen.getByRole('button', { name: /Publish 3-Section Assignment/i }));
+    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
     await screen.findByText(/Published "Week 5 Audio Drill"/i);
 
     // Verify student view: Assignments nav & heading, removed Screenshot 1 header subtitle & filters,
@@ -193,7 +197,8 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     expect(noDueCard).not.toBeNull();
     expect(within(noDueCard!).getByText(/Skills:\s*Grammar,\s*Vocabulary,\s*Listening,\s*Reading/i)).toBeInTheDocument();
     expect(within(noDueCard!).getByText(/Topic:\s*Verb Tenses & Aspect/i)).toBeInTheDocument();
-    expect(within(noDueCard!).getByText(/Section 1 \(Easy\)/i)).toBeInTheDocument();
+    expect(within(noDueCard!).getByText(/^12 Qs$/i)).toBeInTheDocument();
+    expect(within(noDueCard!).queryByText(/Section 1/i)).not.toBeInTheDocument();
     expect(within(noDueCard!).queryByText(/Due/i)).not.toBeInTheDocument();
 
     const withDueCard = screen.getByRole('heading', { name: 'Week 5 Audio Drill' }).closest('article');
@@ -320,4 +325,111 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
 
     expectNoEmDashesInUi();
   }, 20000);
+
+  it('allows selecting Writing and Speaking alongside MCQ skills without difficulty/section inputs and validates edge cases', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await loginAs(user, DEMO_TEACHER_ID, DEMO_TEACHER_PASSWORD);
+
+    // Pre-apply Difficulty and Source filters in Question Bank, then switch to Set Assignment
+    await user.click(await screen.findByRole('button', { name: /Question Bank/i }));
+    await user.selectOptions(screen.getByLabelText(/^Difficulty:/i), 'easy');
+    await user.selectOptions(screen.getByLabelText(/^Source:/i), 'seed');
+
+    await user.click(await screen.findByRole('button', { name: /^Set Assignment$/i }));
+    await screen.findByRole('heading', { name: /^Set Assignment$/i });
+    expect(screen.queryByLabelText(/^Difficulty:/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Source:/i)).not.toBeInTheDocument();
+
+    const skillsGroup = screen.getByRole('group', { name: /Skills Included/i });
+    const grammarBox = within(skillsGroup).getByRole('checkbox', { name: /^Grammar$/i });
+    const vocabBox = within(skillsGroup).getByRole('checkbox', { name: /^Vocabulary$/i });
+    const listeningBox = within(skillsGroup).getByRole('checkbox', { name: /^Listening$/i });
+    const readingBox = within(skillsGroup).getByRole('checkbox', { name: /^Reading$/i });
+    const writingBox = within(skillsGroup).getByRole('checkbox', { name: /^Writing$/i });
+    const speakingBox = within(skillsGroup).getByRole('checkbox', { name: /^Speaking$/i });
+
+    // Edge case 1: uncheck all skills -> validation error
+    await user.click(grammarBox);
+    await user.click(vocabBox);
+    await user.click(listeningBox);
+    await user.click(readingBox);
+    expect(screen.queryByLabelText(/Number of Questions/i)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Assignment Title/i), 'Empty Skill Check');
+    await user.click(screen.getByRole('button', { name: /^Publish Assignment$/i }));
+    expect(await screen.findByText(/Select at least one skill to include/i)).toBeInTheDocument();
+
+    // Edge case 2: Writing + Speaking only assignment (no MCQ count input shown)
+    await user.click(writingBox);
+    await user.click(speakingBox);
+    expect(screen.queryByLabelText(/Number of Questions/i)).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/Assignment Title/i));
+    await user.type(screen.getByLabelText(/Assignment Title/i), 'Expressive Fluency Sprint');
+    await user.click(screen.getByRole('button', { name: /^Publish Assignment$/i }));
+    await screen.findByText(/Published "Expressive Fluency Sprint"/i);
+
+    // Edge case 3: MCQ + Writing assignment with 0 questions -> validation error, fractional input floors to integer
+    await user.click(grammarBox);
+    await user.click(speakingBox); // uncheck speaking, keep Grammar + Writing
+    const countInput = screen.getByLabelText(/Number of Questions/i);
+    fireEvent.change(countInput, { target: { value: '0' } });
+    await user.type(screen.getByLabelText(/Assignment Title/i), 'Grammar & Essay Mix');
+    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
+    expect(await screen.findByText(/Number of questions must be at least 1/i)).toBeInTheDocument();
+
+    fireEvent.change(countInput, { target: { value: '6.5' } });
+    await user.click(screen.getByRole('button', { name: /Publish Assignment \(6 Total Qs\)/i }));
+    await screen.findByText(/Published "Grammar & Essay Mix"/i);
+
+    // Both newly published assignments must be visible in Active Classroom Assignments regardless of Question Bank filters
+    expect(screen.getByRole('heading', { name: /Active Classroom Assignments \(2\)/i })).toBeInTheDocument();
+
+    // Sign in as Student and verify both assignments render cleanly and launch properly
+    await signOut(user);
+    await loginAs(user, DEMO_STUDENT_ID, DEMO_STUDENT_PASSWORD);
+    await user.click(await screen.findByRole('button', { name: /Assignments/i }));
+
+    const expressiveCard = (await screen.findByRole('heading', { name: 'Expressive Fluency Sprint' })).closest('article')!;
+    expect(within(expressiveCard).getByText(/Skills:\s*Writing,\s*Speaking/i)).toBeInTheDocument();
+    expect(within(expressiveCard).queryByRole('button', { name: /Start Assignment/i })).not.toBeInTheDocument();
+    expect(within(expressiveCard).getByRole('button', { name: /Open Writing Task/i })).toBeInTheDocument();
+    expect(within(expressiveCard).getByRole('button', { name: /Open Speaking Task/i })).toBeInTheDocument();
+
+    const mixedCard = screen.getByRole('heading', { name: 'Grammar & Essay Mix' }).closest('article')!;
+    expect(within(mixedCard).getByText(/Skills:\s*Grammar,\s*Writing/i)).toBeInTheDocument();
+    expect(within(mixedCard).getByText(/^6 Qs$/i)).toBeInTheDocument();
+    expect(within(mixedCard).getByRole('button', { name: /Start Assignment/i })).toBeInTheDocument();
+    expect(within(mixedCard).getByRole('button', { name: /Open Writing Task/i })).toBeInTheDocument();
+
+    // Open Writing Task from Expressive card navigates to Writing Practice
+    await user.click(within(expressiveCard).getByRole('button', { name: /Open Writing Task/i }));
+    await screen.findByRole('heading', { name: /^Writing Practice$/i });
+
+    // Return to Assignments, start and submit the mixed Grammar & Writing MCQ assignment
+    await user.click(screen.getByRole('button', { name: /^Assignments$/i }));
+    const mixedCardAgain = (await screen.findByRole('heading', { name: 'Grammar & Essay Mix' })).closest('article')!;
+    await user.click(within(mixedCardAgain).getByRole('button', { name: /Start Assignment/i }));
+    expect(await screen.findByText(/Question 1 of 6/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    await user.click(screen.getByRole('button', { name: /Submit \(6 blank\)/i }));
+    await screen.findByRole('heading', { name: /Assessment Summary: Grammar & Essay Mix/i });
+    await user.click(screen.getByRole('button', { name: /Back to Home Dashboard/i }));
+
+    // Verify Teacher Assigned Students -> Assignments renders the unified assignment attempt cleanly
+    await signOut(user);
+    await loginAs(user, DEMO_TEACHER_ID, DEMO_TEACHER_PASSWORD);
+    await user.click(
+      within(screen.getByRole('navigation', { name: /Teacher workspace/i })).getByRole('button', {
+        name: /Assigned Students/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
+    await user.click(screen.getByRole('button', { name: /^Assignments\s+0\/2/i }));
+    expect(screen.getByText(/Skills:\s*Grammar,\s*Writing/i)).toBeInTheDocument();
+    expect(screen.getByText(/Latest Score:\s*0\/6 \(0%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pending \(6\)/i)).toBeInTheDocument();
+
+    expectNoEmDashesInUi();
+  }, 25000);
 });

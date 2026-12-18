@@ -135,7 +135,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.queryByRole('complementary', { name: /Home Mistake Vault/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Skill:/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reset dashboard filters/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Open mistake reminders/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open notifications \(0 unread\)/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -190,7 +190,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(within(teacherNav).getByRole('button', { name: /^Set Question$/i })).toBeInTheDocument();
     expect(within(teacherNav).getByRole('button', { name: /^Set Assignment$/i })).toBeInTheDocument();
     await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
-    expect(screen.getByRole('heading', { name: /Assigned Students Performance & Question Timings/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Assigned Students$/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Assigned Student IDs/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Share Report, Remark or Warning/i })).not.toBeInTheDocument();
     expect(screen.getByText('STU-00042-1-1')).toBeInTheDocument();
@@ -427,22 +427,26 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Verify Answer/i }));
     expect(screen.getByRole('heading', { name: /\(1 cleared this session\)/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Open mistake reminders/i }));
-    await user.click(screen.getByRole('button', { name: /Clear Pending Mistakes/i }));
+    await user.click(screen.getByRole('button', { name: /Open notifications \(0 unread\)/i }));
+    expect(screen.getByText(/No notifications from your teacher yet/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Close$/i }));
+
+    await user.click(screen.getByRole('button', { name: /Exit Quiz/i }));
+    await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(4\)/i }));
     expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 4 \(0 cleared this session\)/i })).toBeInTheDocument();
   });
 
-  it('renders YouTube Listening links and multi-paragraph Reading passages, captures missed answers, and updates skill levels on clearance', async () => {
+  it('plays YouTube Listening videos inline without redirecting, renders Reading passages, and updates skill level % on clearance', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await signInAsDemoStudent(user);
 
     await user.click(screen.getByRole('button', { name: /Open Listening/i }));
     await user.click(screen.getByRole('button', { name: /Practice Listening/i }));
-    expect(screen.getByRole('link', { name: /Open Video on YouTube/i })).toHaveAttribute(
-      'href',
-      expect.stringContaining('https://www.youtube.com/watch?v='),
-    );
+    const listeningIframe = await screen.findByTitle(/Listening lesson:/i);
+    expect(listeningIframe.tagName).toBe('IFRAME');
+    expect(listeningIframe.getAttribute('src')).toContain('https://www.youtube-nocookie.com/embed/');
+    expect(screen.queryByRole('link', { name: /Open Video on YouTube/i })).not.toBeInTheDocument();
     expectNoEmDashesInUi();
     await user.click(screen.getByRole('button', { name: /Exit Without Saving/i }));
     await user.click(screen.getByRole('button', { name: /Exit Assessment/i }));
@@ -487,7 +491,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
       within(screen.getByRole('navigation', { name: /Student workspace/i })).getByRole('button', { name: /^Home$/i }),
     );
     const readingCard = screen.getByRole('heading', { name: 'Reading' }).closest('article') as HTMLElement;
-    expect(within(readingCard).getByLabelText(/Reading completion 25%/i)).toBeInTheDocument();
+    expect(within(readingCard).getByText(/Level 1\/3/i)).toBeInTheDocument();
+    expect(within(readingCard).getByLabelText(/Reading completion 75%/i)).toBeInTheDocument();
   });
 
   it('protects in-progress assessment answers via Reminders toast/dialog and HeaderNav Exit Test / Sign Out confirmations', async () => {
@@ -523,29 +528,19 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: /Vocabulary Progressive Practice/i })).toBeInTheDocument();
     expect(screen.getAllByRole('radio')[1]).toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: /Open mistake reminders/i }));
-    expect(screen.getByText(/Assessment in progress:/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Clear Pending Mistakes/i }));
-    expect(
-      screen.getByRole('heading', { name: /Leave active assessment to clear mistakes\?/i }),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Open notifications \(0 unread\)/i }));
+    expect(screen.getByText(/No notifications from your teacher yet/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Close$/i }));
 
-    await user.click(screen.getByRole('button', { name: /Discard Answers & Clear Mistakes/i }));
-    expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 6/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Vocabulary Progressive Practice/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')[1]).toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: /Exit Quiz/i }));
-    await user.click(
-      within(screen.getByRole('navigation', { name: /Student workspace/i })).getByRole('button', { name: /^Home$/i }),
-    );
-    await user.click(screen.getByRole('button', { name: /Open Vocabulary/i }));
-    await user.click(screen.getByRole('button', { name: /Practice Vocabulary/i }));
-    await user.click(screen.getAllByRole('radio')[0]);
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await user.click(screen.getByRole('button', { name: /Discard Answers & Sign Out/i }));
     expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
   });
 
-  it('launches clearance directly from post-submission Assessment Summary via Reminders without discard prompt', async () => {
+  it('launches clearance directly from post-submission Assessment Summary without discard prompt', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await signInAsDemoStudent(user);
@@ -557,9 +552,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     expect(screen.getByRole('heading', { name: /Assessment Summary:/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Open mistake reminders/i }));
-    expect(screen.queryByText(/Assessment in progress:/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Clear Pending Mistakes/i }));
+    await user.click(screen.getByRole('button', { name: /Clear Blocking Mistakes Now \(6\)/i }));
 
     expect(screen.queryByRole('heading', { name: /Leave active assessment/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 6/i })).toBeInTheDocument();
@@ -603,7 +596,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(createdQuestion).toBeDefined();
     expect(createdQuestion.youtube?.videoId).toBe('XakoA2D0Okw');
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(105\)/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank 105/i }));
     const createdRow = screen
       .getByText(/Which modal verb signals polite permission in the clip\?/i)
       .closest('tr') as HTMLElement;
@@ -614,7 +607,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Cancel Edit/i }));
     expect(screen.getByRole('heading', { name: /Add Individual Question to Bank/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(105\)/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank 105/i }));
     const rowAgain = screen
       .getByText(/Which modal verb signals polite permission in the clip\?/i)
       .closest('tr') as HTMLElement;
@@ -640,12 +633,12 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(updatedQuestion.prompt).toBe('Select the formal modal verb for polite permission.');
     expect(updatedQuestion.youtube).toBeUndefined();
 
-    await user.click(screen.getByRole('tab', { name: /^Home$/i }));
+    await user.click(screen.getByRole('button', { name: /^Home$/i }));
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Friday 3-Tier Sprint' },
     });
-    fireEvent.submit(screen.getByRole('button', { name: /Publish 3-Section Assignment/i }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: /Publish Assignment/i }).closest('form')!);
     expect(screen.getByText(/Published "Friday 3-Tier Sprint"/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -661,7 +654,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     render(<App />);
     await signInAsDemoTeacher(user);
 
-    await user.click(screen.getByRole('tab', { name: /Bulk Upload/i }));
+    await user.click(screen.getByRole('button', { name: /^Bulk Upload$/i }));
     expect(screen.getByRole('heading', { name: /No Question File Queued/i })).toBeInTheDocument();
 
     let rejectText!: (err: Error) => void;
@@ -705,11 +698,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Import 1 Valid Question/i }));
     expect(screen.getByText(/Imported 1 valid question\(s\)/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(105\)/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank 105/i }));
     expect(screen.getByText(/Which modal expresses polite permission\?/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Delete$/i }));
     await user.click(screen.getByRole('button', { name: /Delete Question/i }));
-    expect(screen.getByRole('tab', { name: /Question Bank \(104\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Question Bank 104/i })).toBeInTheDocument();
   });
 
   it('filters visible items via the top-bar search pill and page-header filter pills in Student and Teacher views', async () => {
@@ -737,7 +730,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInAsDemoTeacher(user);
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(104\)/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank 104/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'listening');
     await user.selectOptions(screen.getByLabelText(/^Difficulty:/i), 'hard');
     await user.selectOptions(screen.getByLabelText(/^Source:/i), 'teacher');
@@ -781,8 +774,11 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
         name: /Assigned Students/i,
       }),
     );
-    expect(screen.getByRole('heading', { name: /Assigned Students Performance & Question Timings/i })).toBeInTheDocument();
-    expect(screen.getByText(/Grammar Progressive Practice/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Assigned Students$/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
+    expect(screen.getAllByText(/Grammar Progressive Practice/i).length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole('button', { name: /^Assignments/i }));
+    expect(screen.getAllByText(/Grammar Progressive Practice/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('region', { name: /Per-question timing for Grammar Progressive Practice/i })).toBeInTheDocument();
     expect(screen.getAllByText(/\d{2}:\d{2} \(\d+s\)/).length).toBeGreaterThanOrEqual(6);
     expectNoEmDashesInUi();
@@ -795,6 +791,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
         name: /Assigned Students/i,
       }),
     );
+    await user.click(screen.getByRole('button', { name: /STU-00001-2-1/i }));
+    await user.click(screen.getByRole('button', { name: /^Assignments/i }));
     expect(screen.getByText(/No Student Submissions Yet/i)).toBeInTheDocument();
     expect(screen.queryByText(/Grammar Progressive Practice/i)).not.toBeInTheDocument();
   });
@@ -809,7 +807,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Teacher 2 Exclusive Quiz' },
     });
-    fireEvent.submit(screen.getByRole('button', { name: /Publish 3-Section Assignment/i }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: /Publish Assignment/i }).closest('form')!);
     expect(screen.getByText(/Published "Teacher 2 Exclusive Quiz"/i)).toBeInTheDocument();
 
     // Demo teacher (TCH-00001-1) publishes an assignment for STU-00001-1-1
@@ -819,7 +817,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     fireEvent.change(screen.getByLabelText(/Assignment Title/i), {
       target: { value: 'Teacher 1 Shared Quiz' },
     });
-    fireEvent.submit(screen.getByRole('button', { name: /Publish 3-Section Assignment/i }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: /Publish Assignment/i }).closest('form')!);
     expect(screen.queryByText('Teacher 2 Exclusive Quiz')).not.toBeInTheDocument();
     expect(screen.queryByText(/Core Diagnostic/i)).not.toBeInTheDocument();
 

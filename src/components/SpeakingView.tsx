@@ -60,6 +60,11 @@ export interface SpeakingViewProps {
   attempts: SpeakingAttempt[];
   classroomName: string;
   deadlineDueDate?: string;
+  liveAssignment?: {
+    assignmentId: string;
+    title: string;
+    liveEndsAt: string;
+  } | null;
   searchQuery?: string;
   initialPracticing?: boolean;
   onBackToHome?: () => void;
@@ -78,6 +83,7 @@ export function SpeakingView({
   attempts,
   classroomName,
   deadlineDueDate,
+  liveAssignment = null,
   searchQuery = '',
   initialPracticing = false,
   onBackToHome,
@@ -119,6 +125,29 @@ export function SpeakingView({
   const [humanHoldProgress, setHumanHoldProgress] = useState(0);
   const humanHoldTimerRef = useRef<number | null>(null);
   const humanHoldStartRef = useRef(0);
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+  const [liveAutoNotice, setLiveAutoNotice] = useState<string | null>(null);
+  const liveAutoHandledRef = useRef(false);
+
+  const liveEndMs = useMemo(() => {
+    if (!liveAssignment?.liveEndsAt) return null;
+    const parsed = new Date(liveAssignment.liveEndsAt).getTime();
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [liveAssignment?.liveEndsAt]);
+  const liveExpired = liveEndMs !== null && liveNowMs >= liveEndMs;
+  const liveRemainingMs = liveEndMs !== null ? Math.max(0, liveEndMs - liveNowMs) : null;
+
+  useEffect(() => {
+    liveAutoHandledRef.current = false;
+    setLiveAutoNotice(null);
+    setLiveNowMs(Date.now());
+  }, [liveAssignment?.assignmentId, liveAssignment?.liveEndsAt]);
+
+  useEffect(() => {
+    if (liveEndMs === null || liveNowMs >= liveEndMs) return;
+    const id = window.setInterval(() => setLiveNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [liveEndMs, liveNowMs]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -524,6 +553,9 @@ export function SpeakingView({
 
   const handleSaveAttempt = (nativeEvt?: Event) => {
     if (!selectedParagraph) return;
+    if (liveEndMs !== null && Date.now() >= liveEndMs) {
+      return;
+    }
     if (isUntrustedBrowserEvent(nativeEvt)) {
       untrustedEventRef.current = true;
     }
@@ -540,6 +572,46 @@ export function SpeakingView({
     }
     commitSpeakingAttempt();
   };
+
+  const latestLiveSpeakingRef = useRef({
+    isPracticing,
+    selectedParagraph,
+    isReading,
+    hasCompletedSession,
+    transcript,
+    commitSpeakingAttempt,
+    liveAssignment,
+  });
+  latestLiveSpeakingRef.current = {
+    isPracticing,
+    selectedParagraph,
+    isReading,
+    hasCompletedSession,
+    transcript,
+    commitSpeakingAttempt,
+    liveAssignment,
+  };
+
+  useEffect(() => {
+    if (liveEndMs === null || liveNowMs < liveEndMs || liveAutoHandledRef.current) return;
+    liveAutoHandledRef.current = true;
+    const latest = latestLiveSpeakingRef.current;
+    const titleLabel = latest.liveAssignment?.title ? ` "${latest.liveAssignment.title}"` : '';
+    const hadActivity =
+      latest.isReading || latest.hasCompletedSession || latest.transcript.trim().length > 0;
+    cleanupCaptureResources();
+    setIsReading(false);
+    if (latest.isPracticing && latest.selectedParagraph && hadActivity) {
+      latest.commitSpeakingAttempt();
+      setIsPracticing(false);
+      setLiveAutoNotice(
+        `Live assignment${titleLabel} time ended. Your speaking attempt was automatically submitted.`,
+      );
+    } else {
+      setIsPracticing(false);
+      setLiveAutoNotice(`Live assignment${titleLabel} time ended.`);
+    }
+  }, [liveEndMs, liveNowMs, cleanupCaptureResources]);
 
   const evaluation = useMemo(() => {
     if (!selectedParagraph) return null;
@@ -676,8 +748,11 @@ export function SpeakingView({
               <SkillIcon skill="speaking" size={19} />
             </div>
             <h1>Speaking Practice</h1>
+            <span className="status-tag status-tag-neutral">
+              Level {speakingAnalytics.level}/{speakingAnalytics.maxLevel}
+            </span>
             <span className="status-tag status-tag-passed">
-              {speakingAnalytics.completionPercent}% Complete
+              {speakingAnalytics.levelCompletionPercent}% of Level {speakingAnalytics.level} Complete
             </span>
           </div>
           <p className="page-subtitle">
@@ -685,14 +760,23 @@ export function SpeakingView({
           </p>
         </div>
         <div className="row-wrap">
+          {liveAssignment && liveRemainingMs !== null && !liveExpired && (
+            <span
+              data-testid="live-speaking-timer"
+              className="status-tag status-tag-blocked"
+              style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+            >
+              Live Time Left: {formatTimerClock(liveRemainingMs)}
+            </span>
+          )}
           {!isPracticing ? (
             <button
               type="button"
               className="btn btn-primary"
-              disabled={paragraphs.length === 0}
+              disabled={paragraphs.length === 0 || liveExpired}
               onClick={() => handleStartPractice()}
             >
-              Practice Speaking
+              {liveExpired ? 'Live Window Ended' : 'Practice Speaking'}
             </button>
           ) : (
             <button
@@ -720,6 +804,12 @@ export function SpeakingView({
         </div>
       </div>
 
+      {liveAutoNotice && (
+        <p role="status" className="alert-inline-pass">
+          {liveAutoNotice}
+        </p>
+      )}
+
       {!isPracticing ? (
         <>
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
@@ -745,17 +835,16 @@ export function SpeakingView({
               );
             })()}
             <span className="bento-total-readout">
-              <strong>{speakingAnalytics.completedParagraphs}</strong> / {speakingAnalytics.totalParagraphs} practiced (
-              {speakingAnalytics.completionPercent}%)
+              <strong>Level {speakingAnalytics.level}/{speakingAnalytics.maxLevel}: {speakingAnalytics.levelCompletedCount}/{speakingAnalytics.levelTotalCount}</strong> ({speakingAnalytics.levelCompletionPercent}%) · Overall {speakingAnalytics.completedParagraphs}/{speakingAnalytics.totalParagraphs}
             </span>
           </div>
         </div>
 
         <progress
           className="skill-progress-bar skill-progress-bar-lg"
-          value={speakingAnalytics.completionPercent}
+          value={speakingAnalytics.levelCompletionPercent}
           max={100}
-          aria-label={`Speaking completion ${speakingAnalytics.completionPercent}%`}
+          aria-label={`Speaking Level ${speakingAnalytics.level} completion ${speakingAnalytics.levelCompletionPercent}%`}
         />
       </section>
 
@@ -994,6 +1083,7 @@ export function SpeakingView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        disabled={liveExpired}
                         onClick={() => handleStartPractice(p.id)}
                       >
                         Practice Passage
@@ -1088,6 +1178,7 @@ export function SpeakingView({
                     <button
                       type="button"
                       className="btn btn-primary"
+                      disabled={liveExpired}
                       onClick={handleStartReading}
                     >
                       {hasCompletedSession || lastSaved ? 'Read Aloud Again' : 'Start Reading Aloud'}
@@ -1279,6 +1370,7 @@ export function SpeakingView({
                           <button
                             type="button"
                             className="btn btn-primary"
+                            disabled={liveExpired}
                             onClick={(e) => handleSaveAttempt(e.nativeEvent)}
                           >
                             Save Speaking Practice

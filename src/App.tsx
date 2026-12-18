@@ -22,6 +22,7 @@ import {
   addWritingPrompt,
   allocateStudentsInState,
   issueTeacherInState,
+  markAllTeacherMessagesRead,
   markTeacherMessageRead,
   recordAssessmentSubmission,
   recordMistakeRetry,
@@ -33,11 +34,16 @@ import {
   removeProgressionDeadline,
   removeQuestionFromBank,
   removeSpeakingParagraph,
+  removeTeacherMessage,
   removeWritingPrompt,
   resetSeenHistory,
   reviewSpeakingAttempt,
   reviewWritingSubmission,
   scopeStateForStudent,
+  sendTeacherAnnouncement,
+  sendTeacherMessage,
+  type SendTeacherAnnouncementPayload,
+  type SendTeacherMessagePayload,
   updateAssignmentDueDate,
   updateCredentialLabel,
   updateCredentialPassword,
@@ -55,10 +61,12 @@ import {
   type RegisterInstituteInput,
 } from './domain/accessIds';
 import {
-  buildMistakeReminders,
+  computeAllSkillCards,
   computeAssignmentStatuses,
+  computeSkillDetailAnalytics,
   SKILL_META,
 } from './domain/levels';
+import { getLiveAssignmentWindow } from './domain/time';
 import {
   buildProgressiveCustomAssessment,
   buildProgressiveSkillAssessment,
@@ -130,9 +138,13 @@ export function App() {
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
-  const [remindersOpen, setRemindersOpen] = useState(false);
+  const [activeLiveSkillAssignment, setActiveLiveSkillAssignment] = useState<{
+    assignmentId: string;
+    title: string;
+    liveEndsAt: string;
+  } | null>(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
-  const [activeReminderToast, setActiveReminderToast] = useState<string | null>(null);
   const [pendingClearancePrompt, setPendingClearancePrompt] = useState<{
     open: boolean;
     filter?: ClearanceRequest;
@@ -316,10 +328,6 @@ export function App() {
     () => studentScopedState.mistakes.filter((m) => m.status === 'unresolved'),
     [studentScopedState.mistakes],
   );
-  const reminders = useMemo(
-    () => buildMistakeReminders(studentScopedState.mistakes),
-    [studentScopedState.mistakes],
-  );
   const studentTeacherMessages = useMemo(() => {
     if (session?.role !== 'student' || !session.accessId) return [];
     const targetId = normalizeAccessId(session.accessId);
@@ -332,64 +340,19 @@ export function App() {
     [studentTeacherMessages],
   );
   const featuredUnreadMessage = useMemo(
-    () => unreadStudentMessages.find((m) => m.kind === 'warning') ?? unreadStudentMessages[0],
+    () =>
+      unreadStudentMessages.find((m) => m.kind === 'warning') ??
+      unreadStudentMessages.find((m) => m.kind === 'announcement') ??
+      unreadStudentMessages[0],
     [unreadStudentMessages],
   );
 
-  const emitReminderNudge = useCallback(() => {
-    if (sessionRoleRef.current !== 'student') return;
-    const current = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
-    const pending = current.mistakes.filter((m) => m.status === 'unresolved');
-    if (pending.length === 0) return;
-
-    const currentReminders = buildMistakeReminders(current.mistakes);
-    const body =
-      currentReminders[0]?.message ??
-      `You have ${pending.length} unresolved mistake(s) blocking section pass status.`;
-    setActiveReminderToast(body);
-
-    if (
-      current.reminderSettings.browserNotifications &&
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted'
-    ) {
-      new Notification('LanguaLab Mistake Reminder', { body });
-    }
-  }, []);
-
   useEffect(() => {
     if (session?.role !== 'student') {
-      setActiveReminderToast(null);
-      setRemindersOpen(false);
+      setNotificationsOpen(false);
       setPendingClearancePrompt({ open: false });
-      return;
     }
-    if (unresolvedMistakes.length === 0) {
-      setActiveReminderToast(null);
-      return;
-    }
-    if (!state.reminderSettings.enabled) return;
-
-    const snoozedMs = state.reminderSettings.snoozedUntil
-      ? new Date(state.reminderSettings.snoozedUntil).getTime() - Date.now()
-      : 0;
-    if (snoozedMs > 0) {
-      const wakeTimer = window.setTimeout(emitReminderNudge, snoozedMs);
-      return () => window.clearTimeout(wakeTimer);
-    }
-
-    const ms = state.reminderSettings.cadenceMinutes * 60 * 1000;
-    const timer = window.setInterval(emitReminderNudge, ms);
-    return () => window.clearInterval(timer);
-  }, [
-    session?.role,
-    state.reminderSettings.enabled,
-    state.reminderSettings.cadenceMinutes,
-    state.reminderSettings.browserNotifications,
-    state.reminderSettings.snoozedUntil,
-    unresolvedMistakes.length,
-    emitReminderNudge,
-  ]);
+  }, [session?.role]);
 
   useEffect(() => {
     if (!session) {
@@ -429,12 +392,12 @@ export function App() {
     setSession(nextSession);
     setSearchQuery('');
     setRunner(null);
+    setActiveLiveSkillAssignment(null);
     setStudentTab('home');
     setIsSkillPracticing(false);
     setTeacherTab('home');
-    setRemindersOpen(false);
+    setNotificationsOpen(false);
     setPasswordModalOpen(false);
-    setActiveReminderToast(null);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
   };
@@ -445,12 +408,12 @@ export function App() {
     setSession(null);
     setSearchQuery('');
     setRunner(null);
+    setActiveLiveSkillAssignment(null);
     setStudentTab('home');
     setIsSkillPracticing(false);
     setTeacherTab('home');
-    setRemindersOpen(false);
+    setNotificationsOpen(false);
     setPasswordModalOpen(false);
-    setActiveReminderToast(null);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
   };
@@ -475,6 +438,7 @@ export function App() {
   const handleSelectStudentTab = (tab: StudentTab) => {
     setPendingClearancePrompt({ open: false });
     setRunner(null);
+    setActiveLiveSkillAssignment(null);
     setIsSkillPracticing(false);
     setStudentTab(tab);
   };
@@ -482,6 +446,7 @@ export function App() {
   const handleSelectTeacherTab = (tab: TeacherTab) => {
     setPendingClearancePrompt({ open: false });
     setRunner(null);
+    setActiveLiveSkillAssignment(null);
     setTeacherTab(tab);
   };
 
@@ -495,6 +460,12 @@ export function App() {
 
   const handleStartAssignment = (assignment: Assignment) => {
     if (session?.role !== 'student') return;
+    if (assignment.liveSchedule) {
+      const liveWin = getLiveAssignmentWindow(assignment.liveSchedule);
+      if (liveWin && liveWin.phase !== 'live') {
+        return;
+      }
+    }
     const scoped = scopeStateForStudent(stateRef.current, session.accessId);
     const built = buildThreeSectionAssessment(
       scoped.bank,
@@ -504,13 +475,31 @@ export function App() {
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
+    setActiveLiveSkillAssignment(null);
     setRunner({ kind: 'assessment', sessionKey, built, submitted: false });
   };
 
-  const handleOpenSkill = (skill: AllSkill) => {
+  const handleOpenSkill = (skill: AllSkill, assignment?: Assignment) => {
+    if (assignment?.liveSchedule) {
+      const liveWin = getLiveAssignmentWindow(assignment.liveSchedule);
+      if (liveWin && liveWin.phase !== 'live') {
+        return;
+      }
+      if (liveWin && (skill === 'writing' || skill === 'speaking')) {
+        setActiveLiveSkillAssignment({
+          assignmentId: assignment.id,
+          title: assignment.title,
+          liveEndsAt: new Date(liveWin.endMs).toISOString(),
+        });
+      } else {
+        setActiveLiveSkillAssignment(null);
+      }
+    } else {
+      setActiveLiveSkillAssignment(null);
+    }
     setPendingClearancePrompt({ open: false });
     setRunner(null);
-    setIsSkillPracticing(false);
+    setIsSkillPracticing(Boolean(assignment?.liveSchedule && (skill === 'writing' || skill === 'speaking')));
     if (skill === 'writing') {
       setStudentTab('writing');
     } else if (skill === 'speaking') {
@@ -570,7 +559,6 @@ export function App() {
       if (filter?.skill && m.skill !== filter.skill) return false;
       return true;
     });
-    setActiveReminderToast(null);
     setPendingExitAction(null);
     if (matching.length === 0) {
       setRunner(null);
@@ -765,6 +753,28 @@ export function App() {
     updateState((prev) => markTeacherMessageRead(prev, messageId));
   };
 
+  const handleMarkAllMessagesRead = () => {
+    if (!sessionRef.current?.accessId) return;
+    const targetId = sessionRef.current.accessId;
+    updateState((prev) => markAllTeacherMessagesRead(prev, targetId));
+  };
+
+  const handleSendTeacherMessage = (payload: SendTeacherMessagePayload) => {
+    updateState((prev) => sendTeacherMessage(prev, payload));
+  };
+
+  const handleSendTeacherAnnouncement = (payload: SendTeacherAnnouncementPayload): number => {
+    const res = sendTeacherAnnouncement(stateRef.current, payload);
+    if (res.sentCount > 0) {
+      commitState(res.nextState);
+    }
+    return res.sentCount;
+  };
+
+  const handleRemoveTeacherMessage = (messageId: string) => {
+    updateState((prev) => removeTeacherMessage(prev, messageId));
+  };
+
   const handleAddWritingPrompt = (prompt: WritingPrompt) => {
     updateState((prev) => addWritingPrompt(prev, prompt));
   };
@@ -830,14 +840,27 @@ export function App() {
     updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback));
   };
 
-  const handlePracticeTopic = (topicName: string) => {
+  const handlePracticeTopic = (
+    topicName: string,
+    options?: { skill?: ActiveSkill; maxLevel?: 1 | 2 | 3 },
+  ) => {
     if (session?.role !== 'student') return;
     const scoped = scopeStateForStudent(stateRef.current, session.accessId);
+    const maxLevel =
+      options?.maxLevel ??
+      (options?.skill
+        ? computeSkillDetailAnalytics(scoped, options.skill).level
+        : undefined);
     const built = buildTopicPracticeAssessment(
       scoped.bank,
       topicName,
       scoped.seenQuestionIds,
-      { skillStats: scoped.skillStats, mistakes: scoped.mistakes },
+      {
+        skillStats: scoped.skillStats,
+        mistakes: scoped.mistakes,
+        ...(options?.skill ? { skill: options.skill } : {}),
+        ...(maxLevel !== undefined ? { maxLevel } : {}),
+      },
     );
     const sessionKey = ++runnerSeqRef.current;
     setPendingClearancePrompt({ open: false });
@@ -883,8 +906,12 @@ export function App() {
         studentTab={studentTab}
         teacherTab={teacherTab}
         unresolvedMistakeCount={unresolvedMistakes.length}
-        reminderCount={reminders.length}
-        teacherBankCount={state.bank.length}
+        reminderCount={unreadStudentMessages.length}
+        teacherBankCount={
+          state.bank.length +
+          (state.writingPrompts ?? []).length +
+          (state.speakingParagraphs ?? []).length
+        }
         teacherStudentCount={teacherAssignedStudentCount}
         adminInstituteCount={(state.institutes ?? []).length}
         isTesting={runner !== null}
@@ -894,7 +921,7 @@ export function App() {
         onSearchChange={setSearchQuery}
         onSelectStudentTab={handleSelectStudentTab}
         onSelectTeacherTab={handleSelectTeacherTab}
-        onOpenReminders={() => setRemindersOpen(true)}
+        onOpenReminders={() => setNotificationsOpen(true)}
         onOpenProfile={() => setPasswordModalOpen(true)}
         onExitTest={handleRequestExitTest}
         onSignOut={handleRequestSignOut}
@@ -941,7 +968,9 @@ export function App() {
                   <strong>
                     {featuredUnreadMessage.kind === 'warning'
                       ? 'Teacher Warning'
-                      : 'Teacher Remark'}
+                      : featuredUnreadMessage.kind === 'announcement'
+                        ? 'Teacher Announcement'
+                        : 'Teacher Remark'}
                     :
                   </strong>{' '}
                   {featuredUnreadMessage.message}
@@ -1000,6 +1029,9 @@ export function App() {
               onAddSpeakingParagraph={handleAddSpeakingParagraph}
               onRemoveSpeakingParagraph={handleRemoveSpeakingParagraph}
               onReviewSpeakingAttempt={handleReviewSpeakingAttempt}
+              onSendTeacherMessage={handleSendTeacherMessage}
+              onSendTeacherAnnouncement={handleSendTeacherAnnouncement}
+              onRemoveTeacherMessage={handleRemoveTeacherMessage}
             />
           ) : runner ? (
             runner.kind === 'assessment' ? (
@@ -1071,15 +1103,18 @@ export function App() {
               onStartSkillMistakeClearance={() =>
                 handleStartMistakeClearance({ skill: selectedSkill })
               }
-              onPracticeTopic={handlePracticeTopic}
+              onPracticeTopic={(topic) => handlePracticeTopic(topic, { skill: selectedSkill })}
             />
           ) : studentTab === 'mistakes' ? (
             <MistakesView
               mistakes={studentScopedState.mistakes}
               bank={studentScopedState.bank}
               topicMaterials={studentScopedState.topicMaterials}
+              skillCards={computeAllSkillCards(studentScopedState)}
+              writingSubmissions={studentScopedState.writingSubmissions ?? []}
+              speakingAttempts={studentScopedState.speakingAttempts ?? []}
               searchQuery={searchQuery}
-              onPracticeTopic={handlePracticeTopic}
+              onPracticeTopic={(topic) => handlePracticeTopic(topic)}
               onOpenPracticeAgain={() => handleSelectStudentTab('practice-again')}
             />
           ) : studentTab === 'practice-again' ? (
@@ -1097,9 +1132,12 @@ export function App() {
             />
           ) : studentTab === 'writing' ? (
             <WritingView
+              key={activeLiveSkillAssignment?.assignmentId ?? 'writing-practice'}
               prompts={studentScopedState.writingPrompts ?? []}
               submissions={studentScopedState.writingSubmissions ?? []}
               classroomName={studentScopedState.classroomName}
+              liveAssignment={activeLiveSkillAssignment}
+              initialPracticing={Boolean(activeLiveSkillAssignment)}
               deadlineDueDate={
                 (studentScopedState.progressionDeadlines ?? []).find(
                   (d) =>
@@ -1118,9 +1156,12 @@ export function App() {
             />
           ) : studentTab === 'speaking' ? (
             <SpeakingView
+              key={activeLiveSkillAssignment?.assignmentId ?? 'speaking-practice'}
               paragraphs={studentScopedState.speakingParagraphs ?? []}
               attempts={studentScopedState.speakingAttempts ?? []}
               classroomName={studentScopedState.classroomName}
+              liveAssignment={activeLiveSkillAssignment}
+              initialPracticing={Boolean(activeLiveSkillAssignment)}
               deadlineDueDate={
                 (studentScopedState.progressionDeadlines ?? []).find(
                   (d) =>
@@ -1144,6 +1185,7 @@ export function App() {
               studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onStartAssignment={handleStartAssignment}
+              onOpenSkill={handleOpenSkill}
               onStartCustomProgressive={handleStartCustomProgressive}
               onStartMistakeClearance={(assignmentId) =>
                 handleStartMistakeClearance({ assignmentId })
@@ -1155,7 +1197,7 @@ export function App() {
       </div>
 
       {session.role === 'student' &&
-        (copyGuard.lastNotice || activeReminderToast || (runner !== null && featuredUnreadMessage)) && (
+        (copyGuard.lastNotice || (runner !== null && featuredUnreadMessage)) && (
         <div className="toast-stack" aria-live="polite">
           {runner !== null && featuredUnreadMessage && (
             <div
@@ -1171,7 +1213,11 @@ export function App() {
                       : { color: 'var(--accent-lime-text)' }
                   }
                 >
-                  {featuredUnreadMessage.kind === 'warning' ? 'Teacher Warning' : 'Teacher Remark'}
+                  {featuredUnreadMessage.kind === 'warning'
+                    ? 'Teacher Warning'
+                    : featuredUnreadMessage.kind === 'announcement'
+                      ? 'Teacher Announcement'
+                      : 'Teacher Remark'}
                 </div>
                 <div className="integrity-toast-body">{featuredUnreadMessage.message}</div>
               </div>
@@ -1182,32 +1228,6 @@ export function App() {
               >
                 Acknowledge
               </button>
-            </div>
-          )}
-          {activeReminderToast && (
-            <div className="reminder-toast" role="status">
-              <div>
-                <div className="integrity-toast-title" style={{ color: 'var(--accent-lime-text)' }}>
-                  Mistake Clearance Reminder
-                </div>
-                <div className="integrity-toast-body">{activeReminderToast}</div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-mistake btn-sm"
-                  onClick={() => handleStartMistakeClearance()}
-                >
-                  Clear Mistakes Now
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setActiveReminderToast(null)}
-                >
-                  Dismiss
-                </button>
-              </div>
             </div>
           )}
 
@@ -1233,42 +1253,104 @@ export function App() {
       {session.role === 'student' && (
         <>
           <ConfirmDialog
-            open={remindersOpen}
-            title="Mistake Clearance Reminders"
-            confirmLabel={unresolvedMistakes.length > 0 ? 'Clear Pending Mistakes' : 'Close'}
+            open={notificationsOpen}
+            title="Notifications"
+            confirmLabel={unreadStudentMessages.length > 0 ? 'Acknowledge All' : 'Close'}
             cancelLabel="Close"
-            showCancel={unresolvedMistakes.length > 0}
-            confirmTone={unresolvedMistakes.length > 0 ? 'mistake' : 'primary'}
+            showCancel={unreadStudentMessages.length > 0}
+            confirmTone="primary"
             onConfirm={() => {
-              setRemindersOpen(false);
-              if (unresolvedMistakes.length > 0) {
-                handleStartMistakeClearance();
+              if (unreadStudentMessages.length > 0) {
+                handleMarkAllMessagesRead();
               }
+              setNotificationsOpen(false);
             }}
-            onCancel={() => setRemindersOpen(false)}
+            onCancel={() => setNotificationsOpen(false)}
           >
-            {reminders.length === 0 ? (
-              <p className="muted-copy">
-                No pending mistakes. You have zero unresolved mistakes across all tests.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {isAssessmentInProgress && (
-                  <p role="note" className="alert-inline-error">
-                    Assessment in progress: submit your current attempt first, or confirm abandoning unsaved answers before switching to Mistake Clearance.
-                  </p>
-                )}
+            {notificationsOpen && (
+              studentTeacherMessages.length === 0 ? (
                 <p className="muted-copy">
-                  Clear each pending mistake in the Mistakes tab to earn a Passed status:
+                  No notifications from your teacher yet. Remarks, warnings, and announcements will appear here.
                 </p>
-                <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {reminders.map((rem) => (
-                    <li key={rem.key} style={{ fontSize: '0.9rem' }}>
-                      {rem.message}
-                    </li>
-                  ))}
+              ) : (
+                <ul
+                  aria-label="Teacher notifications"
+                  style={{
+                    margin: 0,
+                    padding: 0,
+                    listStyle: 'none',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  {studentTeacherMessages.map((msg) => {
+                    const isWarning = msg.kind === 'warning';
+                    const isAnnouncement = msg.kind === 'announcement';
+                    return (
+                      <li
+                        key={msg.id}
+                        className="section-pill-row"
+                        style={{
+                          flexDirection: 'column',
+                          alignItems: 'stretch',
+                          padding: '12px 14px',
+                          gap: '8px',
+                          background: isWarning
+                            ? 'var(--accent-orange-soft)'
+                            : isAnnouncement
+                              ? 'var(--accent-lime-soft)'
+                              : 'var(--bg-card-hover)',
+                          border: `1px solid ${
+                            isWarning
+                              ? 'var(--accent-orange)'
+                              : isAnnouncement
+                                ? 'var(--accent-lime)'
+                                : 'var(--border-control)'
+                          }`,
+                        }}
+                      >
+                        <div className="row-between">
+                          <div className="row-wrap">
+                            <span
+                              className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                            >
+                              {isWarning
+                                ? 'Teacher Warning'
+                                : isAnnouncement
+                                  ? 'Teacher Announcement'
+                                  : 'Teacher Remark'}
+                            </span>
+                            <strong>{msg.teacherName}</strong>
+                            {msg.assignmentTitle && (
+                              <span className="meta-label">{msg.assignmentTitle}</span>
+                            )}
+                          </div>
+                          <div className="row-wrap">
+                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                              {new Date(msg.createdAt).toLocaleString()}
+                            </span>
+                            {!msg.readAt ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleMarkMessageRead(msg.id)}
+                              >
+                                Acknowledge
+                              </button>
+                            ) : (
+                              <span className="meta-label">Read</span>
+                            )}
+                          </div>
+                        </div>
+                        <p style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>
+                          {msg.message}
+                        </p>
+                      </li>
+                    );
+                  })}
                 </ul>
-              </div>
+              )
             )}
           </ConfirmDialog>
 

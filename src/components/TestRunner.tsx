@@ -142,14 +142,6 @@ function QuestionMediaBlock({
                 >
                   {useStandardPlayer ? 'Use Privacy Player' : 'Switch Player Mode'}
                 </button>
-                <a
-                  href={yt.watchUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  Open Video on YouTube
-                </a>
               </div>
             )}
           </div>
@@ -187,18 +179,42 @@ function QuestionMediaBlock({
             </p>
           )}
           {extraLinks.length > 0 && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {extraLinks.map((link) => (
-                <a
-                  key={link.url}
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  {link.kind === 'youtube' ? `YouTube: ${link.title}` : link.title}
-                </a>
-              ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {extraLinks.map((link) => {
+                const parsedLinkYt = link.kind === 'youtube' ? parseYouTubeUrl(link.url) : null;
+                if (parsedLinkYt) {
+                  return (
+                    <div key={link.url} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <span style={{ fontSize: '0.85rem' }}>
+                        <strong>YouTube:</strong> {link.title}
+                        {link.channelOrSource ? ` (${link.channelOrSource})` : ''}
+                      </span>
+                      <div className="youtube-frame-wrap">
+                        <iframe
+                          src={parsedLinkYt.embedUrl}
+                          title={`Study lesson: ${link.title}`}
+                          loading="lazy"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    style={{ width: 'fit-content' }}
+                  >
+                    {link.title}
+                  </a>
+                );
+              })}
             </div>
           )}
         </div>
@@ -240,6 +256,8 @@ function AssessmentSessionRunner({
     attempt: TestAttempt;
     newMistakes: MistakeRecord[];
   } | null>(null);
+  const [liveAutoSubmitted, setLiveAutoSubmitted] = useState(false);
+  const liveAutoSubmittedRef = useRef(false);
 
   const items = assessment.allQuestions;
   const currentItem = items[currentIndex];
@@ -251,6 +269,13 @@ function AssessmentSessionRunner({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const mcqFieldsetRef = useRef<HTMLFieldSetElement | null>(null);
   const pendingEnterFocusRef = useRef(false);
+
+  const liveEndMs = useMemo(() => {
+    if (!assessment.liveEndsAt) return null;
+    const parsed = new Date(assessment.liveEndsAt).getTime();
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [assessment.liveEndsAt]);
+  const liveRemainingMs = liveEndMs !== null ? Math.max(0, liveEndMs - nowMs) : null;
 
   useEffect(() => {
     if (submittedResult || items.length === 0) return;
@@ -514,6 +539,21 @@ function AssessmentSessionRunner({
     }, 40);
   };
 
+  const finalizeSubmissionRef = useRef<(bypassHumanGate?: boolean) => void>(() => {});
+  finalizeSubmissionRef.current = finalizeSubmission;
+
+  useEffect(() => {
+    if (liveEndMs === null || submittedResult || items.length === 0) return;
+    if (nowMs >= liveEndMs && !liveAutoSubmittedRef.current) {
+      liveAutoSubmittedRef.current = true;
+      setConfirmSubmitOpen(false);
+      setConfirmExitOpen(false);
+      setHumanSubmitGateOpen(false);
+      setLiveAutoSubmitted(true);
+      finalizeSubmissionRef.current(true);
+    }
+  }, [liveEndMs, nowMs, submittedResult, items.length]);
+
   const handleRequestSubmit = () => {
     playSound('click');
     if (unansweredCount > 0) {
@@ -610,6 +650,12 @@ function AssessmentSessionRunner({
               : 'All Sections Passed'}
           </span>
         </div>
+
+        {liveAutoSubmitted && (
+          <p role="status" className="alert-inline-pass" style={{ marginBottom: '16px' }}>
+            Live assignment time ended. Your responses were automatically submitted.
+          </p>
+        )}
 
         <div
           style={{
@@ -821,6 +867,20 @@ function AssessmentSessionRunner({
               >
                 Total Time: {formatTimerClock(totalElapsedMs)}
               </p>
+              {liveRemainingMs !== null && (
+                <p
+                  data-testid="live-assignment-timer"
+                  className="status-tag status-tag-blocked"
+                  style={{
+                    marginTop: '6px',
+                    width: 'fit-content',
+                    fontFamily: 'var(--font-mono)',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  Live Time Left: {formatTimerClock(liveRemainingMs)}
+                </p>
+              )}
             </div>
 
             {focusLossCount > 0 && (
@@ -1172,8 +1232,6 @@ function AssessmentSessionRunner({
 
 function MistakeClearanceRunner({
   mistakes,
-  bank = [],
-  topicMaterials = [],
   onRetryMistake,
   onExit,
 }: ClearanceRunnerProps) {
@@ -1217,7 +1275,7 @@ function MistakeClearanceRunner({
       playSound('error');
       setFeedback({
         cleared: false,
-        message: 'Incorrect again. Study the explanation below and retry or proceed to the next item.',
+        message: 'Incorrect again. Retry or proceed to the next item.',
       });
     }
   };
@@ -1291,7 +1349,6 @@ function MistakeClearanceRunner({
   }
 
   const currentTopic = getMistakeTopic(current);
-  const currentTopicResources = resolveTopicResources(currentTopic, { bank, topicMaterials }, [current]);
   const virtualQuestion: Question = {
     id: current.questionId,
     skill: current.skill,
@@ -1349,9 +1406,7 @@ function MistakeClearanceRunner({
 
       <QuestionMediaBlock
         question={virtualQuestion}
-        showStudyMaterial={true}
-        studyNotes={currentTopicResources.studyNotes}
-        studyLinks={currentTopicResources.links}
+        showStudyMaterial={false}
       />
 
       <h2
@@ -1394,7 +1449,6 @@ function MistakeClearanceRunner({
         ))}
       </fieldset>
 
-      {/* Explanation stays hidden until the student submits a retry attempt */}
       {feedback && (
         <div
           role="status"
@@ -1412,9 +1466,6 @@ function MistakeClearanceRunner({
           >
             {feedback.message}
           </strong>
-          <p style={{ marginTop: '6px', fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-            <strong>Explanation:</strong> {current.explanation}
-          </p>
         </div>
       )}
 

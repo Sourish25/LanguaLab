@@ -2313,6 +2313,8 @@ textarea.field-control {
 dialog.modal-dialog {
   margin: auto;
   max-width: min(560px, calc(100dvw - 2rem));
+  max-height: min(85dvh, 720px);
+  overflow-y: auto;
   width: 100%;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-card);
@@ -2871,4 +2873,133 @@ dialog.modal-dialog::backdrop {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.assigned-students-roster-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+
+.assigned-student-roster-btn {
+  width: 100%;
+  text-align: left;
+  padding: 16px 18px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 72px;
+  cursor: pointer;
+}
+
+.assigned-student-roster-btn:hover {
+  border-color: var(--accent-lime);
+  background: var(--bg-card);
+}
+
+.assigned-student-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assigned-student-name {
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.assigned-student-id {
+  font-size: 0.84rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.student-detail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+
+.student-skill-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.student-assignments-btn-wrap {
+  display: flex;
+  align-items: stretch;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-control);
+}
+
+.student-detail-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-pill);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.student-detail-tab-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--text-muted);
+}
+
+.student-detail-tab-btn.is-active {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+  border-color: var(--accent-lime);
+}
+
+.student-detail-tab-btn.is-assignments-btn {
+  background: var(--bg-card-hover);
+}
+
+.student-detail-tab-btn.is-assignments-btn.is-active {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+  border-color: var(--accent-lime);
+}
+
+.student-detail-tab-badge {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+@media (max-width: 768px) {
+  .student-assignments-btn-wrap {
+    padding-left: 0;
+    border-left: 0;
+    padding-top: 10px;
+    border-top: 2px solid var(--border-control);
+    width: 100%;
+  }
+
+  .student-detail-tab-btn.is-assignments-btn {
+    width: 100%;
+    justify-content: center;
+  }
 }

@@ -123,7 +123,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     expect(within(rail).queryByRole('button', { name: /Mistake Vault/i })).not.toBeInTheDocument();
   });
 
-  it('computes Writing and Speaking proficiency levels accurately out of 4 without altering computeSkillLevels contract', () => {
+  it('computes Writing and Speaking proficiency levels accurately out of 3 starting at Level 1 without altering computeSkillLevels contract', () => {
     const base = createInitialState();
     expect(computeSkillLevels(base)).toHaveLength(4);
 
@@ -136,7 +136,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
       'writing',
       'speaking',
     ]);
-    expect(cardsInitial.every((c) => c.level === 0)).toBe(true);
+    expect(cardsInitial.every((c) => c.level === 1 && c.maxLevel === 3 && c.levelCompletionPercent === 0)).toBe(true);
 
     const progressedState = {
       ...base,
@@ -204,8 +204,10 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     };
 
     const cardsAfter = computeAllSkillCards(progressedState);
-    expect(cardsAfter.find((c) => c.skill === 'writing')?.level).toBe(4);
-    expect(cardsAfter.find((c) => c.skill === 'speaking')?.level).toBe(4);
+    expect(cardsAfter.find((c) => c.skill === 'writing')?.level).toBe(3);
+    expect(cardsAfter.find((c) => c.skill === 'writing')?.levelCompletionPercent).toBe(100);
+    expect(cardsAfter.find((c) => c.skill === 'speaking')?.level).toBe(3);
+    expect(cardsAfter.find((c) => c.skill === 'speaking')?.levelCompletionPercent).toBe(100);
   });
 
   it('toggles sound effects preference and triggers Web Audio oscillators only when enabled', async () => {
@@ -364,17 +366,25 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
       within(teacherNav)
         .getAllByRole('button')
         .map((b) => b.textContent?.replace(/\d+/g, '').trim()),
-    ).toEqual(['Home', 'Assigned Students', 'Set Question', 'Set Assignment']);
+    ).toEqual([
+      'Home',
+      'Assigned Students',
+      'Set Question',
+      'Set Assignment',
+      'Bulk Upload',
+      'Question Bank',
+    ]);
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.click(within(teacherNav).getByRole('button', { name: /Question Bank/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
     expect(screen.getByText(/Integrity Flagged/i)).toBeInTheDocument();
 
     await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
+    await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
     expect(screen.getByText(/1 tab switch\(es\)/i)).toBeInTheDocument();
-    const stu1Card = screen.getByText('Demo Student').closest('article') as HTMLElement;
-    expect(within(stu1Card).getByText('Writing: 0/4')).toBeInTheDocument();
-    expect(within(stu1Card).getByText('Speaking: 0/4')).toBeInTheDocument();
+    const skillNav = screen.getByRole('group', { name: /Skill and assignment views for STU-00001-1-1/i });
+    expect(within(skillNav).getByRole('button', { name: /^Writing\s*0%$/i })).toBeInTheDocument();
+    expect(within(skillNav).getByRole('button', { name: /^Speaking\s*0%$/i })).toBeInTheDocument();
   });
 
   it('flags automated rapid pacing and non-keystroke bulk writing entries cleanly', () => {

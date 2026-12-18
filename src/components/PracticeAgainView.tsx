@@ -276,17 +276,19 @@ export function PracticeAgainView({
                       <strong>
                         Listening Clip: {mistake.youtube.title} ({mistake.youtube.channel})
                       </strong>
-                      {parsedYt && (
-                        <a
-                          href={parsedYt.watchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Open YouTube Video
-                        </a>
-                      )}
                     </div>
+                    {parsedYt && (
+                      <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
+                        <iframe
+                          src={parsedYt.embedUrl}
+                          title={`Listening lesson: ${mistake.youtube.title}`}
+                          loading="lazy"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -366,11 +368,6 @@ export function PracticeAgainView({
                       >
                         {feedback.message}
                       </strong>
-                      {isCleared && (
-                        <p style={{ marginTop: '6px', fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                          <strong>Logic / Concept:</strong> {mistake.explanation}
-                        </p>
-                      )}
                     </div>
                   )}
 

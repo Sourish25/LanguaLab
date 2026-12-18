@@ -25,6 +25,11 @@ export interface WritingViewProps {
   submissions: WritingSubmission[];
   classroomName: string;
   deadlineDueDate?: string;
+  liveAssignment?: {
+    assignmentId: string;
+    title: string;
+    liveEndsAt: string;
+  } | null;
   searchQuery?: string;
   initialPracticing?: boolean;
   onBackToHome?: () => void;
@@ -42,6 +47,7 @@ export function WritingView({
   submissions,
   classroomName,
   deadlineDueDate,
+  liveAssignment = null,
   searchQuery = '',
   initialPracticing = false,
   onBackToHome,
@@ -61,6 +67,21 @@ export function WritingView({
   const blockedPasteRef = useRef<number>(0);
   const isComposingRef = useRef<boolean>(false);
   const [integrityNotice, setIntegrityNotice] = useState<string | null>(null);
+  const [liveAutoNotice, setLiveAutoNotice] = useState<string | null>(null);
+  const liveAutoHandledRef = useRef(false);
+
+  const liveEndMs = useMemo(() => {
+    if (!liveAssignment?.liveEndsAt) return null;
+    const parsed = new Date(liveAssignment.liveEndsAt).getTime();
+    return Number.isFinite(parsed) ? parsed : null;
+  }, [liveAssignment?.liveEndsAt]);
+  const liveExpired = liveEndMs !== null && nowMs >= liveEndMs;
+  const liveRemainingMs = liveEndMs !== null ? Math.max(0, liveEndMs - nowMs) : null;
+
+  useEffect(() => {
+    liveAutoHandledRef.current = false;
+    setLiveAutoNotice(null);
+  }, [liveAssignment?.assignmentId, liveAssignment?.liveEndsAt]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -116,12 +137,13 @@ export function WritingView({
       sessionStartRef.current = now;
       setNowMs(now);
     }
-    if (!selectedPrompt || !isPracticing) return;
+    if (!selectedPrompt || (!isPracticing && liveEndMs === null)) return;
+    if (liveEndMs !== null && nowMs >= liveEndMs) return;
     const timerId = window.setInterval(() => {
       setNowMs(Date.now());
     }, 500);
     return () => window.clearInterval(timerId);
-  }, [selectedPrompt?.id, isPracticing]);
+  }, [selectedPrompt?.id, isPracticing, liveEndMs, nowMs]);
 
   const handleSelectPrompt = (promptId: string) => {
     if (promptId === selectedPromptId) return;
@@ -180,6 +202,11 @@ export function WritingView({
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedPrompt) return;
+    if (liveEndMs !== null && Date.now() >= liveEndMs) {
+      playSound('error');
+      setSubmitError('Live assignment time has ended.');
+      return;
+    }
     setSubmitError(null);
 
     const isBulkInsertion = burstInsertionsRef.current > 0 && keystrokesRef.current === 0;
@@ -227,6 +254,67 @@ export function WritingView({
     sessionStartRef.current = now;
     setNowMs(now);
   };
+
+  const latestLiveStateRef = useRef({
+    isPracticing,
+    selectedPrompt,
+    draftText,
+    onSubmitWriting,
+    liveAssignment,
+  });
+  latestLiveStateRef.current = {
+    isPracticing,
+    selectedPrompt,
+    draftText,
+    onSubmitWriting,
+    liveAssignment,
+  };
+
+  useEffect(() => {
+    if (liveEndMs === null || nowMs < liveEndMs || liveAutoHandledRef.current) return;
+    liveAutoHandledRef.current = true;
+    const latest = latestLiveStateRef.current;
+    const titleLabel = latest.liveAssignment?.title ? ` "${latest.liveAssignment.title}"` : '';
+    if (latest.isPracticing && latest.selectedPrompt && latest.draftText.trim().length > 0) {
+      const timeSpentMs = Math.max(0, Date.now() - sessionStartRef.current);
+      const wc = countWords(latest.draftText);
+      const authorshipReport = evaluateWritingAuthorship(
+        {
+          typedKeystrokes: keystrokesRef.current,
+          burstInsertions: burstInsertionsRef.current,
+          blockedPasteAttempts: blockedPasteRef.current,
+        },
+        wc,
+      );
+      const created = latest.onSubmitWriting({
+        prompt: latest.selectedPrompt,
+        responseText: latest.draftText,
+        timeSpentMs,
+        authorship: {
+          typedKeystrokes: keystrokesRef.current,
+          burstInsertions: burstInsertionsRef.current,
+          blockedPasteAttempts: blockedPasteRef.current,
+          flagged: authorshipReport.flagged,
+          summary: authorshipReport.summary,
+        },
+      });
+      playSound('success');
+      setLastSubmitted(created);
+      setDraftText('');
+      setIntegrityNotice(null);
+      setSubmitError(null);
+      keystrokesRef.current = 0;
+      burstInsertionsRef.current = 0;
+      blockedPasteRef.current = 0;
+      setIsPracticing(false);
+      setLiveAutoNotice(
+        `Live assignment${titleLabel} time ended. Your written response was automatically submitted.`,
+      );
+    } else {
+      setIsPracticing(false);
+      setLiveAutoNotice(`Live assignment${titleLabel} time ended.`);
+    }
+  }, [liveEndMs, nowMs]);
 
   const submissionsByPrompt = useMemo(() => {
     const map = new Map<string, number>();
@@ -345,8 +433,11 @@ export function WritingView({
               <SkillIcon skill="writing" size={19} />
             </div>
             <h1>Writing Practice</h1>
+            <span className="status-tag status-tag-neutral">
+              Level {writingAnalytics.level}/{writingAnalytics.maxLevel}
+            </span>
             <span className="status-tag status-tag-passed">
-              {writingAnalytics.completionPercent}% Complete
+              {writingAnalytics.levelCompletionPercent}% of Level {writingAnalytics.level} Complete
             </span>
           </div>
           <p className="page-subtitle">
@@ -354,14 +445,23 @@ export function WritingView({
           </p>
         </div>
         <div className="row-wrap">
+          {liveAssignment && liveRemainingMs !== null && !liveExpired && (
+            <span
+              data-testid="live-writing-timer"
+              className="status-tag status-tag-blocked"
+              style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
+            >
+              Live Time Left: {formatTimerClock(liveRemainingMs)}
+            </span>
+          )}
           {!isPracticing ? (
             <button
               type="button"
               className="btn btn-primary"
-              disabled={prompts.length === 0}
+              disabled={prompts.length === 0 || liveExpired}
               onClick={() => handleStartPractice()}
             >
-              Practice Writing
+              {liveExpired ? 'Live Window Ended' : 'Practice Writing'}
             </button>
           ) : (
             <button
@@ -389,6 +489,12 @@ export function WritingView({
         </div>
       </div>
 
+      {liveAutoNotice && (
+        <p role="status" className="alert-inline-pass">
+          {liveAutoNotice}
+        </p>
+      )}
+
       {!isPracticing ? (
         <>
           <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
@@ -414,17 +520,16 @@ export function WritingView({
               );
             })()}
             <span className="bento-total-readout">
-              <strong>{writingAnalytics.completedTopics}</strong> / {writingAnalytics.totalTopics} topics (
-              {writingAnalytics.completionPercent}%)
+              <strong>Level {writingAnalytics.level}/{writingAnalytics.maxLevel}: {writingAnalytics.levelCompletedCount}/{writingAnalytics.levelTotalCount}</strong> ({writingAnalytics.levelCompletionPercent}%) · Overall {writingAnalytics.completedTopics}/{writingAnalytics.totalTopics}
             </span>
           </div>
         </div>
 
         <progress
           className="skill-progress-bar skill-progress-bar-lg"
-          value={writingAnalytics.completionPercent}
+          value={writingAnalytics.levelCompletionPercent}
           max={100}
-          aria-label={`Writing completion ${writingAnalytics.completionPercent}%`}
+          aria-label={`Writing Level ${writingAnalytics.level} completion ${writingAnalytics.levelCompletionPercent}%`}
         />
       </section>
 
@@ -669,6 +774,7 @@ export function WritingView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        disabled={liveExpired}
                         onClick={() => handleStartPractice(prompt.id)}
                       >
                         Write Essay
@@ -842,7 +948,7 @@ export function WritingView({
                 )}
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <button type="submit" className="btn btn-primary">
+                  <button type="submit" className="btn btn-primary" disabled={liveExpired}>
                     Submit Writing Response
                   </button>
                   {draftText.length > 0 && (

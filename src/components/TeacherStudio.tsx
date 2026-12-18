@@ -4,14 +4,17 @@ import {
   getStudentsForTeacher,
   normalizeAccessId,
 } from '../domain/accessIds';
+import type {
+  SendTeacherAnnouncementPayload,
+  SendTeacherMessagePayload,
+} from '../domain/actions';
 import {
   exportQuestionsToJson,
   parseTeacherUpload,
   SAMPLE_CSV_TEMPLATE,
   type ImportParseResult,
 } from '../domain/importer';
-import { ACTIVE_SKILLS, ALL_SKILLS, SKILL_META } from '../domain/levels';
-import { countAvailableByDifficulty } from '../domain/picker';
+import { ACTIVE_SKILLS, ALL_SKILLS, getSkillLabel, SKILL_META } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import {
   dedupeStudyLinks,
@@ -25,6 +28,9 @@ import {
   extendDueDateByDays,
   formatDueDateLabel,
   formatDurationLabel,
+  formatLiveStartLabel,
+  formatTimerClock,
+  getLiveAssignmentWindow,
   isDueDateOverdue,
 } from '../domain/time';
 import {
@@ -81,6 +87,9 @@ export interface TeacherStudioProps {
   onAddSpeakingParagraph: (paragraph: SpeakingParagraph) => void;
   onRemoveSpeakingParagraph: (paragraphId: string) => void;
   onReviewSpeakingAttempt: (attemptId: string, feedback: string) => void;
+  onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
+  onSendTeacherAnnouncement: (payload: SendTeacherAnnouncementPayload) => number;
+  onRemoveTeacherMessage: (messageId: string) => void;
 }
 
 interface DraftSetQuestion {
@@ -114,12 +123,6 @@ function createEmptySetQuestion(): DraftSetQuestion {
     passageText: '',
   };
 }
-
-const TEACHER_TABS: readonly TeacherTab[] = [
-  'home',
-  'upload',
-  'bank',
-];
 
 const STAGE_LEVEL_LABELS: Record<Difficulty, string> = {
   easy: 'Foundation (Easy)',
@@ -176,6 +179,9 @@ export function TeacherStudio({
   onAddSpeakingParagraph,
   onRemoveSpeakingParagraph,
   onReviewSpeakingAttempt,
+  onSendTeacherMessage,
+  onSendTeacherAnnouncement,
+  onRemoveTeacherMessage,
 }: TeacherStudioProps) {
   const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
@@ -185,14 +191,12 @@ export function TeacherStudio({
   const [assignTopic, setAssignTopic] = useState('');
   const [assignDueDate, setAssignDueDate] = useState('');
   const [assignDescription, setAssignDescription] = useState('');
-  const [assignSkills, setAssignSkills] = useState<ActiveSkill[]>([...ACTIVE_SKILLS]);
-  const [sec1Diff, setSec1Diff] = useState<Difficulty>('easy');
-  const [sec2Diff, setSec2Diff] = useState<Difficulty>('medium');
-  const [sec3Diff, setSec3Diff] = useState<Difficulty>('hard');
-  const [sec1Count, setSec1Count] = useState(4);
-  const [sec2Count, setSec2Count] = useState(4);
-  const [sec3Count, setSec3Count] = useState(4);
+  const [assignSkills, setAssignSkills] = useState<AllSkill[]>([...ACTIVE_SKILLS]);
+  const [assignQuestionCount, setAssignQuestionCount] = useState(12);
   const [preventRepeat, setPreventRepeat] = useState(true);
+  const [assignIsLive, setAssignIsLive] = useState(false);
+  const [assignLiveStart, setAssignLiveStart] = useState('');
+  const [assignLiveDuration, setAssignLiveDuration] = useState('30');
   const [assignFeedback, setAssignFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [assignmentDueDrafts, setAssignmentDueDrafts] = useState<Record<string, string>>({});
   const [assignmentDueNotice, setAssignmentDueNotice] = useState<Record<string, string>>({});
@@ -354,18 +358,15 @@ export function TeacherStudio({
   const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || sourceFilter !== 'all';
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  const bankCapacity = useMemo(
-    () => countAvailableByDifficulty(state.bank, assignSkills, [], false),
-    [state.bank, assignSkills],
+  const selectedMcqSkills = useMemo(
+    () => assignSkills.filter((s): s is ActiveSkill => s !== 'writing' && s !== 'speaking'),
+    [assignSkills],
   );
 
-  const requestedByDifficulty = useMemo(() => {
-    const totals: Record<Difficulty, number> = { easy: 0, medium: 0, hard: 0 };
-    totals[sec1Diff] += sec1Count;
-    totals[sec2Diff] += sec2Count;
-    totals[sec3Diff] += sec3Count;
-    return totals;
-  }, [sec1Diff, sec2Diff, sec3Diff, sec1Count, sec2Count, sec3Count]);
+  const availableMcqCount = useMemo(() => {
+    const allowed = new Set(selectedMcqSkills);
+    return state.bank.filter((q) => allowed.has(q.skill)).length;
+  }, [state.bank, selectedMcqSkills]);
 
   const knownTopics = useMemo(
     () => listKnownTopics({ topicMaterials: state.topicMaterials, bank: state.bank }),
@@ -411,28 +412,16 @@ export function TeacherStudio({
     return state.assignments.filter((a) => {
       if (a.createdBy !== 'teacher') return false;
       if (a.teacherId && normalizeAccessId(a.teacherId) !== normTeacher) return false;
-      if (
-        skillFilter !== 'all' &&
-        skillFilter !== 'writing' &&
-        skillFilter !== 'speaking' &&
-        !a.skills.includes(skillFilter)
-      ) {
+      if (skillFilter !== 'all' && !a.skills.includes(skillFilter)) {
         return false;
       }
-      if (
-        difficultyFilter !== 'all' &&
-        !a.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
-      ) {
-        return false;
-      }
-      if (sourceFilter === 'seed') return false;
       if (normalizedQuery) {
         const haystack = `${a.title} ${a.description} ${a.topic ?? ''} ${a.skills.join(' ')}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [state.assignments, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.assignments, currentTeacherId, skillFilter, normalizedQuery]);
 
   const teacherProgressionDeadlines = useMemo(() => {
     const normTeacher = normalizeAccessId(currentTeacherId);
@@ -440,6 +429,18 @@ export function TeacherStudio({
       (d) => !d.teacherId || normalizeAccessId(d.teacherId) === normTeacher,
     );
   }, [state.progressionDeadlines, currentTeacherId]);
+
+  const hasLiveTeacherAssignments = useMemo(
+    () => activeTab === 'distribute' && filteredAssignments.some((a) => Boolean(a.liveSchedule)),
+    [activeTab, filteredAssignments],
+  );
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!hasLiveTeacherAssignments) return;
+    setLiveNowMs(Date.now());
+    const id = window.setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasLiveTeacherAssignments]);
 
   const parsedPreviewYt = authorSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
 
@@ -525,30 +526,65 @@ export function TeacherStudio({
       return;
     }
     if (assignSkills.length === 0) {
-      setAssignFeedback({ ok: false, text: 'Select at least one skill to distribute.' });
+      setAssignFeedback({ ok: false, text: 'Select at least one skill to include.' });
       return;
     }
-    if (sec1Count + sec2Count + sec3Count <= 0) {
-      setAssignFeedback({ ok: false, text: 'Total questions across the 3 sections must be at least 1.' });
+    const hasMcq = selectedMcqSkills.length > 0;
+    const normalizedQuestionCount = Math.min(200, Math.max(0, Math.floor(assignQuestionCount)));
+    if (hasMcq && normalizedQuestionCount <= 0) {
+      setAssignFeedback({ ok: false, text: 'Number of questions must be at least 1.' });
       return;
+    }
+
+    let liveSchedulePayload: Assignment['liveSchedule'];
+    if (assignIsLive) {
+      const startMs = new Date(assignLiveStart.trim()).getTime();
+      if (!assignLiveStart.trim() || !Number.isFinite(startMs)) {
+        setAssignFeedback({
+          ok: false,
+          text: 'Enter a valid start date and time for the live assignment.',
+        });
+        return;
+      }
+      const parsedDuration = Math.floor(Number(assignLiveDuration));
+      if (!Number.isFinite(parsedDuration) || parsedDuration < 1 || parsedDuration > 480) {
+        setAssignFeedback({
+          ok: false,
+          text: 'Live assignment duration must be between 1 and 480 minutes.',
+        });
+        return;
+      }
+      liveSchedulePayload = {
+        startsAt: new Date(startMs).toISOString(),
+        durationMinutes: parsedDuration,
+      };
     }
 
     const cleanTopic = normalizeTopicName(assignTopic);
     const cleanDue = assignDueDate.trim();
+    const skillSummary = assignSkills.map((s) => getSkillLabel(s)).join(', ');
     const newAssignment: Assignment = {
       id: `teacher-assign-${Date.now()}`,
       title: assignTitle.trim(),
       description:
         assignDescription.trim() ||
-        `Teacher-published 3-section assignment (Section 1: ${sec1Count} Qs, Section 2: ${sec2Count} Qs, Section 3: ${sec3Count} Qs).`,
+        (hasMcq
+          ? `Teacher-published assignment (${normalizedQuestionCount} Qs across ${skillSummary}).`
+          : `Teacher-published assignment (${skillSummary}).`),
       ...(cleanTopic ? { topic: cleanTopic } : {}),
       ...(cleanDue ? { dueDate: cleanDue } : {}),
+      ...(liveSchedulePayload ? { liveSchedule: liveSchedulePayload } : {}),
       skills: assignSkills,
-      sections: [
-        { sectionNumber: 1, label: 'Section 1', difficulty: sec1Diff, questionCount: sec1Count },
-        { sectionNumber: 2, label: 'Section 2', difficulty: sec2Diff, questionCount: sec2Count },
-        { sectionNumber: 3, label: 'Section 3', difficulty: sec3Diff, questionCount: sec3Count },
-      ],
+      sections: hasMcq
+        ? [
+            {
+              sectionNumber: 1,
+              label: 'Assignment Questions',
+              difficulty: 'mixed',
+              questionCount: normalizedQuestionCount,
+            },
+          ]
+        : [],
       createdBy: 'teacher',
       teacherId: currentTeacherId,
       teacherName: session.displayName,
@@ -562,9 +598,14 @@ export function TeacherStudio({
     setAssignTopic('');
     setAssignDueDate('');
     setAssignDescription('');
+    setAssignIsLive(false);
+    setAssignLiveStart('');
+    setAssignLiveDuration('30');
     setAssignFeedback({
       ok: true,
-      text: `Published "${newAssignment.title}" to Student Assignments across 3 difficulty sections.`,
+      text: liveSchedulePayload
+        ? `Published live assignment "${newAssignment.title}" (${formatLiveStartLabel(liveSchedulePayload.startsAt)}, ${liveSchedulePayload.durationMinutes} min).`
+        : `Published "${newAssignment.title}" to Student Assignments.`,
     });
   };
 
@@ -799,7 +840,7 @@ export function TeacherStudio({
     resetAuthorForm();
     setAuthorFeedback({
       ok: true,
-      text: `Added ${qSkill} (${qDifficulty}) question to the bank (topic: ${cleanTopic}). It is ready for 3-section distribution.`,
+      text: `Added ${qSkill} (${qDifficulty}) question to the bank (topic: ${cleanTopic}). It is ready for assignments and skill practice.`,
     });
   };
 
@@ -1095,20 +1136,6 @@ export function TeacherStudio({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleTabKeyDown = (event: React.KeyboardEvent, current: TeacherTab) => {
-    const idx = TEACHER_TABS.indexOf(current);
-    let nextIdx = idx;
-    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % TEACHER_TABS.length;
-    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + TEACHER_TABS.length) % TEACHER_TABS.length;
-    else if (event.key === 'Home') nextIdx = 0;
-    else if (event.key === 'End') nextIdx = TEACHER_TABS.length - 1;
-    else return;
-    event.preventDefault();
-    const nextTab = TEACHER_TABS[nextIdx];
-    onChangeTab(nextTab);
-    document.getElementById(`t-tab-${nextTab}`)?.focus();
-  };
-
   const downloadTextFile = (filename: string, content: string, mimeType: string) => {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -1279,11 +1306,6 @@ export function TeacherStudio({
     );
   }, [state.speakingAttempts, assignedStudentIdSet, normalizedQuery]);
 
-  const totalBankCount =
-    state.bank.length +
-    (state.writingPrompts ?? []).length +
-    (state.speakingParagraphs ?? []).length;
-
   const isEditing = editingQuestionId !== null;
 
   return (
@@ -1313,34 +1335,38 @@ export function TeacherStudio({
             </select>
           </label>
 
-          <label className="filter-pill-wrap" htmlFor="teacher-filter-difficulty">
-            <span className="filter-pill-prefix">Difficulty:</span>
-            <select
-              id="teacher-filter-difficulty"
-              className="filter-pill-select"
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
-            >
-              <option value="all">All</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </label>
+          {activeTab === 'bank' && (
+            <>
+              <label className="filter-pill-wrap" htmlFor="teacher-filter-difficulty">
+                <span className="filter-pill-prefix">Difficulty:</span>
+                <select
+                  id="teacher-filter-difficulty"
+                  className="filter-pill-select"
+                  value={difficultyFilter}
+                  onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
+                >
+                  <option value="all">All</option>
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+              </label>
 
-          <label className="filter-pill-wrap" htmlFor="teacher-filter-source">
-            <span className="filter-pill-prefix">Source:</span>
-            <select
-              id="teacher-filter-source"
-              className="filter-pill-select"
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value as 'all' | 'seed' | 'teacher')}
-            >
-              <option value="all">All</option>
-              <option value="seed">Core Seed</option>
-              <option value="teacher">Teacher</option>
-            </select>
-          </label>
+              <label className="filter-pill-wrap" htmlFor="teacher-filter-source">
+                <span className="filter-pill-prefix">Source:</span>
+                <select
+                  id="teacher-filter-source"
+                  className="filter-pill-select"
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value as 'all' | 'seed' | 'teacher')}
+                >
+                  <option value="all">All</option>
+                  <option value="seed">Core Seed</option>
+                  <option value="teacher">Teacher</option>
+                </select>
+              </label>
+            </>
+          )}
 
           <button
             type="button"
@@ -1356,62 +1382,11 @@ export function TeacherStudio({
       </div>
 
       <section className="panel-card scroll-reveal" aria-label="Teacher Classroom Studio Workspace">
-        <div className="tablist-bar" role="tablist" aria-label="Teacher Classroom Sections">
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-home"
-            aria-controls="t-panel-home"
-            className="tab-btn"
-            aria-selected={activeTab === 'home'}
-            tabIndex={activeTab === 'home' || !TEACHER_TABS.includes(activeTab) ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'home')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('home');
-            }}
-          >
-            Home
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-upload"
-            aria-controls="t-panel-upload"
-            className="tab-btn"
-            aria-selected={activeTab === 'upload'}
-            tabIndex={activeTab === 'upload' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'upload')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('upload');
-            }}
-          >
-            Bulk Upload (CSV / JSON)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-bank"
-            aria-controls="t-panel-bank"
-            className="tab-btn"
-            aria-selected={activeTab === 'bank'}
-            tabIndex={activeTab === 'bank' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'bank')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('bank');
-            }}
-          >
-            Question Bank ({totalBankCount})
-          </button>
-        </div>
-
         {activeTab === 'home' && (
           <div
             id="t-panel-home"
-            role="tabpanel"
-            aria-labelledby="t-tab-home"
+            role="region"
+            aria-label="Teacher Home"
             className="stack-lg"
           >
             <section
@@ -1431,16 +1406,6 @@ export function TeacherStudio({
                       Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      onChangeTab('upload');
-                    }}
-                  >
-                    Bulk Upload (CSV / JSON)
-                  </button>
                 </div>
 
                 <div className="teacher-skill-grid">
@@ -1495,10 +1460,7 @@ export function TeacherStudio({
                 data-teacher-editor="true"
                 style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
               >
-                <h2>Distribute Questions Across 3 Sections</h2>
-                <p className="muted-copy">
-                  Allocate question counts across 3 difficulty sections, optionally set a topic and due date, and publish directly to your students.
-                </p>
+                <h2>Set Assignment</h2>
 
                 <div className="field-group">
                   <label htmlFor="teacher-assign-title">Assignment Title</label>
@@ -1574,7 +1536,7 @@ export function TeacherStudio({
                 >
                   <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included</legend>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
-                    {ACTIVE_SKILLS.map((skill) => (
+                    {ALL_SKILLS.map((skill) => (
                       <label
                         key={skill}
                         style={{
@@ -1588,116 +1550,148 @@ export function TeacherStudio({
                         <input
                           type="checkbox"
                           checked={assignSkills.includes(skill)}
-                          onChange={() =>
-                            setAssignSkills((prev) =>
-                              prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
-                            )
-                          }
+                          onChange={() => {
+                            setAssignFeedback(null);
+                            setAssignSkills((prev) => {
+                              const next = prev.includes(skill)
+                                ? prev.filter((s) => s !== skill)
+                                : [...prev, skill];
+                              return ALL_SKILLS.filter((s) => next.includes(s));
+                            });
+                          }}
                           style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
                         />
-                        <span>{SKILL_META[skill].label}</span>
+                        <span>{getSkillLabel(skill)}</span>
                       </label>
                     ))}
                   </div>
                 </fieldset>
 
-                {[
-                  {
-                    num: 1,
-                    diff: sec1Diff,
-                    setDiff: setSec1Diff,
-                    count: sec1Count,
-                    setCount: setSec1Count,
-                  },
-                  {
-                    num: 2,
-                    diff: sec2Diff,
-                    setDiff: setSec2Diff,
-                    count: sec2Count,
-                    setCount: setSec2Count,
-                  },
-                  {
-                    num: 3,
-                    diff: sec3Diff,
-                    setDiff: setSec3Diff,
-                    count: sec3Count,
-                    setCount: setSec3Count,
-                  },
-                ].map((sec) => {
-                  const maxAvail = bankCapacity[sec.diff].total;
-                  const combinedRequested = requestedByDifficulty[sec.diff];
-                  const overCap = combinedRequested > maxAvail;
-                  return (
-                    <div
-                      key={sec.num}
-                      className="responsive-two-col"
-                      style={{
-                        padding: '14px',
-                        borderRadius: 'var(--radius-control)',
-                        background: 'var(--bg-card-hover)',
-                        border: `1px solid ${overCap ? 'var(--accent-orange)' : 'var(--border-subtle)'}`,
+                {selectedMcqSkills.length > 0 && (
+                  <div className="field-group">
+                    <label htmlFor="teacher-assign-count">Number of Questions</label>
+                    <input
+                      id="teacher-assign-count"
+                      type="number"
+                      min={0}
+                      max={200}
+                      className="field-control"
+                      value={assignQuestionCount}
+                      onChange={(e) => {
+                        setAssignFeedback(null);
+                        setAssignQuestionCount(
+                          Math.min(200, Math.max(0, Math.floor(Number(e.target.value) || 0))),
+                        );
                       }}
-                    >
-                      <div className="field-group">
-                        <label htmlFor={`t-sec-${sec.num}-diff`}>Section {sec.num} Difficulty</label>
-                        <select
-                          id={`t-sec-${sec.num}-diff`}
-                          className="field-control"
-                          value={sec.diff}
-                          onChange={(e) => sec.setDiff(e.target.value as Difficulty)}
-                        >
-                          <option value="easy">Easy (Bank: {bankCapacity.easy.total})</option>
-                          <option value="medium">Medium (Bank: {bankCapacity.medium.total})</option>
-                          <option value="hard">Hard (Bank: {bankCapacity.hard.total})</option>
-                        </select>
-                      </div>
-                      <div className="field-group">
-                        <label htmlFor={`t-sec-${sec.num}-count`}>Section {sec.num} Questions</label>
-                        <input
-                          id={`t-sec-${sec.num}-count`}
-                          type="number"
-                          min={0}
-                          max={200}
-                          className="field-control"
-                          value={sec.count}
-                          onChange={(e) => sec.setCount(Math.max(0, Number(e.target.value) || 0))}
-                        />
-                      </div>
-                      {overCap && (
-                        <p
-                          style={{
-                            gridColumn: '1 / -1',
-                            color: 'var(--accent-orange-text)',
-                            fontSize: '0.84rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Total {sec.diff} questions requested across sections ({combinedRequested}) exceeds the{' '}
-                          {maxAvail} matching {sec.diff} question(s) currently in the bank. Upload more questions later
-                          or lower the count.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+                    />
+                    <span className="field-hint">
+                      Available in bank for selected skills: {availableMcqCount} question(s)
+                    </span>
+                    {assignQuestionCount > availableMcqCount && (
+                      <p
+                        style={{
+                          color: 'var(--accent-orange-text)',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Requested questions ({assignQuestionCount}) exceeds the {availableMcqCount} matching
+                        question(s) currently in the bank. Upload more questions later or lower the count.
+                      </p>
+                    )}
+                  </div>
+                )}
 
-                <label
+                {selectedMcqSkills.length > 0 && (
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      minBlockSize: '44px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={preventRepeat}
+                      onChange={(e) => setPreventRepeat(e.target.checked)}
+                      style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
+                    />
+                    <span>Enforce zero repetition across student attempts</span>
+                  </label>
+                )}
+
+                <div
                   style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    minBlockSize: '44px',
-                    cursor: 'pointer',
+                    padding: '14px',
+                    borderRadius: 'var(--radius-control)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
                   }}
                 >
-                  <input
-                    type="checkbox"
-                    checked={preventRepeat}
-                    onChange={(e) => setPreventRepeat(e.target.checked)}
-                    style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
-                  />
-                  <span>Enforce zero repetition across student attempts</span>
-                </label>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      minBlockSize: '36px',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={assignIsLive}
+                      onChange={(e) => {
+                        setAssignFeedback(null);
+                        setAssignIsLive(e.target.checked);
+                      }}
+                      style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
+                    />
+                    <span>Set as Live Assignment (specific start time &amp; duration)</span>
+                  </label>
+
+                  {assignIsLive && (
+                    <div className="responsive-two-col">
+                      <div className="field-group">
+                        <label htmlFor="teacher-assign-live-start">Live Start Date &amp; Time</label>
+                        <input
+                          id="teacher-assign-live-start"
+                          type="datetime-local"
+                          className="field-control"
+                          value={assignLiveStart}
+                          onChange={(e) => {
+                            setAssignFeedback(null);
+                            setAssignLiveStart(e.target.value);
+                          }}
+                          required
+                        />
+                      </div>
+                      <div className="field-group">
+                        <label htmlFor="teacher-assign-live-duration">Duration (Minutes)</label>
+                        <input
+                          id="teacher-assign-live-duration"
+                          type="number"
+                          min={1}
+                          max={480}
+                          className="field-control"
+                          value={assignLiveDuration}
+                          onChange={(e) => {
+                            setAssignFeedback(null);
+                            setAssignLiveDuration(e.target.value);
+                          }}
+                          required
+                        />
+                        <span className="field-hint">
+                          Students can only start during the live window; responses auto-submit when time ends.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {assignFeedback && (
                   <p
@@ -1710,7 +1704,9 @@ export function TeacherStudio({
 
                 <div>
                   <button type="submit" className="btn btn-primary">
-                    Publish 3-Section Assignment ({sec1Count + sec2Count + sec3Count} Total Qs)
+                    {selectedMcqSkills.length > 0
+                      ? `Publish Assignment (${assignQuestionCount} Total Qs)`
+                      : 'Publish Assignment'}
                   </button>
                 </div>
               </form>
@@ -1725,12 +1721,12 @@ export function TeacherStudio({
                   <div className="empty-state-box">
                     <h3>No Assignments Published Yet</h3>
                     <p className="muted-copy">
-                      {hasActiveFilters || normalizedQuery
-                        ? 'Adjust your search query or header filter pills to view distributed assignments.'
-                        : 'Use the form on the left to publish your first 3-section assignment.'}
+                      {skillFilter !== 'all' || normalizedQuery
+                        ? 'Adjust your search query or skill filter pill to view distributed assignments.'
+                        : 'Use the form on the left to publish your first assignment.'}
                     </p>
-                    {hasActiveFilters && (
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                    {skillFilter !== 'all' && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSkillFilter('all')}>
                         Reset Filters
                       </button>
                     )}
@@ -1740,6 +1736,8 @@ export function TeacherStudio({
                     const dueDraft = assignmentDueDrafts[a.id] ?? a.dueDate ?? '';
                     const dueLabel = formatDueDateLabel(a.dueDate);
                     const overdue = Boolean(dueLabel) && isDueDateOverdue(a.dueDate);
+                    const liveWin = getLiveAssignmentWindow(a.liveSchedule, liveNowMs);
+                    const liveStartLabel = formatLiveStartLabel(a.liveSchedule?.startsAt);
                     return (
                       <article
                         key={a.id}
@@ -1764,6 +1762,23 @@ export function TeacherStudio({
                         >
                           <strong>{a.title}</strong>
                           <div className="row-wrap">
+                            {liveWin && (
+                              <span
+                                className={`status-tag ${
+                                  liveWin.phase === 'live'
+                                    ? 'status-tag-passed'
+                                    : liveWin.phase === 'upcoming'
+                                      ? 'status-tag-neutral'
+                                      : 'status-tag-blocked'
+                                }`}
+                              >
+                                {liveWin.phase === 'live'
+                                  ? `Live Now · ${formatTimerClock(liveWin.msRemaining)} left`
+                                  : liveWin.phase === 'upcoming'
+                                    ? `Live: ${liveStartLabel ?? 'Scheduled'} (${liveWin.durationMinutes} min)`
+                                    : `Live Ended (${liveWin.durationMinutes} min)`}
+                              </span>
+                            )}
                             {dueLabel ? (
                               <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
                                 Due: {dueLabel}
@@ -1779,13 +1794,30 @@ export function TeacherStudio({
                         </div>
                         <div className="mistake-meta-strip">
                           <span className="meta-label">
-                            Skills: {a.skills.map((s) => SKILL_META[s].label).join(', ')}
+                            Skills: {a.skills.map((s) => getSkillLabel(s)).join(', ')}
                           </span>
                           {a.topic && <span className="meta-label">Topic: {a.topic}</span>}
                         </div>
-                        <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                          {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
-                        </p>
+                        {(() => {
+                          const totalQs = a.sections.reduce((acc, s) => acc + s.questionCount, 0);
+                          const isMultiSection =
+                            a.sections.length > 1 && a.sections.every((s) => s.difficulty !== 'mixed');
+                          if (isMultiSection) {
+                            return (
+                              <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                                {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+                              </p>
+                            );
+                          }
+                          if (totalQs > 0) {
+                            return (
+                              <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                                {totalQs} Question{totalQs === 1 ? '' : 's'}
+                              </p>
+                            );
+                          }
+                          return null;
+                        })()}
                         {a.createdBy === 'teacher' && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -3228,14 +3260,27 @@ export function TeacherStudio({
         {activeTab === 'upload' && (
           <div
             id="t-panel-upload"
-            role="tabpanel"
-            aria-labelledby="t-tab-upload"
+            role="region"
+            aria-label="Bulk Upload"
             data-teacher-editor="true"
             style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
           >
+            <div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  onChangeTab('home');
+                }}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>Back to Teacher Home</span>
+              </button>
+            </div>
             <h2>Bulk Upload Questions (CSV or JSON)</h2>
             <p className="muted-copy">
-              Upload spreadsheet packs exported as CSV or JSON to expand your 3-section question bank at any time.
+              Upload spreadsheet packs exported as CSV or JSON to expand your question bank at any time.
             </p>
 
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
@@ -3418,10 +3463,23 @@ export function TeacherStudio({
         {activeTab === 'bank' && (
           <div
             id="t-panel-bank"
-            role="tabpanel"
-            aria-labelledby="t-tab-bank"
+            role="region"
+            aria-label="Question Bank"
             style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
+            <div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  onChangeTab('home');
+                }}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>Back to Teacher Home</span>
+              </button>
+            </div>
             {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 0 ? (
               <div className="empty-state-box">
                 <h3>No Questions Match Current Filters</h3>
@@ -3893,6 +3951,9 @@ export function TeacherStudio({
               state={state}
               session={session}
               searchQuery={searchQuery}
+              onSendTeacherMessage={onSendTeacherMessage}
+              onSendTeacherAnnouncement={onSendTeacherAnnouncement}
+              onRemoveTeacherMessage={onRemoveTeacherMessage}
             />
           </div>
         )}

@@ -211,7 +211,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     await user.click(screen.getByRole('button', { name: /Insert Question Set to Bank \(2 Qs\)/i }));
     expect(screen.getByText(/Inserted 2 question\(s\) for topic "Modal Verbs Mastery"/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(106\)/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank 106/i }));
     expect(screen.getAllByText('Modal Verbs Mastery').length).toBeGreaterThanOrEqual(2);
     expectNoEmDashesInUi();
 
@@ -238,20 +238,33 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Mistakes/i }));
 
-    expect(screen.getByRole('heading', { name: /Practice & Study Material by Mistake Topic/i })).toBeInTheDocument();
+    // Mistakes tab shows all 6 skills with current level & % completion, wrong questions ABOVE, and study material AT THE BOTTOM
+    const mistakesSkillsSection = screen.getByRole('region', { name: /All 6 skills in Mistakes/i });
+    for (const skName of ['Grammar', 'Vocabulary', 'Listening', 'Reading', 'Writing', 'Speaking']) {
+      expect(within(mistakesSkillsSection).getByText(skName)).toBeInTheDocument();
+    }
+    expect(within(mistakesSkillsSection).getAllByText(/Level 1\/3/i)).toHaveLength(6);
+
+    const studyHubHeading = screen.getByRole('heading', { name: /Practice & Study Material by Mistake Topic/i });
+    expect(studyHubHeading).toBeInTheDocument();
     expect(screen.getByText(/Topic: Modal Verbs Mastery/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Modals always pair with a bare infinitive without -s\./i).length).toBeGreaterThan(0);
-    expect(screen.getByRole('link', { name: /Watch Video/i })).toHaveAttribute(
-      'href',
-      'https://www.youtube.com/watch?v=XakoA2D0Okw',
-    );
+
+    // YouTube video plays on our site via iframe without redirecting to youtube.com; non-YouTube study material link stays available
+    expect(screen.queryByRole('link', { name: /Watch Video/i })).not.toBeInTheDocument();
+    const topicIframe = screen.getByTitle(/Topic lesson: Modal Verbs Video Lesson/i);
+    expect(topicIframe.tagName).toBe('IFRAME');
+    expect(topicIframe.getAttribute('src')).toContain('https://www.youtube-nocookie.com/embed/XakoA2D0Okw');
     expect(screen.getByRole('link', { name: /Open Material/i })).toHaveAttribute(
       'href',
       'https://learnenglish.britishcouncil.org/grammar',
     );
 
-    // Mistakes tab shows incorrect answer, correct answer, logic/concept, and material to improve (no reminder section)
+    // Wrong question card appears ABOVE the study material section
     const firstCard = document.querySelector('.mistake-card') as HTMLElement;
+    expect(
+      firstCard.compareDocumentPosition(studyHubHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(firstCard.textContent).toContain('Your Answer (Incorrect): B. cans');
     expect(firstCard.textContent).toContain('Correct Answer: A. can');
     expect(firstCard.textContent).toContain('Modal auxiliaries never take third-person -s.');
@@ -439,7 +452,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     fireEvent.change(screen.getByLabelText(/Option D/i), { target: { value: 'Delta' } });
     await user.click(screen.getByRole('button', { name: /Insert Question Set to Bank/i }));
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank/i }));
     const row = screen.getByText(/Multi-link question prompt check\?/i).closest('tr') as HTMLElement;
     await user.click(within(row).getByRole('button', { name: /^Edit$/i }));
 

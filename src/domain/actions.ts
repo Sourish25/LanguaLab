@@ -1,5 +1,7 @@
 import {
   allocateStudentsToTeacher,
+  DEMO_TEACHER_ID,
+  getStudentsForTeacher,
   hashPassword,
   issueTeacherAccount,
   normalizeAccessId,
@@ -39,6 +41,20 @@ import type {
   WritingSubmission,
 } from '../types/domain';
 import { countWords, evaluateSpeakingReadAloud } from './writingSpeaking';
+
+export function getMistakeWrongSelections(
+  mistake: Pick<MistakeRecord, 'lastWrongIndex' | 'wrongSelections'>,
+): Array<-1 | 0 | 1 | 2 | 3> {
+  const raw =
+    Array.isArray(mistake.wrongSelections) && mistake.wrongSelections.length > 0
+      ? mistake.wrongSelections
+      : [mistake.lastWrongIndex];
+  const valid = raw.filter(
+    (idx): idx is -1 | 0 | 1 | 2 | 3 =>
+      idx === -1 || idx === 0 || idx === 1 || idx === 2 || idx === 3,
+  );
+  return valid.length > 0 ? valid : [mistake.lastWrongIndex];
+}
 
 export function createEmptySkillStats(): Record<ActiveSkill, SkillProgressRecord> {
   return {
@@ -214,6 +230,7 @@ export function recordAssessmentSubmission(
       if (existing) {
         existing.attemptCount += 1;
         existing.lastWrongIndex = normalizedChoice;
+        existing.wrongSelections = [...getMistakeWrongSelections(existing), normalizedChoice];
         existing.topic = existing.topic || getQuestionTopic(question);
         if (studentIdNormalized && !existing.studentId) existing.studentId = studentIdNormalized;
         if (studentNameClean && !existing.studentName) existing.studentName = studentNameClean;
@@ -238,6 +255,7 @@ export function recordAssessmentSubmission(
           options: [...question.options],
           correctIndex: question.correctIndex,
           lastWrongIndex: normalizedChoice,
+          wrongSelections: [normalizedChoice],
           explanation: question.explanation,
           ...(question.studyNote ? { studyNote: question.studyNote } : {}),
           ...(question.topicLinks && question.topicLinks.length > 0
@@ -372,6 +390,7 @@ export function recordMistakeRetry(
       ...m,
       attemptCount: m.attemptCount + 1,
       lastWrongIndex: chosenIndex,
+      wrongSelections: [...getMistakeWrongSelections(m), chosenIndex],
       updatedAt: now,
     };
   });
@@ -929,6 +948,68 @@ export function markTeacherMessageRead(
     return { ...msg, readAt: now };
   });
   return changed ? { ...state, teacherMessages: nextMessages } : state;
+}
+
+export function markAllTeacherMessagesRead(
+  state: LanguaLabState,
+  studentId: string,
+): LanguaLabState {
+  const normStudent = normalizeAccessId(studentId);
+  if (!normStudent) return state;
+  const now = new Date().toISOString();
+  let changed = false;
+  const nextMessages = (state.teacherMessages ?? []).map((msg) => {
+    if (normalizeAccessId(msg.studentId) !== normStudent || msg.readAt) return msg;
+    changed = true;
+    return { ...msg, readAt: now };
+  });
+  return changed ? { ...state, teacherMessages: nextMessages } : state;
+}
+
+export interface SendTeacherAnnouncementPayload {
+  teacherId: string;
+  teacherName: string;
+  message: string;
+  assignmentId?: string;
+  assignmentTitle?: string;
+}
+
+export function sendTeacherAnnouncement(
+  state: LanguaLabState,
+  payload: SendTeacherAnnouncementPayload,
+): { nextState: LanguaLabState; sentCount: number } {
+  const normalizedTeacherId = normalizeAccessId(payload.teacherId) || DEMO_TEACHER_ID;
+  const cleanMessage = payload.message.trim();
+  if (!cleanMessage) return { nextState: state, sentCount: 0 };
+
+  const students = getStudentsForTeacher(state.accessIds, normalizedTeacherId);
+  if (students.length === 0) return { nextState: state, sentCount: 0 };
+
+  const now = new Date().toISOString();
+  const broadcastId = `tann-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const createdMessages: StudentTeacherMessage[] = students.map((student, idx) => {
+    const sid = normalizeAccessId(student.id);
+    return {
+      id: `${broadcastId}-${idx}`,
+      studentId: sid,
+      studentName: student.label || sid,
+      teacherId: normalizedTeacherId,
+      teacherName: payload.teacherName.trim() || 'Teacher',
+      kind: 'announcement',
+      message: cleanMessage,
+      ...(payload.assignmentId ? { assignmentId: payload.assignmentId } : {}),
+      ...(payload.assignmentTitle ? { assignmentTitle: payload.assignmentTitle } : {}),
+      createdAt: now,
+    };
+  });
+
+  return {
+    nextState: {
+      ...state,
+      teacherMessages: [...createdMessages, ...(state.teacherMessages ?? [])],
+    },
+    sentCount: createdMessages.length,
+  };
 }
 
 export function removeTeacherMessage(

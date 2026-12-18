@@ -3,6 +3,7 @@ import { playSound } from '../domain/soundFx';
 import type { StudentTab, TeacherTab, UserSession } from '../types/domain';
 import {
   AssessmentsIcon,
+  BankIcon,
   BellIcon,
   BrandSealIcon,
   ClassroomIcon,
@@ -13,6 +14,7 @@ import {
   SearchIcon,
   SignOutIcon,
   StudentsIcon,
+  UploadIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
@@ -50,6 +52,7 @@ export function HeaderNav({
   teacherTab = 'home',
   unresolvedMistakeCount,
   reminderCount,
+  teacherBankCount,
   teacherStudentCount,
   isTesting,
   searchQuery,
@@ -250,6 +253,36 @@ export function HeaderNav({
                     <AssessmentsIcon size={16} />
                     <span>Set Assignment</span>
                   </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'upload' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('upload');
+                    }}
+                  >
+                    <UploadIcon size={16} />
+                    <span>Bulk Upload</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'bank' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('bank');
+                    }}
+                  >
+                    <BankIcon size={16} />
+                    <span>Question Bank</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${teacherBankCount} questions in bank`}
+                    >
+                      {teacherBankCount}
+                    </span>
+                  </button>
                 </nav>
               ) : (
                 <div className="testing-session-pill" aria-label="Active workspace">
@@ -342,8 +375,8 @@ export function HeaderNav({
                 playSound('click');
                 onOpenReminders();
               }}
-              aria-label={`Open mistake reminders (${reminderCount} active)`}
-              title={`Mistake reminders (${reminderCount} active)`}
+              aria-label={`Open notifications (${reminderCount} unread)`}
+              title={`Teacher notifications (${reminderCount} unread)`}
             >
               <BellIcon size={17} />
               <span className={`notif-badge ${reminderCount === 0 ? 'is-zero' : ''}`}>

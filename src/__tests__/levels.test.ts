@@ -12,16 +12,17 @@ import {
 } from '../domain/levels';
 import { buildThreeSectionAssessment } from '../domain/picker';
 
-describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
-  it('starts all 4 active skills at 0 / 4 and excludes speaking and writing', () => {
+describe('Skill Levels (3 Levels: 1 -> 2 -> 3), Mistake Vault & Pass Gate', () => {
+  it('starts all 4 active skills at Level 1 / 3 (0% of Level 1) and excludes speaking and writing', () => {
     const state = createInitialState();
     const levels = computeSkillLevels(state);
 
     expect(levels).toHaveLength(4);
     expect(levels.map((l) => l.skill)).toEqual([...ACTIVE_SKILLS]);
     for (const level of levels) {
-      expect(level.maxLevel).toBe(4);
-      expect(level.level).toBe(0);
+      expect(level.maxLevel).toBe(3);
+      expect(level.level).toBe(1);
+      expect(level.levelCompletionPercent).toBe(0);
       expect(level.accuracyPercent).toBeNull();
     }
   });
@@ -79,7 +80,7 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
     expect(statusBeforeClear.blockingMistakes).toBe(1);
 
     const gramBefore = computeSkillLevels(sub.nextState).find((s) => s.skill === 'grammar')!;
-    expect(gramBefore.level).toBe(3);
+    expect(gramBefore.level).toBe(1);
     expect(gramBefore.unresolvedMistakes).toBe(1);
 
     const wrongRetry = recordMistakeRetry(
@@ -108,7 +109,8 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
     expect(statusAfterClear.blockingMistakes).toBe(0);
 
     const gramAfter = computeSkillLevels(goodRetry.nextState).find((s) => s.skill === 'grammar')!;
-    expect(gramAfter.level).toBe(4);
+    expect(gramAfter.level).toBe(1);
+    expect(gramAfter.levelCompletionPercent).toBe(Math.round((2 / 9) * 100));
     expect(gramAfter.unresolvedMistakes).toBe(0);
   });
 
@@ -128,13 +130,14 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
     expect(res.nextState.seenQuestionIds).toHaveLength(12);
   });
 
-  it('reaches Level 3 cleanly with 3 correct Hard questions and tracks custom attempt pass status', () => {
+  it('advances strictly Level 1 -> Level 2 (all Easy) -> Level 3 (all Medium) and tracks custom attempt pass status', () => {
     const initial = createInitialState();
     const hardVocab = initial.bank.filter((q) => q.skill === 'vocabulary' && q.difficulty === 'hard').slice(0, 3);
     const items = hardVocab.map((q) => ({ sectionNumber: 3 as const, question: q }));
     const answers: Record<string, number> = {};
     for (const item of items) answers[item.question.id] = item.question.correctIndex;
 
+    // Answering Hard questions alone must NOT skip Level 1 before Easy questions are completed
     const cleanSub = recordAssessmentSubmission(initial, {
       assignmentId: 'custom-hard-only',
       assignmentTitle: 'Hard Vocab Check',
@@ -143,10 +146,41 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
       answers,
     });
     const vocabLevel = computeSkillLevels(cleanSub.nextState).find((s) => s.skill === 'vocabulary')!;
-    expect(vocabLevel.level).toBe(3);
+    expect(vocabLevel.level).toBe(1);
+    expect(vocabLevel.levelCompletionPercent).toBe(0);
+
+    // Completing all Easy Vocabulary advances to Level 2 (0% of Medium)
+    const easyVocab = initial.bank.filter((q) => q.skill === 'vocabulary' && q.difficulty === 'easy');
+    const easyAnswers: Record<string, number> = {};
+    for (const q of easyVocab) easyAnswers[q.id] = q.correctIndex;
+    const afterEasyVocab = recordAssessmentSubmission(cleanSub.nextState, {
+      assignmentId: 'vocab-easy-all',
+      assignmentTitle: 'Vocab Easy All',
+      startedAt: '2026-02-01T10:02:00.000Z',
+      items: easyVocab.map((question) => ({ sectionNumber: 1 as const, question })),
+      answers: easyAnswers,
+    });
+    const vocabLevel2 = computeSkillLevels(afterEasyVocab.nextState).find((s) => s.skill === 'vocabulary')!;
+    expect(vocabLevel2.level).toBe(2);
+    expect(vocabLevel2.levelCompletionPercent).toBe(0);
+
+    // Completing all Medium Vocabulary advances to Level 3 (reflecting 3/8 Hard already completed = 38%)
+    const medVocab = initial.bank.filter((q) => q.skill === 'vocabulary' && q.difficulty === 'medium');
+    const medAnswers: Record<string, number> = {};
+    for (const q of medVocab) medAnswers[q.id] = q.correctIndex;
+    const afterMedVocab = recordAssessmentSubmission(afterEasyVocab.nextState, {
+      assignmentId: 'vocab-med-all',
+      assignmentTitle: 'Vocab Med All',
+      startedAt: '2026-02-01T10:04:00.000Z',
+      items: medVocab.map((question) => ({ sectionNumber: 2 as const, question })),
+      answers: medAnswers,
+    });
+    const vocabLevel3 = computeSkillLevels(afterMedVocab.nextState).find((s) => s.skill === 'vocabulary')!;
+    expect(vocabLevel3.level).toBe(3);
+    expect(vocabLevel3.levelCompletionPercent).toBe(Math.round((3 / 8) * 100));
 
     const missedQ = initial.bank.find((q) => q.id === 'gram-e-01')!;
-    const sub2 = recordAssessmentSubmission(cleanSub.nextState, {
+    const sub2 = recordAssessmentSubmission(afterMedVocab.nextState, {
       assignmentId: 'custom-drill-99',
       assignmentTitle: 'Custom Drill 99',
       startedAt: '2026-02-01T10:05:00.000Z',
@@ -186,16 +220,22 @@ describe('Skill Levels (out of 4), Mistake Vault & Pass Gate', () => {
     }).nextState;
 
     const gramCard = computeAllSkillCards(afterEasy).find((c) => c.skill === 'grammar')!;
+    expect(gramCard.level).toBe(2);
+    expect(gramCard.levelCompletionPercent).toBe(0);
     expect(gramCard.completedCount).toBe(9);
     expect(gramCard.totalCount).toBe(26);
     expect(gramCard.completionPercent).toBe(Math.round((9 / 26) * 100));
 
     const gramDetail = computeSkillDetailAnalytics(afterEasy, 'grammar');
+    expect(gramDetail.level).toBe(2);
     expect(gramDetail.tiers[0].isComplete).toBe(true);
     expect(gramDetail.tiers[1].unlocked).toBe(true);
     expect(gramDetail.tiers[1].isComplete).toBe(false);
     expect(gramDetail.tiers[2].unlocked).toBe(false);
     expect(gramDetail.activeTier?.difficulty).toBe('medium');
     expect(gramDetail.accuracyPercent).toBe(100);
+    const clausesTopic = gramDetail.topicBreakdowns.find((t) => t.topic === 'Clauses, Modifiers & Inversion')!;
+    expect(clausesTopic.unlockedTotal).toBe(3);
+    expect(clausesTopic.lockedHigherCount).toBe(3);
   });
 });

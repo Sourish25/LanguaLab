@@ -1,3 +1,5 @@
+import type { LiveSchedule } from '../types/domain';
+
 export function formatTimerClock(ms: number): string {
   const safeMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
   const totalSeconds = Math.floor(safeMs / 1000);
@@ -68,4 +70,55 @@ export function extendDueDateByDays(dueDate: string | undefined, days: number): 
   const m = String(next.getMonth() + 1).padStart(2, '0');
   const d = String(next.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export type LiveAssignmentPhase = 'upcoming' | 'live' | 'ended';
+
+export interface LiveAssignmentWindow {
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+  durationMinutes: number;
+  phase: LiveAssignmentPhase;
+  msUntilStart: number;
+  msRemaining: number;
+}
+
+export function getLiveAssignmentWindow(
+  liveSchedule?: LiveSchedule,
+  nowMs = Date.now(),
+): LiveAssignmentWindow | null {
+  if (!liveSchedule) return null;
+  const startMs = new Date(liveSchedule.startsAt).getTime();
+  if (!Number.isFinite(startMs)) return null;
+  const rawMinutes = Number(liveSchedule.durationMinutes);
+  if (!Number.isFinite(rawMinutes) || rawMinutes <= 0) return null;
+  const durationMinutes = Math.max(1, Math.round(rawMinutes));
+  const durationMs = durationMinutes * 60_000;
+  const endMs = startMs + durationMs;
+  const phase: LiveAssignmentPhase =
+    nowMs < startMs ? 'upcoming' : nowMs < endMs ? 'live' : 'ended';
+  return {
+    startMs,
+    endMs,
+    durationMs,
+    durationMinutes,
+    phase,
+    msUntilStart: Math.max(0, startMs - nowMs),
+    msRemaining: Math.max(0, endMs - nowMs),
+  };
+}
+
+export function formatLiveStartLabel(startsAt?: string): string | null {
+  const clean = (startsAt ?? '').trim();
+  if (!clean) return null;
+  const parsed = new Date(clean);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }

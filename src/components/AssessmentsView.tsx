@@ -1,10 +1,17 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
-import { computeAttemptStatuses, SKILL_META } from '../domain/levels';
+import { computeAttemptStatuses, getSkillLabel } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
+import {
+  formatDueDateLabel,
+  formatLiveStartLabel,
+  formatTimerClock,
+  getLiveAssignmentWindow,
+  isDueDateOverdue,
+} from '../domain/time';
 import type {
   ActiveSkill,
+  AllSkill,
   Assignment,
   AssignmentStatusReport,
   LanguaLabState,
@@ -16,6 +23,7 @@ export interface AssessmentsViewProps {
   studentTeacherId?: string;
   searchQuery?: string;
   onStartAssignment: (assignment: Assignment) => void;
+  onOpenSkill?: (skill: AllSkill, assignment?: Assignment) => void;
   onStartCustomProgressive?: (payload: {
     title: string;
     skills: ActiveSkill[];
@@ -31,6 +39,7 @@ export function AssessmentsView({
   studentTeacherId,
   searchQuery = '',
   onStartAssignment,
+  onOpenSkill,
   onStartMistakeClearance,
 }: AssessmentsViewProps) {
   const teacherAssignments = useMemo(() => {
@@ -48,6 +57,39 @@ export function AssessmentsView({
     () => new Set(teacherAssignments.map((a) => a.id)),
     [teacherAssignments],
   );
+  const hasLiveAssignments = useMemo(
+    () => teacherAssignments.some((a) => Boolean(a.liveSchedule)),
+    [teacherAssignments],
+  );
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [liveGuardNotice, setLiveGuardNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasLiveAssignments) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasLiveAssignments]);
+
+  const checkLiveLaunchAllowed = (assignment: Assignment): boolean => {
+    if (!assignment.liveSchedule) {
+      setLiveGuardNotice(null);
+      return true;
+    }
+    const freshWin = getLiveAssignmentWindow(assignment.liveSchedule, Date.now());
+    if (freshWin && freshWin.phase !== 'live') {
+      setNowMs(Date.now());
+      playSound('error');
+      setLiveGuardNotice(
+        freshWin.phase === 'upcoming'
+          ? `"${assignment.title}" has not started yet.`
+          : `"${assignment.title}" live window has ended.`,
+      );
+      return false;
+    }
+    setLiveGuardNotice(null);
+    return true;
+  };
 
   const attemptReports = useMemo(() => {
     const teacherAttempts = state.attempts.filter((att) =>
@@ -95,10 +137,16 @@ export function AssessmentsView({
               Teacher Assignments
             </h2>
             <p className="muted-copy">
-              Assignments shared by your teacher across sequential sections.
+              Assignments shared by your teacher.
             </p>
           </div>
         </div>
+
+        {liveGuardNotice && (
+          <p role="status" className="alert-inline-error" style={{ marginBottom: '12px' }}>
+            {liveGuardNotice}
+          </p>
+        )}
 
         {teacherAssignments.length === 0 ? (
           <div className="empty-state-box">
@@ -119,11 +167,22 @@ export function AssessmentsView({
             {visibleAssignments.map((assignment) => {
               const report = assignmentStatuses.get(assignment.id);
               const total = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
+              const hasMcq =
+                total > 0 &&
+                assignment.skills.some((s) => s !== 'writing' && s !== 'speaking');
+              const hasWriting = assignment.skills.includes('writing');
+              const hasSpeaking = assignment.skills.includes('speaking');
+              const isMultiSection =
+                assignment.sections.length > 1 &&
+                assignment.sections.every((s) => s.difficulty !== 'mixed');
               const dueLabel = formatDueDateLabel(assignment.dueDate);
               const overdue =
                 Boolean(dueLabel) &&
                 report?.status !== 'passed' &&
                 isDueDateOverdue(assignment.dueDate);
+              const liveWin = getLiveAssignmentWindow(assignment.liveSchedule, nowMs);
+              const liveStartLabel = formatLiveStartLabel(assignment.liveSchedule?.startsAt);
+              const liveBlocked = Boolean(liveWin && liveWin.phase !== 'live');
 
               return (
                 <article key={assignment.id} className="assignment-card scroll-reveal">
@@ -139,22 +198,44 @@ export function AssessmentsView({
                     >
                       <h3 style={{ fontSize: '1.12rem' }}>{assignment.title}</h3>
                       <div className="row-wrap">
+                        {liveWin && (
+                          <span
+                            className={`status-tag ${
+                              liveWin.phase === 'live'
+                                ? 'status-tag-passed'
+                                : liveWin.phase === 'upcoming'
+                                  ? 'status-tag-neutral'
+                                  : 'status-tag-blocked'
+                            }`}
+                          >
+                            {liveWin.phase === 'live'
+                              ? `Live Now · ${formatTimerClock(liveWin.msRemaining)} left`
+                              : liveWin.phase === 'upcoming'
+                                ? `Starts in ${formatTimerClock(liveWin.msUntilStart)}`
+                                : 'Live Ended'}
+                          </span>
+                        )}
                         {dueLabel && (
                           <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
                             Due: {dueLabel}
                             {overdue ? ' (Overdue)' : ''}
                           </span>
                         )}
-                        {report?.status === 'blocked' && (
+                        {hasMcq && report?.status === 'blocked' && (
                           <span className="status-tag status-tag-blocked">
                             Pending ({report.blockingMistakes})
                           </span>
                         )}
-                        {report?.status === 'passed' && (
+                        {hasMcq && report?.status === 'passed' && (
                           <span className="status-tag status-tag-passed">Passed</span>
                         )}
-                        {(!report || report.status === 'not-started') && (
+                        {hasMcq && (!report || report.status === 'not-started') && (
                           <span className="status-tag status-tag-neutral">{total} Qs</span>
+                        )}
+                        {!hasMcq && (
+                          <span className="status-tag status-tag-neutral">
+                            {assignment.skills.map((s) => getSkillLabel(s)).join(' & ')}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -163,7 +244,7 @@ export function AssessmentsView({
                     </p>
                     <div className="mistake-meta-strip">
                       <span className="meta-label">
-                        Skills: {assignment.skills.map((s) => SKILL_META[s].label).join(', ')}
+                        Skills: {assignment.skills.map((s) => getSkillLabel(s)).join(', ')}
                       </span>
                       {assignment.topic && (
                         <span className="meta-label">Topic: {assignment.topic}</span>
@@ -171,64 +252,107 @@ export function AssessmentsView({
                       {assignment.teacherName && (
                         <span className="meta-label">Shared by {assignment.teacherName}</span>
                       )}
+                      {liveWin && (
+                        <span className="meta-label">
+                          Live Schedule: {liveStartLabel ?? 'Scheduled'} · {liveWin.durationMinutes} min
+                        </span>
+                      )}
                     </div>
-                    <ul
-                      className="section-breakdown-list"
-                      aria-label={`Section distribution for ${assignment.title}`}
-                    >
-                      {assignment.sections.map((sec) => {
-                        const secStat = report?.sectionStatuses.find(
-                          (s) => s.sectionNumber === sec.sectionNumber,
-                        );
-                        const diffLabel =
-                          sec.difficulty.charAt(0).toUpperCase() + sec.difficulty.slice(1);
-                        return (
-                          <li key={sec.sectionNumber} className="section-pill-row">
-                            <span>
-                              Section {sec.sectionNumber} ({diffLabel})
-                            </span>
-                            <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                              <strong>{sec.questionCount} Qs</strong>
-                              {secStat?.status === 'blocked' && (
-                                <span
-                                  style={{
-                                    color: 'var(--accent-orange-text)',
-                                    marginLeft: '0.45rem',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  ({secStat.blockingMistakes} to clear)
-                                </span>
-                              )}
-                              {secStat?.status === 'passed' && (
-                                <span
-                                  style={{
-                                    color: 'var(--accent-lime-text)',
-                                    marginLeft: '0.45rem',
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  (Passed)
-                                </span>
-                              )}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    {isMultiSection && (
+                      <ul
+                        className="section-breakdown-list"
+                        aria-label={`Section distribution for ${assignment.title}`}
+                      >
+                        {assignment.sections.map((sec) => {
+                          const secStat = report?.sectionStatuses.find(
+                            (s) => s.sectionNumber === sec.sectionNumber,
+                          );
+                          const diffLabel =
+                            sec.difficulty.charAt(0).toUpperCase() + sec.difficulty.slice(1);
+                          return (
+                            <li key={sec.sectionNumber} className="section-pill-row">
+                              <span>
+                                Section {sec.sectionNumber} ({diffLabel})
+                              </span>
+                              <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
+                                <strong>{sec.questionCount} Qs</strong>
+                                {secStat?.status === 'blocked' && (
+                                  <span
+                                    style={{
+                                      color: 'var(--accent-orange-text)',
+                                      marginLeft: '0.45rem',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    ({secStat.blockingMistakes} to clear)
+                                  </span>
+                                )}
+                                {secStat?.status === 'passed' && (
+                                  <span
+                                    style={{
+                                      color: 'var(--accent-lime-text)',
+                                      marginLeft: '0.45rem',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    (Passed)
+                                  </span>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
-                        playSound('start');
-                        onStartAssignment(assignment);
-                      }}
-                    >
-                      Start Assignment
-                    </button>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {hasMcq && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={liveBlocked}
+                        onClick={() => {
+                          if (!checkLiveLaunchAllowed(assignment)) return;
+                          playSound('start');
+                          onStartAssignment(assignment);
+                        }}
+                      >
+                        {liveWin?.phase === 'upcoming'
+                          ? `Opens at ${liveStartLabel ?? 'Scheduled Time'}`
+                          : liveWin?.phase === 'ended'
+                            ? 'Live Window Ended'
+                            : 'Start Assignment'}
+                      </button>
+                    )}
+                    {hasWriting && onOpenSkill && (
+                      <button
+                        type="button"
+                        className={hasMcq ? 'btn btn-secondary' : 'btn btn-primary'}
+                        disabled={liveBlocked}
+                        onClick={() => {
+                          if (!checkLiveLaunchAllowed(assignment)) return;
+                          playSound('start');
+                          onOpenSkill('writing', assignment);
+                        }}
+                      >
+                        Open Writing Task
+                      </button>
+                    )}
+                    {hasSpeaking && onOpenSkill && (
+                      <button
+                        type="button"
+                        className={hasMcq || hasWriting ? 'btn btn-secondary' : 'btn btn-primary'}
+                        disabled={liveBlocked}
+                        onClick={() => {
+                          if (!checkLiveLaunchAllowed(assignment)) return;
+                          playSound('start');
+                          onOpenSkill('speaking', assignment);
+                        }}
+                      >
+                        Open Speaking Task
+                      </button>
+                    )}
                     {report && report.blockingMistakes > 0 && (
                       <button
                         type="button"
@@ -303,7 +427,9 @@ export function AssessmentsView({
                       {sectionStatuses.map((sec) => (
                         <li key={sec.sectionNumber} className="section-pill-row">
                           <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                            Sec {sec.sectionNumber}: {sec.correctCount}/{sec.totalQuestions}
+                            {sectionStatuses.length > 1
+                              ? `Sec ${sec.sectionNumber}: ${sec.correctCount}/${sec.totalQuestions}`
+                              : `Questions: ${sec.correctCount}/${sec.totalQuestions}`}
                           </span>
                           <span
                             style={{

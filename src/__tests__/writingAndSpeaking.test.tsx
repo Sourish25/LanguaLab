@@ -345,7 +345,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
     expect(screen.getByText(/Student Writing Submissions \(1\)/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Save Feedback/i }));
@@ -364,7 +364,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
     expect(screen.getByText(/Showing 3 question\(s\) in the classroom bank/i)).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Topic/i })[0]);
@@ -452,7 +452,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.click(screen.getByRole('button', { name: /Question Bank/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'speaking');
     expect(screen.getByText(/Student Speaking Practice Logs \(2\)/i)).toBeInTheDocument();
     const fbInputs = screen.getAllByLabelText(/Feedback for Demo Student on Solar Power Basics/i);

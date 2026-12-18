@@ -1,18 +1,30 @@
 import { useMemo, useState } from 'react';
+import { getMistakeWrongSelections } from '../domain/actions';
+import {
+  ALL_SKILLS,
+  getSkillLabel,
+  type UnifiedSkillCardReport,
+} from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { getMistakeTopic, resolveTopicResources, topicKey } from '../domain/topics';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
-  ActiveSkill,
+  AllSkill,
   MistakeRecord,
   Question,
+  SpeakingAttempt,
   TopicMaterial,
+  WritingSubmission,
 } from '../types/domain';
+import { SkillIcon } from './Icons';
 
 interface MistakesViewProps {
   mistakes: MistakeRecord[];
   bank: Question[];
   topicMaterials: TopicMaterial[];
+  skillCards?: UnifiedSkillCardReport[];
+  writingSubmissions?: WritingSubmission[];
+  speakingAttempts?: SpeakingAttempt[];
   searchQuery?: string;
   onPracticeTopic: (topic: string) => void;
   onOpenPracticeAgain: () => void;
@@ -24,17 +36,56 @@ export function MistakesView({
   mistakes,
   bank,
   topicMaterials,
+  skillCards,
+  writingSubmissions = [],
+  speakingAttempts = [],
   searchQuery = '',
   onPracticeTopic,
   onOpenPracticeAgain,
 }: MistakesViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | 'unresolved' | 'cleared'>('all');
-  const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
+  const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [topicFilter, setTopicFilter] = useState<string>('all');
 
   const unresolvedCount = mistakes.filter((m) => m.status === 'unresolved').length;
   const clearedCount = mistakes.filter((m) => m.status === 'cleared').length;
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const writingIssues = useMemo(
+    () => writingSubmissions.filter((s) => Boolean(s.authorship?.flagged)),
+    [writingSubmissions],
+  );
+  const speakingIssues = useMemo(
+    () =>
+      speakingAttempts.filter(
+        (a) => Boolean(a.authorship?.flagged) || (a.accuracyPercent !== null && a.accuracyPercent < 50),
+      ),
+    [speakingAttempts],
+  );
+
+  const sixSkillCards = useMemo(() => {
+    if (skillCards && skillCards.length === 6) return skillCards;
+    return ALL_SKILLS.map((skill) => ({
+      skill,
+      label: getSkillLabel(skill),
+      formatLabel: '',
+      level: 1 as const,
+      maxLevel: 3 as const,
+      tierName: 'Foundation',
+      levelCompletionPercent: 0,
+      levelCompletedCount: 0,
+      levelTotalCount: 0,
+      completionPercent: 0,
+      completedCount: 0,
+      totalCount: 0,
+      stageSummary: '',
+      metrics: [],
+      unresolvedMistakes: mistakes.filter((m) => m.skill === skill && m.status === 'unresolved').length,
+      statusNote: '',
+      actionLabel: '',
+      metaSummary: '',
+    }));
+  }, [skillCards, mistakes]);
 
   const availableTopics = useMemo(() => {
     const map = new Map<string, string>();
@@ -47,6 +98,7 @@ export function MistakesView({
   }, [mistakes]);
 
   const filteredMistakes = useMemo(() => {
+    if (skillFilter === 'writing' || skillFilter === 'speaking') return [];
     return mistakes.filter((m) => {
       const mTopic = getMistakeTopic(m);
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
@@ -59,6 +111,30 @@ export function MistakesView({
       return true;
     });
   }, [mistakes, statusFilter, skillFilter, topicFilter, normalizedQuery]);
+
+  const filteredWritingIssues = useMemo(() => {
+    if (skillFilter !== 'all' && skillFilter !== 'writing') return [];
+    if (statusFilter === 'cleared') return [];
+    if (topicFilter !== 'all') return [];
+    if (!normalizedQuery) return writingIssues;
+    return writingIssues.filter((w) =>
+      `${w.topic} ${w.responseText} ${w.authorship?.summary ?? ''}`
+        .toLowerCase()
+        .includes(normalizedQuery),
+    );
+  }, [writingIssues, skillFilter, statusFilter, topicFilter, normalizedQuery]);
+
+  const filteredSpeakingIssues = useMemo(() => {
+    if (skillFilter !== 'all' && skillFilter !== 'speaking') return [];
+    if (statusFilter === 'cleared') return [];
+    if (topicFilter !== 'all') return [];
+    if (!normalizedQuery) return speakingIssues;
+    return speakingIssues.filter((s) =>
+      `${s.title} ${s.topic} ${s.spokenTranscript} ${s.authorship?.summary ?? ''}`
+        .toLowerCase()
+        .includes(normalizedQuery),
+    );
+  }, [speakingIssues, skillFilter, statusFilter, topicFilter, normalizedQuery]);
 
   const topicStudyGroups = useMemo(() => {
     const groups = new Map<
@@ -101,6 +177,11 @@ export function MistakesView({
     normalizedQuery,
   ]);
 
+  const hasAnyVisibleWrongItems =
+    filteredMistakes.length > 0 ||
+    filteredWritingIssues.length > 0 ||
+    filteredSpeakingIssues.length > 0;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="panel-card scroll-reveal">
@@ -108,7 +189,7 @@ export function MistakesView({
           <div>
             <h1>Mistake Vault &amp; Concept Review</h1>
             <p className="muted-copy">
-              Review your incorrect answers alongside the correct solution, underlying concept, and study materials to improve.
+              Review the questions you did wrong above, then study the topic materials at the bottom to improve across all 6 skills.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -148,6 +229,71 @@ export function MistakesView({
         </div>
       </div>
 
+      <section className="panel-card scroll-reveal" aria-label="All 6 skills in Mistakes">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2>All 6 Skills</h2>
+            <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+              Select any skill to inspect its mistakes, current level, and level completion progress.
+            </p>
+          </div>
+        </div>
+        <div className="student-skill-cards-grid">
+          {sixSkillCards.map((card) => {
+            const skillIssueCount =
+              card.skill === 'writing'
+                ? writingIssues.length
+                : card.skill === 'speaking'
+                  ? speakingIssues.length
+                  : mistakes.filter((m) => m.skill === card.skill && m.status === 'unresolved').length;
+            const isSelected = skillFilter === card.skill;
+            return (
+              <button
+                key={card.skill}
+                type="button"
+                className={`student-skill-mini-card ${isSelected ? 'is-active' : ''}`}
+                aria-pressed={isSelected}
+                style={{
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  border: isSelected ? '2px solid var(--accent-lime)' : '1px solid var(--border-subtle)',
+                  background: isSelected ? 'var(--accent-lime-soft)' : 'var(--bg-card-hover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+                onClick={() => {
+                  playSound('click');
+                  setSkillFilter((prev) => (prev === card.skill ? 'all' : card.skill));
+                }}
+              >
+                <div className="row-between" style={{ gap: '6px' }}>
+                  <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                    <SkillIcon skill={card.skill} size={15} />
+                    <strong style={{ fontSize: '0.92rem' }}>{card.label}</strong>
+                  </span>
+                  <span className="status-tag status-tag-neutral">
+                    Level {card.level}/{card.maxLevel}
+                  </span>
+                </div>
+                <div className="row-between" style={{ fontSize: '0.8rem' }}>
+                  <span className="muted-copy">Level {card.level}: {card.levelCompletionPercent}%</span>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontWeight: 700,
+                      color: skillIssueCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)',
+                    }}
+                  >
+                    {skillIssueCount} {skillIssueCount === 1 ? 'issue' : 'issues'}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <div role="search">
         <div className="filter-toolbar" aria-label="Filter mistakes">
           <div className="field-group">
@@ -170,13 +316,15 @@ export function MistakesView({
               id="filter-mistake-skill"
               className="field-control"
               value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value as 'all' | ActiveSkill)}
+              onChange={(e) => setSkillFilter(e.target.value as 'all' | AllSkill)}
             >
-              <option value="all">All 4 Skills</option>
+              <option value="all">All 6 Skills</option>
               <option value="grammar">Grammar</option>
               <option value="vocabulary">Vocabulary</option>
               <option value="listening">Listening</option>
               <option value="reading">Reading</option>
+              <option value="writing">Writing</option>
+              <option value="speaking">Speaking</option>
             </select>
           </div>
 
@@ -199,6 +347,277 @@ export function MistakesView({
         </div>
       </div>
 
+      {/* Wrong Questions Above */}
+      {!hasAnyVisibleWrongItems ? (
+        <div className="empty-state-box">
+          <h3>
+            {skillFilter === 'writing'
+              ? 'No Writing Mistakes Recorded'
+              : skillFilter === 'speaking'
+                ? 'No Speaking Mistakes Recorded'
+                : 'No Mistakes Match Current Filters'}
+          </h3>
+          <p className="muted-copy">
+            {skillFilter === 'writing'
+              ? 'Flagged or incomplete writing submissions appear here if detected. Keep typing original responses in Writing Practice.'
+              : skillFilter === 'speaking'
+                ? 'Flagged or low-match (<50%) speaking attempts appear here for review.'
+                : mistakes.length === 0
+                  ? 'You have zero recorded mistakes so far. Complete an assessment to test your skills across all three levels.'
+                  : 'Try switching the status, skill filter, or search query to inspect other items.'}
+          </p>
+        </div>
+      ) : (
+        <div className="mistake-list">
+          {filteredMistakes.map((mistake) => {
+            const parsedYt = mistake.youtube
+              ? parseYouTubeUrl(mistake.youtube.url) ??
+                (mistake.youtube.videoId
+                  ? parseYouTubeUrl(`https://www.youtube.com/watch?v=${mistake.youtube.videoId}`)
+                  : null)
+              : null;
+            const mistakeTopic = getMistakeTopic(mistake);
+            const topicResources = resolveTopicResources(
+              mistakeTopic,
+              { bank, topicMaterials },
+              [mistake],
+            );
+            const rawWrongSelections = getMistakeWrongSelections(mistake);
+            const wrongCounts = new Map<number, number>();
+            const uniqueWrongSelections: Array<-1 | 0 | 1 | 2 | 3> = [];
+            for (const wrongIdx of rawWrongSelections) {
+              if (!wrongCounts.has(wrongIdx)) {
+                uniqueWrongSelections.push(wrongIdx);
+              }
+              wrongCounts.set(wrongIdx, (wrongCounts.get(wrongIdx) ?? 0) + 1);
+            }
+            const formatWrongChoice = (idx: -1 | 0 | 1 | 2 | 3) =>
+              idx === -1
+                ? 'Skipped (no option selected)'
+                : idx >= 0 && idx < mistake.options.length && mistake.options[idx] !== undefined
+                  ? `${OPTION_LETTERS[idx]}. ${mistake.options[idx]}`
+                  : 'Recorded incorrect option';
+
+            return (
+              <article
+                key={mistake.id}
+                className={`mistake-card scroll-reveal ${mistake.status === 'unresolved' ? 'mistake-card-pending' : ''}`}
+              >
+                <div className="mistake-meta-strip">
+                  <span
+                    className={`status-tag ${
+                      mistake.status === 'unresolved' ? 'status-tag-blocked' : 'status-tag-passed'
+                    }`}
+                  >
+                    {mistake.status === 'unresolved' ? 'Pending Practice' : 'Cleared'}
+                  </span>
+                  <span className="meta-label">Topic: {mistakeTopic}</span>
+                  <span className="meta-label">Skill: {mistake.skill}</span>
+                  <span className="meta-label">Section {mistake.sectionNumber}</span>
+                  <span className="meta-label">{mistake.assignmentTitle}</span>
+                  <span className="meta-label">Attempts: {mistake.attemptCount}</span>
+                </div>
+
+                {mistake.passage && (
+                  <details className="reading-passage-box" style={{ padding: '0.85rem 1rem' }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                      Reading Passage: {mistake.passage.title} ({mistake.passage.paragraphs.length} paragraphs)
+                    </summary>
+                    <div style={{ marginTop: '0.75rem' }}>
+                      {mistake.passage.paragraphs.map((para, idx) => (
+                        <p key={idx} className="passage-paragraph" style={{ fontSize: '0.95rem' }}>
+                          <span className="paragraph-index">[{idx + 1}]</span>
+                          {para}
+                        </p>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
+                {mistake.youtube && (
+                  <div className="youtube-box" style={{ padding: '0.75rem 0.95rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                      <strong>
+                        Listening Clip: {mistake.youtube.title} ({mistake.youtube.channel})
+                      </strong>
+                    </div>
+                    {parsedYt && (
+                      <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
+                        <iframe
+                          src={parsedYt.embedUrl}
+                          title={`Listening lesson: ${mistake.youtube.title}`}
+                          loading="lazy"
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <h3 style={{ fontSize: '1.08rem' }}>{mistake.prompt}</h3>
+
+                <div
+                  style={{
+                    padding: '0.85rem 1rem',
+                    borderRadius: 'var(--radius-control)',
+                    background: 'var(--bg-pill)',
+                    fontSize: '0.9rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.45rem',
+                  }}
+                >
+                  {uniqueWrongSelections.length <= 1 ? (
+                    <span style={{ color: 'var(--accent-orange-text)' }}>
+                      <strong>Your Answer (Incorrect):</strong>{' '}
+                      {formatWrongChoice(uniqueWrongSelections[0] ?? mistake.lastWrongIndex)}
+                      {(wrongCounts.get(uniqueWrongSelections[0] ?? mistake.lastWrongIndex) ?? 1) > 1
+                        ? ` (${wrongCounts.get(uniqueWrongSelections[0] ?? mistake.lastWrongIndex)}x)`
+                        : ''}
+                    </span>
+                  ) : (
+                    <div
+                      style={{
+                        color: 'var(--accent-orange-text)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      <strong>
+                        Your Wrong Answers ({uniqueWrongSelections.length} options selected):
+                      </strong>
+                      <ul
+                        style={{
+                          margin: 0,
+                          paddingLeft: '1.25rem',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '2px',
+                        }}
+                      >
+                        {uniqueWrongSelections.map((wrongIdx) => {
+                          const times = wrongCounts.get(wrongIdx) ?? 1;
+                          return (
+                            <li key={wrongIdx}>
+                              {formatWrongChoice(wrongIdx)}
+                              {times > 1 ? ` (${times}x)` : ''}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                  <span style={{ color: 'var(--accent-lime-text)' }}>
+                    <strong>Correct Answer:</strong>{' '}
+                    {OPTION_LETTERS[mistake.correctIndex]}. {mistake.options[mistake.correctIndex]}
+                  </span>
+                  <span>
+                    <strong>Logic / Concept:</strong> {mistake.explanation}
+                  </span>
+                </div>
+
+                <div className="topic-notes-box" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <strong>Material to Improve ({mistakeTopic}):</strong>
+                  {topicResources.studyNotes.length > 0 ? (
+                    <span style={{ fontSize: '0.88rem' }}>{topicResources.studyNotes.join(' ')}</span>
+                  ) : (
+                    topicResources.links.length === 0 &&
+                    topicResources.summary && (
+                      <span style={{ fontSize: '0.88rem' }}>{topicResources.summary}</span>
+                    )
+                  )}
+                  {topicResources.links.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {topicResources.links.map((link) => {
+                        const linkYt = link.kind === 'youtube' ? parseYouTubeUrl(link.url) : null;
+                        if (linkYt) {
+                          return (
+                            <details key={link.url}>
+                              <summary style={{ cursor: 'pointer', fontSize: '0.84rem', color: 'var(--accent-lime-text)', fontWeight: 600 }}>
+                                Play Video Lesson: {link.title}
+                              </summary>
+                              <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
+                                <iframe
+                                  src={linkYt.embedUrl}
+                                  title={`Material video: ${link.title}`}
+                                  loading="lazy"
+                                  referrerPolicy="strict-origin-when-cross-origin"
+                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                  allowFullScreen
+                                />
+                              </div>
+                            </details>
+                          );
+                        }
+                        return (
+                          <a
+                            key={link.url}
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary btn-sm"
+                            style={{ width: 'fit-content' }}
+                          >
+                            Study: {link.title}
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+
+          {filteredWritingIssues.map((sub) => (
+            <article key={sub.id} className="mistake-card scroll-reveal mistake-card-pending">
+              <div className="mistake-meta-strip">
+                <span className="status-tag status-tag-blocked">Integrity Flagged</span>
+                <span className="meta-label">Skill: writing</span>
+                <span className="meta-label">Topic: {sub.topic}</span>
+                <span className="meta-label">{sub.wordCount} words</span>
+              </div>
+              <h3 style={{ fontSize: '1.08rem' }}>{sub.topic}</h3>
+              <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
+                {sub.authorship?.summary ?? 'Submission flagged for review. Type your response word by word.'}
+              </p>
+              {sub.teacherFeedback && (
+                <div className="topic-notes-box">
+                  <strong>Teacher Feedback:</strong> {sub.teacherFeedback}
+                </div>
+              )}
+            </article>
+          ))}
+
+          {filteredSpeakingIssues.map((att) => (
+            <article key={att.id} className="mistake-card scroll-reveal mistake-card-pending">
+              <div className="mistake-meta-strip">
+                <span className="status-tag status-tag-blocked">
+                  {att.authorship?.flagged ? 'Integrity Flagged' : `${att.accuracyPercent ?? 0}% Match (<50%)`}
+                </span>
+                <span className="meta-label">Skill: speaking</span>
+                <span className="meta-label">Topic: {att.topic}</span>
+              </div>
+              <h3 style={{ fontSize: '1.08rem' }}>{att.title}</h3>
+              <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
+                {att.authorship?.flagged
+                  ? att.authorship.summary
+                  : `Word match was ${att.accuracyPercent ?? 0}%. Practice reading the paragraph aloud slowly and clearly to reach 50%+ match.`}
+              </p>
+              {att.teacherFeedback && (
+                <div className="topic-notes-box">
+                  <strong>Teacher Feedback:</strong> {att.teacherFeedback}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Study Material at the Bottom */}
       {mistakes.length > 0 && topicStudyGroups.length > 0 && (
         <section className="panel-card scroll-reveal" aria-labelledby="topic-study-hub-heading">
           <div className="section-header-row" style={{ marginBottom: '12px' }}>
@@ -249,31 +668,28 @@ export function MistakesView({
                               {link.title}
                               {link.channelOrSource ? ` (${link.channelOrSource})` : ''}
                             </span>
-                            <a
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-secondary btn-sm"
-                            >
-                              {link.kind === 'youtube' ? 'Watch Video' : 'Open Material'}
-                            </a>
+                            {!yt && (
+                              <a
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-secondary btn-sm"
+                              >
+                                Open Material
+                              </a>
+                            )}
                           </div>
                           {yt && (
-                            <details style={{ marginTop: '6px' }}>
-                              <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'var(--accent-lime-text)', fontWeight: 600 }}>
-                                Play Video Lesson Inline
-                              </summary>
-                              <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
-                                <iframe
-                                  src={yt.embedUrl}
-                                  title={`Topic lesson: ${link.title}`}
-                                  loading="lazy"
-                                  referrerPolicy="strict-origin-when-cross-origin"
-                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                  allowFullScreen
-                                />
-                              </div>
-                            </details>
+                            <div className="youtube-frame-wrap" style={{ marginTop: '8px' }}>
+                              <iframe
+                                src={yt.embedUrl}
+                                title={`Topic lesson: ${link.title}`}
+                                loading="lazy"
+                                referrerPolicy="strict-origin-when-cross-origin"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowFullScreen
+                              />
+                            </div>
                           )}
                         </div>
                       );
@@ -311,151 +727,6 @@ export function MistakesView({
             ))}
           </div>
         </section>
-      )}
-
-      {filteredMistakes.length === 0 ? (
-        <div className="empty-state-box">
-          <h3>No Mistakes Match Current Filters</h3>
-          <p className="muted-copy">
-            {mistakes.length === 0
-              ? 'You have zero recorded mistakes so far. Complete an assessment to test your skills across all three sections.'
-              : 'Try switching the status, skill filter, or search query to inspect other items.'}
-          </p>
-        </div>
-      ) : (
-        <div className="mistake-list">
-          {filteredMistakes.map((mistake) => {
-            const parsedYt = mistake.youtube
-              ? parseYouTubeUrl(mistake.youtube.url) ??
-                (mistake.youtube.videoId
-                  ? parseYouTubeUrl(`https://www.youtube.com/watch?v=${mistake.youtube.videoId}`)
-                  : null)
-              : null;
-            const mistakeTopic = getMistakeTopic(mistake);
-            const topicResources = resolveTopicResources(
-              mistakeTopic,
-              { bank, topicMaterials },
-              [mistake],
-            );
-
-            return (
-              <article
-                key={mistake.id}
-                className={`mistake-card scroll-reveal ${mistake.status === 'unresolved' ? 'mistake-card-pending' : ''}`}
-              >
-                <div className="mistake-meta-strip">
-                  <span
-                    className={`status-tag ${
-                      mistake.status === 'unresolved' ? 'status-tag-blocked' : 'status-tag-passed'
-                    }`}
-                  >
-                    {mistake.status === 'unresolved' ? 'Pending Practice' : 'Cleared'}
-                  </span>
-                  <span className="meta-label">Topic: {mistakeTopic}</span>
-                  <span className="meta-label">Skill: {mistake.skill}</span>
-                  <span className="meta-label">Section {mistake.sectionNumber}</span>
-                  <span className="meta-label">{mistake.assignmentTitle}</span>
-                  <span className="meta-label">Attempts: {mistake.attemptCount}</span>
-                </div>
-
-                {mistake.passage && (
-                  <details className="reading-passage-box" style={{ padding: '0.85rem 1rem' }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
-                      Reading Passage: {mistake.passage.title} ({mistake.passage.paragraphs.length} paragraphs)
-                    </summary>
-                    <div style={{ marginTop: '0.75rem' }}>
-                      {mistake.passage.paragraphs.map((para, idx) => (
-                        <p key={idx} className="passage-paragraph" style={{ fontSize: '0.95rem' }}>
-                          <span className="paragraph-index">[{idx + 1}]</span>
-                          {para}
-                        </p>
-                      ))}
-                    </div>
-                  </details>
-                )}
-
-                {mistake.youtube && (
-                  <div className="youtube-box" style={{ padding: '0.75rem 0.95rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-                      <strong>
-                        Listening Clip: {mistake.youtube.title} ({mistake.youtube.channel})
-                      </strong>
-                      {parsedYt && (
-                        <a
-                          href={parsedYt.watchUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Open YouTube Video
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <h3 style={{ fontSize: '1.08rem' }}>{mistake.prompt}</h3>
-
-                <div
-                  style={{
-                    padding: '0.85rem 1rem',
-                    borderRadius: 'var(--radius-control)',
-                    background: 'var(--bg-pill)',
-                    fontSize: '0.9rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <span style={{ color: 'var(--accent-orange-text)' }}>
-                    <strong>Your Answer (Incorrect):</strong>{' '}
-                    {mistake.lastWrongIndex === -1
-                      ? 'Skipped (no option selected)'
-                      : mistake.lastWrongIndex >= 0 &&
-                          mistake.lastWrongIndex < mistake.options.length &&
-                          mistake.options[mistake.lastWrongIndex] !== undefined
-                        ? `${OPTION_LETTERS[mistake.lastWrongIndex]}. ${mistake.options[mistake.lastWrongIndex]}`
-                        : 'Recorded incorrect option'}
-                  </span>
-                  <span style={{ color: 'var(--accent-lime-text)' }}>
-                    <strong>Correct Answer:</strong>{' '}
-                    {OPTION_LETTERS[mistake.correctIndex]}. {mistake.options[mistake.correctIndex]}
-                  </span>
-                  <span>
-                    <strong>Logic / Concept:</strong> {mistake.explanation}
-                  </span>
-                </div>
-
-                <div className="topic-notes-box" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <strong>Material to Improve ({mistakeTopic}):</strong>
-                  {topicResources.studyNotes.length > 0 ? (
-                    <span style={{ fontSize: '0.88rem' }}>{topicResources.studyNotes.join(' ')}</span>
-                  ) : (
-                    topicResources.links.length === 0 &&
-                    topicResources.summary && (
-                      <span style={{ fontSize: '0.88rem' }}>{topicResources.summary}</span>
-                    )
-                  )}
-                  {topicResources.links.length > 0 && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      {topicResources.links.map((link) => (
-                        <a
-                          key={link.url}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-sm"
-                        >
-                          {link.kind === 'youtube' ? `Watch: ${link.title}` : `Study: ${link.title}`}
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
       )}
     </div>
   );

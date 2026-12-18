@@ -67,12 +67,21 @@ export function SkillDetailView({
     return map;
   }, [skillDeadlines]);
 
+  const unlockedTopics = useMemo(
+    () => detail.topicBreakdowns.filter((t) => t.unlockedTotal > 0),
+    [detail.topicBreakdowns],
+  );
+  const lockedHigherTopicsCount = useMemo(
+    () => detail.topicBreakdowns.filter((t) => t.unlockedTotal === 0 && t.lockedHigherCount > 0).length,
+    [detail.topicBreakdowns],
+  );
+
   const visibleTopics = useMemo(() => {
-    if (!normalizedQuery) return detail.topicBreakdowns;
-    return detail.topicBreakdowns.filter((t) =>
+    if (!normalizedQuery) return unlockedTopics;
+    return unlockedTopics.filter((t) =>
       t.topic.toLowerCase().includes(normalizedQuery),
     );
-  }, [detail.topicBreakdowns, normalizedQuery]);
+  }, [unlockedTopics, normalizedQuery]);
 
   const pool = useMemo(() => state.bank.filter((q) => q.skill === skill), [state.bank, skill]);
   const seenSet = useMemo(() => new Set(state.seenQuestionIds), [state.seenQuestionIds]);
@@ -219,7 +228,12 @@ export function SkillDetailView({
               <SkillIcon skill={skill} size={19} />
             </div>
             <h1>{detail.label}</h1>
-            <span className="status-tag status-tag-passed">{detail.completionPercent}% Complete</span>
+            <span className="status-tag status-tag-neutral">
+              Level {detail.level}/{detail.maxLevel}
+            </span>
+            <span className="status-tag status-tag-passed">
+              {detail.levelCompletionPercent}% of Level {detail.level} Complete
+            </span>
           </div>
           <p className="page-subtitle">
             {detail.formatLabel} · {detail.shortDescription}
@@ -292,7 +306,7 @@ export function SkillDetailView({
               );
             })()}
             <span className="bento-total-readout">
-              <strong>{detail.completedCount}</strong> / {detail.totalCount} mastered ({detail.completionPercent}%)
+              <strong>Level {detail.level}/{detail.maxLevel}: {detail.levelCompletedCount}/{detail.levelTotalCount}</strong> ({detail.levelCompletionPercent}%) · Overall {detail.completedCount}/{detail.totalCount}
             </span>
           </div>
         </div>
@@ -324,10 +338,11 @@ export function SkillDetailView({
                     isActive ? 'is-active' : ''
                   }`}
                 >
+                  <span className="continuous-tick-meta">Level {tier.stageNumber}</span>
                   <span className="continuous-tick-title">{tier.stageLabel}</span>
                   <span className="continuous-tick-meta">
                     {tier.completed}/{tier.total}
-                    {isDone ? ' · Complete' : isActive ? ' · Active' : ''}
+                    {isDone ? ' · Complete' : isActive ? ' · Active' : !tier.unlocked ? ' · Locked' : ''}
                   </span>
                   {tierDueLabel && (
                     <span
@@ -575,52 +590,62 @@ export function SkillDetailView({
 
           {visibleTopics.length === 0 ? (
             <div className="empty-state-box">
-              <h3>{detail.totalCount === 0 ? 'No Questions Published Yet' : 'No Topics Match Search'}</h3>
+              <h3>{unlockedTopics.length === 0 ? 'No Unlocked Topics Yet' : 'No Topics Match Search'}</h3>
               <p className="muted-copy">
                 {detail.totalCount === 0
                   ? `Ask your teacher to add ${detail.label} questions in Teacher Studio.`
-                  : `Clear your search filter to inspect all ${detail.label} topics.`}
+                  : unlockedTopics.length === 0
+                    ? `Complete all Level ${detail.level} questions to unlock higher-level topics.`
+                    : `Clear your search filter to inspect all unlocked ${detail.label} topics.`}
               </p>
             </div>
           ) : (
-            <ul className="section-breakdown-list">
-              {visibleTopics.map((tb) => (
-                <li
-                  key={tb.topic}
-                  className="section-pill-row"
-                  style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
-                >
-                  <div className="row-between">
-                    <strong>{tb.topic}</strong>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
-                      {tb.completionPercent}% ({tb.completed}/{tb.total})
-                    </span>
-                  </div>
-                  <progress
-                    className="skill-progress-bar"
-                    value={tb.completionPercent}
-                    max={100}
-                    aria-label={`${tb.topic} completion ${tb.completionPercent}%`}
-                  />
-                  <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    <span>
-                      Accuracy: {tb.accuracyPercent !== null ? `${tb.accuracyPercent}%` : 'Not rated'}
-                      {tb.unresolvedMistakes > 0 ? ` · ${tb.unresolvedMistakes} pending` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        playSound('start');
-                        onPracticeTopic(tb.topic);
-                      }}
-                    >
-                      Practice Topic
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="section-breakdown-list">
+                {visibleTopics.map((tb) => (
+                  <li
+                    key={tb.topic}
+                    className="section-pill-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
+                  >
+                    <div className="row-between">
+                      <strong>{tb.topic}</strong>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
+                        {tb.unlockedCompletionPercent}% ({tb.unlockedCompleted}/{tb.unlockedTotal})
+                      </span>
+                    </div>
+                    <progress
+                      className="skill-progress-bar"
+                      value={tb.unlockedCompletionPercent}
+                      max={100}
+                      aria-label={`${tb.topic} completion ${tb.unlockedCompletionPercent}%`}
+                    />
+                    <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      <span>
+                        Accuracy: {tb.unlockedAccuracyPercent !== null ? `${tb.unlockedAccuracyPercent}%` : 'Not rated'}
+                        {tb.unlockedUnresolvedMistakes > 0 ? ` · ${tb.unlockedUnresolvedMistakes} pending` : ''}
+                        {tb.lockedHigherCount > 0 ? ` · Higher levels locked` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          playSound('start');
+                          onPracticeTopic(tb.topic);
+                        }}
+                      >
+                        Practice Topic
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {lockedHigherTopicsCount > 0 && (
+                <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '8px' }}>
+                  {lockedHigherTopicsCount} higher-level topic{lockedHigherTopicsCount === 1 ? '' : 's'} will unlock once you complete Level {detail.level} completely.
+                </p>
+              )}
+            </>
           )}
         </article>
       </section>

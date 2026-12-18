@@ -1,37 +1,117 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DEMO_TEACHER_ID,
   getStudentsForTeacher,
   normalizeAccessId,
 } from '../domain/accessIds';
-import { scopeStateForStudent } from '../domain/actions';
+import {
+  scopeStateForStudent,
+  type SendTeacherAnnouncementPayload,
+  type SendTeacherMessagePayload,
+} from '../domain/actions';
 import {
   buildStudentPerformanceWorkbook,
   downloadExcelWorkbook,
+  formatStudentPerformanceSummaryText,
   type StudentExcelExportRow,
 } from '../domain/excelExport';
-import { computeAllSkillCards, SKILL_META } from '../domain/levels';
+import {
+  ALL_SKILLS,
+  computeAllSkillCards,
+  computeAssignmentStatuses,
+  computeSkillDetailAnalytics,
+  computeSpeakingAnalytics,
+  computeWritingAnalytics,
+  difficultyToLevelNumber,
+  SKILL_META,
+} from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import { formatDurationLabel, formatTimerClock } from '../domain/time';
+import {
+  formatDueDateLabel,
+  formatDurationLabel,
+  formatLiveStartLabel,
+  formatTimerClock,
+  getLiveAssignmentWindow,
+  isDueDateOverdue,
+} from '../domain/time';
 import type {
+  ActiveSkill,
+  AllSkill,
+  Difficulty,
   LanguaLabState,
+  TeacherMessageKind,
   UserSession,
 } from '../types/domain';
+import { ArrowLeftIcon, AssessmentsIcon, SkillIcon } from './Icons';
 
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
   session: UserSession;
   searchQuery: string;
+  onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
+  onSendTeacherAnnouncement: (payload: SendTeacherAnnouncementPayload) => number;
+  onRemoveTeacherMessage: (messageId: string) => void;
 }
 
+type DetailSection = AllSkill | 'assignments';
+
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+const SKILL_DISPLAY_LABELS: Record<AllSkill, string> = {
+  grammar: 'Grammar',
+  vocabulary: 'Vocabulary',
+  listening: 'Listening',
+  reading: 'Reading',
+  writing: 'Writing',
+  speaking: 'Speaking',
+};
+
+const DIFFICULTY_STAGE_LABELS = {
+  easy: 'Level 1 · Foundation (Easy)',
+  medium: 'Level 2 · Core (Medium)',
+  hard: 'Level 3 · Mastery (Hard)',
+} as const;
+
+function formatQuestionLevelLabel(difficulty: Difficulty): string {
+  const num = difficultyToLevelNumber(difficulty);
+  const diffLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
+  return `Level ${num} (${diffLabel})`;
+}
+
+function scopeStrictlyForStudent(
+  state: LanguaLabState,
+  studentId: string,
+): LanguaLabState {
+  const normId = normalizeAccessId(studentId);
+  const scoped = scopeStateForStudent(state, normId);
+  return {
+    ...scoped,
+    attempts: state.attempts.filter(
+      (a) => Boolean(a.studentId) && normalizeAccessId(a.studentId!) === normId,
+    ),
+    mistakes: state.mistakes.filter(
+      (m) => Boolean(m.studentId) && normalizeAccessId(m.studentId!) === normId,
+    ),
+    writingSubmissions: (state.writingSubmissions ?? []).filter(
+      (w) => Boolean(w.studentId) && normalizeAccessId(w.studentId!) === normId,
+    ),
+    speakingAttempts: (state.speakingAttempts ?? []).filter(
+      (s) => Boolean(s.studentId) && normalizeAccessId(s.studentId!) === normId,
+    ),
+  };
+}
 
 export function TeacherStudentReportsPanel({
   state,
   session,
   searchQuery,
+  onSendTeacherMessage,
+  onSendTeacherAnnouncement,
+  onRemoveTeacherMessage,
 }: TeacherStudentReportsPanelProps) {
   const teacherId = session.accessId ?? DEMO_TEACHER_ID;
+  const normTeacherId = normalizeAccessId(teacherId);
+
   const assignedStudentList = useMemo(
     () => getStudentsForTeacher(state.accessIds, teacherId),
     [state.accessIds, teacherId],
@@ -41,9 +121,34 @@ export function TeacherStudentReportsPanel({
     [assignedStudentList],
   );
 
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('all');
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [activeDetailSection, setActiveDetailSection] = useState<DetailSection>('grammar');
+  const [questionLevelFilter, setQuestionLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [activeComposerStudentId, setActiveComposerStudentId] = useState<string | null>(null);
+  const [composerKind, setComposerKind] = useState<TeacherMessageKind>('remark');
+  const [composerDraft, setComposerDraft] = useState<string>('');
+  const [composerNotice, setComposerNotice] = useState<
+    Record<string, { ok: boolean; text: string }>
+  >({});
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [announcementDraft, setAnnouncementDraft] = useState('');
+  const [announcementNotice, setAnnouncementNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setSelectedStudentId(null);
+    setActiveDetailSection('grammar');
+    setQuestionLevelFilter('all');
+    setActiveComposerStudentId(null);
+    setComposerDraft('');
+    setAnnouncementOpen(false);
+    setAnnouncementDraft('');
+    setAnnouncementNotice(null);
+  }, [normTeacherId]);
 
   const studentRoster = useMemo(() => {
     const map = new Map<string, { studentId: string; displayName: string }>();
@@ -118,7 +223,7 @@ export function TeacherStudentReportsPanel({
             ? Math.round(totalDurationMs / totalQuestions)
             : null;
 
-      const studentScoped = scopeStateForStudent(state, student.studentId);
+      const studentScoped = scopeStrictlyForStudent(state, student.studentId);
       const skillLevels = computeAllSkillCards(studentScoped);
       const flaggedExpressiveCount =
         (studentScoped.writingSubmissions ?? []).filter((w) => w.authorship?.flagged).length +
@@ -157,9 +262,6 @@ export function TeacherStudentReportsPanel({
 
   const filteredSummaries = useMemo(() => {
     return studentSummaries.filter((s) => {
-      if (selectedStudentId !== 'all' && s.studentId !== selectedStudentId) {
-        return false;
-      }
       if (normalizedIdFilter) {
         const idMatch =
           s.studentId.toLowerCase().includes(normalizedIdFilter) ||
@@ -175,61 +277,97 @@ export function TeacherStudentReportsPanel({
             return `${a.assignmentTitle} ${detailText}`;
           })
           .join(' ');
-        const haystack = `${s.studentId} ${s.displayName} ${attemptText}`.toLowerCase();
+        const writingText = (state.writingSubmissions ?? [])
+          .filter((w) => w.studentId && normalizeAccessId(w.studentId) === s.studentId)
+          .map((w) => `${w.topic} ${w.responseText}`)
+          .join(' ');
+        const speakingText = (state.speakingAttempts ?? [])
+          .filter((sp) => sp.studentId && normalizeAccessId(sp.studentId) === s.studentId)
+          .map((sp) => `${sp.title} ${sp.topic} ${sp.spokenTranscript}`)
+          .join(' ');
+        const haystack = `${s.studentId} ${s.displayName} ${attemptText} ${writingText} ${speakingText}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [studentSummaries, selectedStudentId, normalizedIdFilter, normalizedQuery]);
+  }, [
+    studentSummaries,
+    normalizedIdFilter,
+    normalizedQuery,
+    state.writingSubmissions,
+    state.speakingAttempts,
+  ]);
 
-  const filteredStudentIdSet = useMemo(
-    () => new Set(filteredSummaries.map((s) => s.studentId)),
-    [filteredSummaries],
-  );
-
-  const scopedAttempts = useMemo(
+  const selectedStudent = useMemo(
     () =>
-      state.attempts.filter(
-        (a) => !a.studentId || assignedIdSet.has(normalizeAccessId(a.studentId)),
-      ),
-    [state.attempts, assignedIdSet],
+      selectedStudentId
+        ? studentSummaries.find((s) => s.studentId === selectedStudentId) ?? null
+        : null,
+    [studentSummaries, selectedStudentId],
   );
 
-  const visibleAttempts = useMemo(() => {
-    const base =
-      selectedStudentId === 'all'
-        ? scopedAttempts
-            .filter((a) => {
-              if (!a.studentId) {
-                return !normalizedIdFilter;
-              }
-              return filteredStudentIdSet.has(normalizeAccessId(a.studentId));
-            })
-            .slice()
-            .reverse()
-        : scopedAttempts
-            .filter((a) => a.studentId && normalizeAccessId(a.studentId) === selectedStudentId)
-            .slice()
-            .reverse();
+  const selectedStudentScoped = useMemo(
+    () => (selectedStudent ? scopeStrictlyForStudent(state, selectedStudent.studentId) : null),
+    [state, selectedStudent],
+  );
 
-    if (!normalizedQuery) return base;
-    return base.filter((a) => {
-      const detailText = (a.questionDetails ?? [])
-        .map((d) => `${d.skill} ${d.topic} ${d.prompt}`)
-        .join(' ');
-      const haystack = `${a.assignmentTitle} ${a.studentId ?? ''} ${a.studentName ?? ''} ${detailText}`.toLowerCase();
-      return haystack.includes(normalizedQuery);
-    });
-  }, [scopedAttempts, selectedStudentId, filteredStudentIdSet, normalizedIdFilter, normalizedQuery]);
-
-  const totalTimedQuestions = useMemo(
+  const teacherAssignments = useMemo(
     () =>
-      scopedAttempts.reduce(
-        (acc, a) => acc + (a.questionDetails?.length ?? a.questionIds.length),
-        0,
-      ),
-    [scopedAttempts],
+      state.assignments.filter((a) => {
+        if (a.createdBy !== 'teacher') return false;
+        if (a.teacherId) {
+          return normalizeAccessId(a.teacherId) === normTeacherId;
+        }
+        return true;
+      }),
+    [state.assignments, normTeacherId],
   );
+
+  const hasLiveDetailAssignments = useMemo(
+    () =>
+      Boolean(selectedStudentId) &&
+      activeDetailSection === 'assignments' &&
+      teacherAssignments.some((a) => Boolean(a.liveSchedule)),
+    [selectedStudentId, activeDetailSection, teacherAssignments],
+  );
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!hasLiveDetailAssignments) return;
+    setLiveNowMs(Date.now());
+    const id = window.setInterval(() => setLiveNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasLiveDetailAssignments]);
+
+  const selectedAssignmentStatuses = useMemo(() => {
+    if (!selectedStudent || !selectedStudentScoped) return new Map();
+    return computeAssignmentStatuses(
+      teacherAssignments,
+      selectedStudentScoped.attempts,
+      selectedStudentScoped.mistakes,
+    );
+  }, [teacherAssignments, selectedStudent, selectedStudentScoped]);
+
+  const handleSelectStudent = (studentId: string) => {
+    playSound('click');
+    setSelectedStudentId(studentId);
+    setActiveDetailSection('grammar');
+    setQuestionLevelFilter('all');
+    setActiveComposerStudentId(null);
+    setComposerDraft('');
+    setComposerNotice({});
+    setExportNotice(null);
+  };
+
+  const handleBackToRoster = () => {
+    playSound('click');
+    setSelectedStudentId(null);
+    setActiveDetailSection('grammar');
+    setQuestionLevelFilter('all');
+    setActiveComposerStudentId(null);
+    setComposerDraft('');
+    setComposerNotice({});
+    setExportNotice(null);
+  };
 
   const handleDownloadExcelForStudents = (
     rows: readonly StudentExcelExportRow[],
@@ -247,64 +385,488 @@ export function TeacherStudentReportsPanel({
     setExportNotice(`Downloaded Excel report (${filename}) for ${description}.`);
   };
 
+  const handleOpenComposer = (studentId: string) => {
+    playSound('click');
+    setComposerNotice((prev) => {
+      if (!prev[studentId]) return prev;
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    if (activeComposerStudentId === studentId) {
+      setActiveComposerStudentId(null);
+      setComposerDraft('');
+      return;
+    }
+    setActiveComposerStudentId(studentId);
+    setComposerKind('remark');
+    setComposerDraft('');
+  };
+
+  const handleSubmitStudentMessage = (
+    event: React.FormEvent,
+    student: StudentExcelExportRow,
+  ) => {
+    event.preventDefault();
+    const clean = composerDraft.trim();
+    if (!clean) {
+      playSound('error');
+      setComposerNotice((prev) => ({
+        ...prev,
+        [student.studentId]: {
+          ok: false,
+          text: 'Enter a remark or warning message before sending.',
+        },
+      }));
+      return;
+    }
+
+    onSendTeacherMessage({
+      studentId: student.studentId,
+      studentName: student.displayName,
+      teacherId,
+      teacherName: session.displayName,
+      kind: composerKind,
+      message: clean,
+    });
+    playSound('success');
+    setComposerDraft('');
+    setActiveComposerStudentId(null);
+    setComposerNotice((prev) => ({
+      ...prev,
+      [student.studentId]: {
+        ok: true,
+        text: `${composerKind === 'warning' ? 'Warning' : 'Remark'} sent to ${student.displayName} (${student.studentId}).`,
+      },
+    }));
+  };
+
+  const writingPromptDifficultyMap = useMemo(() => {
+    const map = new Map<string, Difficulty>();
+    for (const p of state.writingPrompts ?? []) {
+      map.set(p.id, p.difficulty ?? 'easy');
+    }
+    return map;
+  }, [state.writingPrompts]);
+
+  const speakingParagraphDifficultyMap = useMemo(() => {
+    const map = new Map<string, Difficulty>();
+    for (const p of state.speakingParagraphs ?? []) {
+      map.set(p.id, p.difficulty ?? 'easy');
+    }
+    return map;
+  }, [state.speakingParagraphs]);
+
+  if (!selectedStudent || !selectedStudentScoped) {
+    return (
+      <div
+        id="t-panel-students"
+        role="region"
+        aria-label="Assigned Students"
+        style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
+      >
+        <div className="section-header-row" style={{ marginBottom: 0 }}>
+          <div>
+            <h2>Assigned Students</h2>
+            <p className="muted-copy">
+              Click a student to view their progress, performance, time taken, skill details, and assignments.
+            </p>
+          </div>
+
+          <div className="row-wrap">
+            <label className="filter-pill-wrap" htmlFor="teacher-filter-student-id">
+              <span className="filter-pill-prefix">Filter ID:</span>
+              <input
+                id="teacher-filter-student-id"
+                type="search"
+                className="filter-pill-select"
+                style={{ minInlineSize: '185px' }}
+                value={studentIdFilter}
+                onChange={(e) => setStudentIdFilter(e.target.value)}
+                placeholder="e.g., STU-00001-1-1"
+              />
+            </label>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${announcementOpen ? 'btn-primary' : 'btn-secondary'}`}
+              aria-expanded={announcementOpen}
+              onClick={() => {
+                playSound('click');
+                setAnnouncementNotice(null);
+                setAnnouncementOpen((prev) => !prev);
+              }}
+            >
+              {announcementOpen ? 'Close Announcement' : 'Send Announcement to All'}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() =>
+                handleDownloadExcelForStudents(
+                  filteredSummaries,
+                  `LanguaLab_All_Students_Report_${teacherId}.xlsx`,
+                  `${filteredSummaries.length} student(s)`,
+                )
+              }
+            >
+              Download All Reports (Excel)
+            </button>
+          </div>
+        </div>
+
+        {announcementNotice && (
+          <p
+            role="status"
+            className={announcementNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+          >
+            {announcementNotice.text}
+          </p>
+        )}
+
+        {announcementOpen && (
+          <form
+            data-teacher-editor="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const clean = announcementDraft.trim();
+              if (!clean) {
+                playSound('error');
+                setAnnouncementNotice({
+                  ok: false,
+                  text: 'Enter an announcement message before sending.',
+                });
+                return;
+              }
+              if (assignedStudentList.length === 0) {
+                playSound('error');
+                setAnnouncementNotice({
+                  ok: false,
+                  text: 'No assigned students found to receive this announcement.',
+                });
+                return;
+              }
+              const sentCount = onSendTeacherAnnouncement({
+                teacherId,
+                teacherName: session.displayName,
+                message: clean,
+              });
+              playSound('success');
+              setAnnouncementDraft('');
+              setAnnouncementOpen(false);
+              setAnnouncementNotice({
+                ok: true,
+                text: `Announcement sent to ${sentCount} assigned student(s).`,
+              });
+            }}
+            style={{
+              padding: '14px',
+              borderRadius: 'var(--radius-tile)',
+              border: '1px solid var(--border-control)',
+              background: 'var(--bg-card-hover)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div className="field-group">
+              <label htmlFor="teacher-announcement-body">
+                Announcement for All Assigned Students ({assignedStudentList.length})
+              </label>
+              <textarea
+                id="teacher-announcement-body"
+                className="field-control"
+                style={{ minBlockSize: '80px' }}
+                value={announcementDraft}
+                onChange={(e) => {
+                  setAnnouncementNotice(null);
+                  setAnnouncementDraft(e.target.value);
+                }}
+                placeholder="Write an announcement to send to every assigned student at once..."
+              />
+            </div>
+            <div className="row-wrap">
+              <button type="submit" className="btn btn-primary btn-sm">
+                Send Announcement to All ({assignedStudentList.length})
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  setAnnouncementOpen(false);
+                  setAnnouncementDraft('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {exportNotice && (
+          <p role="status" className="alert-inline-pass">
+            {exportNotice}
+          </p>
+        )}
+
+        <section
+          aria-labelledby="student-roster-heading"
+          style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+        >
+          <h3 id="student-roster-heading">
+            Student List ({filteredSummaries.length})
+          </h3>
+          {filteredSummaries.length === 0 ? (
+            <div className="empty-state-box">
+              <h4>No Students Match Current Filter</h4>
+              <p className="muted-copy">
+                {studentIdFilter && normalizedQuery
+                  ? 'Clear the Student ID filter or top search query to view assigned students.'
+                  : studentIdFilter
+                    ? 'Clear the Student ID filter to view assigned students.'
+                    : 'Clear the top search filter to view assigned students.'}
+              </p>
+              {studentIdFilter && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setStudentIdFilter('')}
+                >
+                  Clear Student Filter
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="assigned-students-roster-list">
+              {filteredSummaries.map((student) => (
+                <button
+                  key={student.studentId}
+                  type="button"
+                  className="assigned-student-roster-btn"
+                  onClick={() => handleSelectStudent(student.studentId)}
+                >
+                  <span className="assigned-student-identity">
+                    <span className="assigned-student-name">{student.displayName}</span>
+                    <span className="assigned-student-id">{student.studentId}</span>
+                  </span>
+                  <span className="btn btn-secondary btn-sm" aria-hidden="true">
+                    View Progress
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // --- Student Detail View ---
+  const overallCompletion =
+    selectedStudent.skillLevels.length > 0
+      ? Math.round(
+          selectedStudent.skillLevels.reduce((sum, sk) => sum + sk.completionPercent, 0) /
+            selectedStudent.skillLevels.length,
+        )
+      : 0;
+
+  const studentWritingSubs = (selectedStudentScoped.writingSubmissions ?? [])
+    .filter((w) => w.studentId && normalizeAccessId(w.studentId) === selectedStudent.studentId)
+    .slice()
+    .reverse();
+  const studentSpeakingAtts = (selectedStudentScoped.speakingAttempts ?? [])
+    .filter((s) => s.studentId && normalizeAccessId(s.studentId) === selectedStudent.studentId)
+    .slice()
+    .reverse();
+
+  const totalWritingMs = studentWritingSubs.reduce((sum, s) => sum + (s.timeSpentMs ?? 0), 0);
+  const totalSpeakingMs = studentSpeakingAtts.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
+  const totalStudyTimeMs = selectedStudent.totalDurationMs + totalWritingMs + totalSpeakingMs;
+
+  const passedAssignmentsCount = teacherAssignments.filter(
+    (a) => selectedAssignmentStatuses.get(a.id)?.status === 'passed',
+  ).length;
+  const pendingAssignmentsCount = teacherAssignments.filter(
+    (a) => selectedAssignmentStatuses.get(a.id)?.status === 'blocked',
+  ).length;
+  const notStartedAssignmentsCount = Math.max(
+    0,
+    teacherAssignments.length - passedAssignmentsCount - pendingAssignmentsCount,
+  );
+
+  const isMcqSkill =
+    activeDetailSection === 'grammar' ||
+    activeDetailSection === 'vocabulary' ||
+    activeDetailSection === 'listening' ||
+    activeDetailSection === 'reading';
+
+  const activeSkillCard =
+    activeDetailSection !== 'assignments'
+      ? selectedStudent.skillLevels.find((sk) => sk.skill === activeDetailSection)
+      : undefined;
+
+  const mcqDetail = isMcqSkill
+    ? computeSkillDetailAnalytics(selectedStudentScoped, activeDetailSection as ActiveSkill)
+    : null;
+
+  const allMcqQuestionEntries = isMcqSkill
+    ? selectedStudent.attempts.flatMap((att) =>
+        (att.questionDetails ?? [])
+          .filter((d) => d.skill === activeDetailSection)
+          .map((d, idx) => ({
+            key: `${att.id}-${d.questionId}-${idx}`,
+            assignmentTitle: att.assignmentTitle,
+            completedAt: att.completedAt,
+            detail: d,
+          })),
+      )
+    : [];
+
+  const mcqLevelCounts: Record<1 | 2 | 3, number> = { 1: 0, 2: 0, 3: 0 };
+  for (const entry of allMcqQuestionEntries) {
+    mcqLevelCounts[difficultyToLevelNumber(entry.detail.difficulty)] += 1;
+  }
+
+  const visibleMcqQuestionEntries = allMcqQuestionEntries.filter((entry) => {
+    const d = entry.detail;
+    if (
+      questionLevelFilter !== 'all' &&
+      String(difficultyToLevelNumber(d.difficulty)) !== questionLevelFilter
+    ) {
+      return false;
+    }
+    if (normalizedQuery) {
+      const haystack = `${entry.assignmentTitle} ${d.topic} ${d.prompt} ${d.difficulty} level ${difficultyToLevelNumber(d.difficulty)}`.toLowerCase();
+      return haystack.includes(normalizedQuery);
+    }
+    return true;
+  });
+
+  const mcqSkillTotalMs = allMcqQuestionEntries.reduce(
+    (sum, item) => sum + item.detail.timeSpentMs,
+    0,
+  );
+  const mcqSkillAvgMs =
+    allMcqQuestionEntries.length > 0
+      ? Math.round(mcqSkillTotalMs / allMcqQuestionEntries.length)
+      : null;
+
+  const visibleTopicBreakdowns =
+    mcqDetail && normalizedQuery
+      ? mcqDetail.topicBreakdowns.filter((tb) =>
+          tb.topic.toLowerCase().includes(normalizedQuery),
+        )
+      : mcqDetail?.topicBreakdowns ?? [];
+
+  const mcqSkillMistakes = isMcqSkill
+    ? selectedStudentScoped.mistakes.filter((m) => m.skill === activeDetailSection)
+    : [];
+
+  const writingAnalytics =
+    activeDetailSection === 'writing'
+      ? computeWritingAnalytics(selectedStudentScoped)
+      : null;
+
+  const speakingAnalytics =
+    activeDetailSection === 'speaking'
+      ? computeSpeakingAnalytics(selectedStudentScoped)
+      : null;
+
+  const visibleWritingSubs = studentWritingSubs.filter((s) => {
+    const diff = writingPromptDifficultyMap.get(s.promptId) ?? 'easy';
+    if (
+      questionLevelFilter !== 'all' &&
+      String(difficultyToLevelNumber(diff)) !== questionLevelFilter
+    ) {
+      return false;
+    }
+    if (normalizedQuery) {
+      return `${s.topic} ${s.responseText} ${s.teacherFeedback ?? ''}`
+        .toLowerCase()
+        .includes(normalizedQuery);
+    }
+    return true;
+  });
+
+  const visibleSpeakingAtts = studentSpeakingAtts.filter((a) => {
+    const diff = speakingParagraphDifficultyMap.get(a.paragraphId) ?? 'easy';
+    if (
+      questionLevelFilter !== 'all' &&
+      String(difficultyToLevelNumber(diff)) !== questionLevelFilter
+    ) {
+      return false;
+    }
+    if (normalizedQuery) {
+      return `${a.title} ${a.topic} ${a.spokenTranscript} ${a.teacherFeedback ?? ''}`
+        .toLowerCase()
+        .includes(normalizedQuery);
+    }
+    return true;
+  });
+
+  const visibleTeacherAssignments = normalizedQuery
+    ? teacherAssignments.filter((a) => {
+        const haystack = `${a.title} ${a.description} ${a.topic ?? ''} ${a.skills.join(' ')}`.toLowerCase();
+        return haystack.includes(normalizedQuery);
+      })
+    : teacherAssignments;
+
+  const studentVisibleAttempts = normalizedQuery
+    ? selectedStudent.attempts.filter((a) => {
+        const detailText = (a.questionDetails ?? [])
+          .map((d) => `${d.skill} ${d.topic} ${d.prompt}`)
+          .join(' ');
+        const haystack = `${a.assignmentTitle} ${detailText}`.toLowerCase();
+        return haystack.includes(normalizedQuery);
+      })
+    : selectedStudent.attempts;
+
   return (
     <div
       id="t-panel-students"
       role="region"
-      aria-label="Assigned Students Performance"
+      aria-label={`Student details for ${selectedStudent.displayName} (${selectedStudent.studentId})`}
       style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
     >
-      <div className="section-header-row" style={{ marginBottom: 0 }}>
-        <div>
-          <h2>Assigned Students Performance &amp; Question Timings</h2>
-          <p className="muted-copy">
-            Filter assigned students by ID, inspect final results and 6-skill performance cards, and export to Excel in one click.
-          </p>
-        </div>
+      <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={handleBackToRoster}
+        >
+          <ArrowLeftIcon size={16} />
+          <span>Back to Assigned Students</span>
+        </button>
 
         <div className="row-wrap">
-          <label className="filter-pill-wrap" htmlFor="teacher-filter-student-id">
-            <span className="filter-pill-prefix">Filter ID:</span>
-            <input
-              id="teacher-filter-student-id"
-              type="search"
-              className="filter-pill-select"
-              style={{ minInlineSize: '185px' }}
-              value={studentIdFilter}
-              onChange={(e) => setStudentIdFilter(e.target.value)}
-              placeholder="e.g., STU-00001-1-1"
-            />
-          </label>
-
-          <label className="filter-pill-wrap" htmlFor="teacher-student-focus">
-            <span className="filter-pill-prefix">Student View:</span>
-            <select
-              id="teacher-student-focus"
-              className="filter-pill-select"
-              value={selectedStudentId}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-            >
-              <option value="all">All Students ({studentSummaries.length})</option>
-              {studentSummaries.map((s) => (
-                <option key={s.studentId} value={s.studentId}>
-                  {s.displayName} ({s.studentId})
-                </option>
-              ))}
-            </select>
-          </label>
-
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() =>
               handleDownloadExcelForStudents(
-                filteredSummaries,
-                `LanguaLab_All_Students_Report_${teacherId}.xlsx`,
-                `${filteredSummaries.length} student(s)`,
+                [selectedStudent],
+                `LanguaLab_Report_${selectedStudent.studentId}.xlsx`,
+                `${selectedStudent.displayName} (${selectedStudent.studentId})`,
               )
             }
           >
-            Download All Reports (Excel)
+            Download Excel
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${
+              activeComposerStudentId === selectedStudent.studentId
+                ? 'btn-primary'
+                : 'btn-secondary'
+            }`}
+            aria-expanded={activeComposerStudentId === selectedStudent.studentId}
+            onClick={() => handleOpenComposer(selectedStudent.studentId)}
+          >
+            {activeComposerStudentId === selectedStudent.studentId
+              ? 'Close Remark / Warning'
+              : 'Send Remark / Warning'}
           </button>
         </div>
       </div>
@@ -315,347 +877,1429 @@ export function TeacherStudentReportsPanel({
         </p>
       )}
 
-      <div
+      <article
         style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
-          gap: '12px',
+          padding: '18px',
+          borderRadius: 'var(--radius-tile)',
+          border: '1px solid var(--border-subtle)',
+          background: 'var(--bg-card-hover)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
         }}
       >
-        <div className="section-pill-row">
-          <span>Active Students</span>
-          <strong>{studentSummaries.length}</strong>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: '1.25rem' }}>{selectedStudent.displayName}</h2>
+            <div
+              className="muted-copy"
+              style={{ fontSize: '0.88rem', fontFamily: 'var(--font-mono)' }}
+            >
+              {selectedStudent.studentId}
+            </div>
+          </div>
+          <div className="row-wrap">
+            <span className="status-tag status-tag-passed">
+              Overall Progress: {overallCompletion}%
+            </span>
+            <span
+              className={`status-tag ${
+                selectedStudent.unresolvedMistakes > 0
+                  ? 'status-tag-blocked'
+                  : selectedStudent.attempts.length > 0
+                    ? 'status-tag-passed'
+                    : 'status-tag-neutral'
+              }`}
+            >
+              {selectedStudent.attempts.length} Attempt
+              {selectedStudent.attempts.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
-        <div className="section-pill-row">
-          <span>Submitted Assignments</span>
-          <strong>{scopedAttempts.length}</strong>
-        </div>
-        <div className="section-pill-row">
-          <span>Questions Timed</span>
-          <strong>{totalTimedQuestions}</strong>
-        </div>
-      </div>
 
-      <section
-        aria-labelledby="student-roster-heading"
-        style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
-      >
-        <h3 id="student-roster-heading">Student Details, Final Results &amp; 6-Skill Cards</h3>
-        {filteredSummaries.length === 0 ? (
-          <div className="empty-state-box">
-            <h4>No Students Match Current Filter</h4>
-            <p className="muted-copy">
-              Clear the Student ID filter to view assigned students.
-            </p>
-            {(studentIdFilter || selectedStudentId !== 'all') && (
+        <div className="responsive-two-col">
+          <div className="section-pill-row">
+            <span>Final Result (Accuracy)</span>
+            <strong>
+              {selectedStudent.accuracyPercent !== null
+                ? `${selectedStudent.accuracyPercent}% (${selectedStudent.totalCorrect}/${selectedStudent.totalQuestions})`
+                : 'No attempts'}
+            </strong>
+          </div>
+          <div className="section-pill-row">
+            <span>Total Time Taken / Avg per Q</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {totalStudyTimeMs > 0 || selectedStudent.attempts.length > 0
+                ? selectedStudent.avgQuestionMs !== null
+                  ? `${formatDurationLabel(totalStudyTimeMs)} (${formatDurationLabel(selectedStudent.avgQuestionMs)}/Q)`
+                  : formatDurationLabel(totalStudyTimeMs)
+                : '0s'}
+            </strong>
+          </div>
+          <div className="section-pill-row">
+            <span>Pending / Cleared Mistakes</span>
+            <strong>
+              {selectedStudent.unresolvedMistakes} pending · {selectedStudent.clearedMistakes}{' '}
+              cleared
+            </strong>
+          </div>
+          <div className="section-pill-row">
+            <span>Integrity Alerts / Focus Switches</span>
+            <strong>
+              {selectedStudent.integrityBlockedCount} paste alert(s) ·{' '}
+              {selectedStudent.focusLossCount} tab switch(es)
+              {selectedStudent.flaggedExpressiveCount > 0
+                ? ` · ${selectedStudent.flaggedExpressiveCount} flagged essay/speech`
+                : ''}
+            </strong>
+          </div>
+        </div>
+
+        {composerNotice[selectedStudent.studentId] && (
+          <p
+            role="status"
+            className={
+              composerNotice[selectedStudent.studentId].ok
+                ? 'alert-inline-pass'
+                : 'alert-inline-error'
+            }
+          >
+            {composerNotice[selectedStudent.studentId].text}
+          </p>
+        )}
+
+        {activeComposerStudentId === selectedStudent.studentId && (
+          <form
+            onSubmit={(e) => handleSubmitStudentMessage(e, selectedStudent)}
+            data-teacher-editor="true"
+            style={{
+              padding: '12px',
+              borderRadius: 'var(--radius-control)',
+              border: '1px solid var(--border-control)',
+              background: 'var(--bg-card)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <label
+                className="filter-pill-wrap"
+                htmlFor={`student-msg-kind-${selectedStudent.studentId}`}
+              >
+                <span className="filter-pill-prefix">Type:</span>
+                <select
+                  id={`student-msg-kind-${selectedStudent.studentId}`}
+                  aria-label={`Message type for ${selectedStudent.studentId}`}
+                  className="filter-pill-select"
+                  value={composerKind}
+                  onChange={(e) =>
+                    setComposerKind(e.target.value as TeacherMessageKind)
+                  }
+                >
+                  <option value="remark">Remark (Feedback)</option>
+                  <option value="warning">Warning (Alert)</option>
+                </select>
+              </label>
+
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
-                  setStudentIdFilter('');
-                  setSelectedStudentId('all');
+                  playSound('click');
+                  setComposerDraft(formatStudentPerformanceSummaryText(selectedStudent));
                 }}
               >
-                Clear Student Filter
+                Insert 6-Skill Summary
               </button>
-            )}
-          </div>
-        ) : (
-          filteredSummaries.map((student) => {
-            const isSelected = selectedStudentId === student.studentId;
-            const overallCompletion =
-              student.skillLevels.length > 0
-                ? Math.round(
-                    student.skillLevels.reduce((sum, sk) => sum + sk.completionPercent, 0) /
-                      student.skillLevels.length,
-                  )
-                : 0;
-            return (
-              <article
-                key={student.studentId}
-                style={{
-                  padding: '16px',
-                  borderRadius: 'var(--radius-tile)',
-                  border: isSelected
-                    ? '2px solid var(--accent-lime)'
-                    : '1px solid var(--border-subtle)',
-                  background: 'var(--bg-card-hover)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
+            </div>
+
+            <div className="field-group">
+              <label htmlFor={`student-msg-body-${selectedStudent.studentId}`}>
+                Message for {selectedStudent.displayName} ({selectedStudent.studentId})
+              </label>
+              <textarea
+                id={`student-msg-body-${selectedStudent.studentId}`}
+                className="field-control"
+                style={{ minBlockSize: '76px' }}
+                value={composerDraft}
+                onChange={(e) => setComposerDraft(e.target.value)}
+                placeholder={`Write a ${composerKind} for ${selectedStudent.displayName}...`}
+              />
+            </div>
+
+            <div className="row-wrap">
+              <button
+                type="submit"
+                className={`btn btn-sm ${
+                  composerKind === 'warning' ? 'btn-mistake' : 'btn-primary'
+                }`}
+              >
+                {composerKind === 'warning' ? 'Send Warning' : 'Send Remark'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  setActiveComposerStudentId(null);
+                  setComposerDraft('');
                 }}
               >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                  }}
-                >
-                  <div>
-                    <strong style={{ fontSize: '1.04rem' }}>{student.displayName}</strong>
-                    <div className="muted-copy" style={{ fontSize: '0.84rem', fontFamily: 'var(--font-mono)' }}>
-                      {student.studentId}
-                    </div>
-                  </div>
-                  <div className="row-wrap">
-                    <span className="status-tag status-tag-passed">
-                      Overall: {overallCompletion}%
-                    </span>
-                    <span
-                      className={`status-tag ${
-                        student.unresolvedMistakes > 0
-                          ? 'status-tag-blocked'
-                          : student.attempts.length > 0
-                            ? 'status-tag-passed'
-                            : 'status-tag-neutral'
-                      }`}
-                    >
-                      {student.attempts.length} Attempt{student.attempts.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="responsive-two-col">
-                  <div className="section-pill-row">
-                    <span>Final Result (Accuracy)</span>
-                    <strong>
-                      {student.accuracyPercent !== null
-                        ? `${student.accuracyPercent}% (${student.totalCorrect}/${student.totalQuestions})`
-                        : 'No attempts'}
-                    </strong>
-                  </div>
-                  <div className="section-pill-row">
-                    <span>Total Time / Avg per Q</span>
-                    <strong style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
-                      {student.attempts.length > 0
-                        ? `${formatDurationLabel(student.totalDurationMs)} (${student.avgQuestionMs !== null ? `${formatDurationLabel(student.avgQuestionMs)}/Q` : 'N/A'})`
-                        : '0s'}
-                    </strong>
-                  </div>
-                  <div className="section-pill-row">
-                    <span>Pending / Cleared Mistakes</span>
-                    <strong>
-                      {student.unresolvedMistakes} pending · {student.clearedMistakes} cleared
-                    </strong>
-                  </div>
-                  <div className="section-pill-row">
-                    <span>Integrity Alerts / Focus Switches</span>
-                    <strong>
-                      {student.integrityBlockedCount} paste alert(s) · {student.focusLossCount} tab switch(es)
-                      {student.flaggedExpressiveCount > 0 ? ` · ${student.flaggedExpressiveCount} flagged essay/speech` : ''}
-                    </strong>
-                  </div>
-                </div>
-
-                <div
-                  className="student-skill-cards-grid"
-                  aria-label={`6-skill performance cards for ${student.studentId}`}
-                >
-                  {student.skillLevels.map((sk) => (
-                    <div key={sk.skill} className="student-skill-mini-card">
-                      <div className="row-between" style={{ gap: '4px' }}>
-                        <strong style={{ fontSize: '0.82rem' }}>{sk.label}</strong>
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: '0.76rem',
-                            color: 'var(--accent-lime-text)',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {sk.completionPercent}%
-                        </span>
-                      </div>
-                      <div className="row-between muted-copy" style={{ fontSize: '0.74rem' }}>
-                        <span>{sk.label}: {sk.level}/4</span>
-                        <span>{sk.tierName}</span>
-                      </div>
-                      <div className="muted-copy" style={{ fontSize: '0.72rem' }}>
-                        {sk.metaSummary}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() =>
-                      handleDownloadExcelForStudents(
-                        [student],
-                        `LanguaLab_Report_${student.studentId}.xlsx`,
-                        `${student.displayName} (${student.studentId})`,
-                      )
-                    }
-                  >
-                    Download Excel
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() =>
-                      setSelectedStudentId((prev) =>
-                        prev === student.studentId ? 'all' : student.studentId,
-                      )
-                    }
-                  >
-                    {isSelected ? 'Showing This Student' : 'Inspect Question Timings'}
-                  </button>
-                </div>
-              </article>
-            );
-          })
+                Cancel
+              </button>
+            </div>
+          </form>
         )}
-      </section>
 
-      <section aria-labelledby="attempt-timings-heading" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <div className="section-header-row" style={{ marginBottom: 0 }}>
-          <div>
-            <h3 id="attempt-timings-heading">
-              Student Submissions &amp; Time Taken Per Question ({visibleAttempts.length})
-            </h3>
-            <p className="muted-copy">
-              Every submitted assignment includes the student's ID, score, total time, and exact time spent on each question.
-            </p>
-          </div>
+        {selectedStudent.messages.length > 0 && (
+          <ul
+            className="section-breakdown-list"
+            aria-label={`Messages for ${selectedStudent.studentId}`}
+          >
+            {selectedStudent.messages.map((msg) => (
+              <li
+                key={msg.id}
+                className="section-pill-row"
+                style={{ flexWrap: 'wrap', gap: '8px' }}
+              >
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  <span
+                    className={`status-tag ${
+                      msg.kind === 'warning' ? 'status-tag-blocked' : 'status-tag-passed'
+                    }`}
+                  >
+                    {msg.kind === 'warning'
+                      ? 'Warning'
+                      : msg.kind === 'announcement'
+                        ? 'Announcement'
+                        : 'Remark'}
+                  </span>
+                  <span style={{ fontSize: '0.86rem' }}>{msg.message}</span>
+                </div>
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                    {msg.readAt ? 'Read' : 'Unread'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      onRemoveTeacherMessage(msg.id);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </article>
+
+      <div
+        className="student-detail-nav"
+        role="group"
+        aria-label={`Skill and assignment views for ${selectedStudent.studentId}`}
+      >
+        <div className="student-skill-btn-group">
+          {ALL_SKILLS.map((skill) => {
+            const card = selectedStudent.skillLevels.find((sk) => sk.skill === skill);
+            const isActive = activeDetailSection === skill;
+            return (
+              <button
+                key={skill}
+                type="button"
+                className={`student-detail-tab-btn ${isActive ? 'is-active' : ''}`}
+                aria-pressed={isActive}
+                onClick={() => {
+                  playSound('click');
+                  setActiveDetailSection(skill);
+                }}
+              >
+                <SkillIcon skill={skill} size={16} />
+                <span>{SKILL_DISPLAY_LABELS[skill]}</span>
+                <span className="student-detail-tab-badge">
+                  {card?.levelCompletionPercent ?? 0}%
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {visibleAttempts.length === 0 ? (
-          <div className="empty-state-box">
-            <h4>No Student Submissions Yet</h4>
-            <p className="muted-copy">
-              When students complete an assignment, their full details and per-question timers appear here.
-            </p>
+        <div className="student-assignments-btn-wrap">
+          <button
+            type="button"
+            className={`student-detail-tab-btn is-assignments-btn ${
+              activeDetailSection === 'assignments' ? 'is-active' : ''
+            }`}
+            aria-pressed={activeDetailSection === 'assignments'}
+            onClick={() => {
+              playSound('click');
+              setActiveDetailSection('assignments');
+            }}
+          >
+            <AssessmentsIcon size={16} />
+            <span>Assignments</span>
+            <span className="student-detail-tab-badge">
+              {teacherAssignments.length > 0
+                ? `${passedAssignmentsCount}/${teacherAssignments.length}`
+                : `${selectedStudent.attempts.length}`}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {isMcqSkill && mcqDetail && (
+        <section
+          aria-label={`${mcqDetail.label} details for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <div className="section-header-row" style={{ marginBottom: 0 }}>
+            <div className="row-wrap">
+              <div className="skill-icon-box">
+                <SkillIcon skill={activeDetailSection as ActiveSkill} size={18} />
+              </div>
+              <div>
+                <h3>
+                  {mcqDetail.label} Progress &amp; Performance
+                </h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  {mcqDetail.formatLabel} · Level {activeSkillCard?.level ?? 1}/3 (
+                  {activeSkillCard?.tierName ?? 'Foundation'}) ·{' '}
+                  {activeSkillCard?.levelCompletionPercent ?? 0}% of Level {activeSkillCard?.level ?? 1}
+                </p>
+              </div>
+            </div>
+            <span className="status-tag status-tag-passed">
+              {mcqDetail.levelCompletionPercent}% Level {mcqDetail.level} Complete
+            </span>
           </div>
-        ) : (
-          visibleAttempts.map((attempt) => {
-            const scorePct = Math.round(
-              (attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100,
-            );
-            const details = attempt.questionDetails ?? [];
-            return (
-              <article
-                key={attempt.id}
+
+          <div className="responsive-two-col">
+            <div className="section-pill-row">
+              <span>Questions Mastered</span>
+              <strong>
+                {mcqDetail.completedCount} / {mcqDetail.totalCount} ({mcqDetail.completionPercent}%)
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Skill Accuracy</span>
+              <strong>
+                {mcqDetail.accuracyPercent !== null
+                  ? `${mcqDetail.accuracyPercent}% (${mcqDetail.correctCount}/${mcqDetail.answeredCount})`
+                  : 'No attempts yet'}
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Time Taken in {mcqDetail.label}</span>
+              <strong
                 style={{
-                  padding: '18px',
-                  borderRadius: 'var(--radius-tile)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-card-hover)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                <div
+                {allMcqQuestionEntries.length > 0
+                  ? `${formatDurationLabel(mcqSkillTotalMs)} (${
+                      mcqSkillAvgMs !== null ? `${formatDurationLabel(mcqSkillAvgMs)}/Q` : 'N/A'
+                    })`
+                  : '0s'}
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Skill Mistakes</span>
+              <strong>
+                {mcqDetail.unresolvedMistakes} pending · {mcqDetail.clearedMistakes} cleared
+              </strong>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
+              gap: '10px',
+            }}
+          >
+            {mcqDetail.tiers.map((tier) => (
+              <div key={tier.difficulty} className="student-skill-mini-card">
+                <div className="row-between">
+                  <strong style={{ fontSize: '0.86rem' }}>
+                    {DIFFICULTY_STAGE_LABELS[tier.difficulty]}
+                  </strong>
+                  <span
+                    className={`status-tag ${
+                      tier.isComplete && tier.total > 0
+                        ? 'status-tag-passed'
+                        : tier.unresolved > 0
+                          ? 'status-tag-blocked'
+                          : 'status-tag-neutral'
+                    }`}
+                  >
+                    {tier.total === 0
+                      ? 'Empty'
+                      : tier.isComplete
+                        ? 'Complete'
+                        : tier.unlocked
+                          ? 'Active'
+                          : 'Locked'}
+                  </span>
+                </div>
+                <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                  {tier.completed}/{tier.total} mastered · {tier.unseen} unseen
+                  {tier.unresolved > 0 ? ` · ${tier.unresolved} pending` : ''}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h4>Topic Breakdown ({visibleTopicBreakdowns.length})</h4>
+            {mcqDetail.topicBreakdowns.length === 0 ? (
+              <p className="muted-copy">No topics available for this skill yet.</p>
+            ) : visibleTopicBreakdowns.length === 0 ? (
+              <p className="muted-copy">
+                No topics match "{searchQuery.trim()}" in {mcqDetail.label}. Clear the top search filter to view all {mcqDetail.topicBreakdowns.length} topic(s).
+              </p>
+            ) : (
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Topic</th>
+                      <th scope="col">Mastered</th>
+                      <th scope="col">Completion</th>
+                      <th scope="col">Accuracy</th>
+                      <th scope="col">Pending Mistakes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleTopicBreakdowns.map((tb) => (
+                        <tr key={tb.topic}>
+                          <td>
+                            <strong>{tb.topic}</strong>
+                          </td>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>
+                            {tb.completed}/{tb.total}
+                          </td>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>
+                            {tb.completionPercent}%
+                          </td>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>
+                            {tb.accuracyPercent !== null
+                              ? `${tb.accuracyPercent}% (${tb.correct}/${tb.answered})`
+                              : 'Not attempted'}
+                          </td>
+                          <td>{tb.unresolvedMistakes}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <h4>
+                {mcqDetail.label} Question Attempts &amp; Time Taken ({visibleMcqQuestionEntries.length})
+              </h4>
+              <label className="filter-pill-wrap" htmlFor="teacher-skill-question-level">
+                <span className="filter-pill-prefix">Level:</span>
+                <select
+                  id="teacher-skill-question-level"
+                  aria-label="Filter submitted questions by level"
+                  className="filter-pill-select"
+                  value={questionLevelFilter}
+                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                >
+                  <option value="all">All Levels ({allMcqQuestionEntries.length})</option>
+                  <option value="1">Level 1 · Easy ({mcqLevelCounts[1]})</option>
+                  <option value="2">Level 2 · Medium ({mcqLevelCounts[2]})</option>
+                  <option value="3">Level 3 · Hard ({mcqLevelCounts[3]})</option>
+                </select>
+              </label>
+            </div>
+            {allMcqQuestionEntries.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No {mcqDetail.label} Questions Attempted Yet</h4>
+                <p className="muted-copy">
+                  Question-by-question answers and timers for {mcqDetail.label} appear here once submitted.
+                </p>
+              </div>
+            ) : visibleMcqQuestionEntries.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>
+                  {questionLevelFilter !== 'all'
+                    ? `No ${mcqDetail.label} Attempts Match Level ${questionLevelFilter}`
+                    : `No ${mcqDetail.label} Attempts Match Current Search`}
+                </h4>
+                <p className="muted-copy">
+                  {questionLevelFilter !== 'all'
+                    ? 'Switch the Level filter to inspect questions submitted at other levels.'
+                    : `Clear the top search filter to view all ${allMcqQuestionEntries.length} question attempt(s).`}
+                </p>
+              </div>
+            ) : (
+              <div
+                className="data-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label={`${mcqDetail.label} question timings for ${selectedStudent.studentId}`}
+              >
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Assessment / Practice</th>
+                      <th scope="col">Level</th>
+                      <th scope="col">Topic</th>
+                      <th scope="col">Question</th>
+                      <th scope="col">Student Answer</th>
+                      <th scope="col">Correct Answer</th>
+                      <th scope="col">Result</th>
+                      <th scope="col">Time Taken</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleMcqQuestionEntries.map((entry, idx) => {
+                      const d = entry.detail;
+                      const chosenLabel =
+                        d.selectedIndex === -1
+                          ? 'Skipped'
+                          : `${OPTION_LETTERS[d.selectedIndex]}. ${d.options[d.selectedIndex] ?? ''}`;
+                      const correctLabel = `${OPTION_LETTERS[d.correctIndex]}. ${d.options[d.correctIndex] ?? ''}`;
+                      return (
+                        <tr key={entry.key}>
+                          <td style={{ fontFamily: 'var(--font-mono)' }}>{idx + 1}</td>
+                          <td>{entry.assignmentTitle}</td>
+                          <td>{formatQuestionLevelLabel(d.difficulty)}</td>
+                          <td>{d.topic}</td>
+                          <td>{d.prompt}</td>
+                          <td>{chosenLabel}</td>
+                          <td>{correctLabel}</td>
+                          <td>
+                            <span
+                              className={`status-tag ${
+                                d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                              }`}
+                            >
+                              {d.isCorrect ? 'Correct' : d.selectedIndex === -1 ? 'Blank' : 'Wrong'}
+                            </span>
+                          </td>
+                          <td
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontVariantNumeric: 'tabular-nums',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {formatTimerClock(d.timeSpentMs)} ({formatDurationLabel(d.timeSpentMs)})
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {mcqSkillMistakes.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <h4>
+                {mcqDetail.label} Mistakes Log ({mcqSkillMistakes.length})
+              </h4>
+              <ul className="section-breakdown-list">
+                {mcqSkillMistakes.map((m) => (
+                  <li
+                    key={m.id}
+                    className="section-pill-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: '6px' }}
+                  >
+                    <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                      <strong>{m.prompt}</strong>
+                      <span
+                        className={`status-tag ${
+                          m.status === 'cleared' ? 'status-tag-passed' : 'status-tag-blocked'
+                        }`}
+                      >
+                        {m.status === 'cleared' ? 'Cleared' : 'Pending'}
+                      </span>
+                    </div>
+                    <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                      Topic: {m.topic || mcqDetail.label} · Difficulty: {m.difficulty} · Attempts:{' '}
+                      {m.attemptCount} · Correct: {OPTION_LETTERS[m.correctIndex]}.{' '}
+                      {m.options[m.correctIndex]}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeDetailSection === 'writing' && writingAnalytics && (
+        <section
+          aria-label={`Writing details for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <div className="section-header-row" style={{ marginBottom: 0 }}>
+            <div className="row-wrap">
+              <div className="skill-icon-box">
+                <SkillIcon skill="writing" size={18} />
+              </div>
+              <div>
+                <h3>Writing Progress &amp; Submissions</h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Topics &amp; Word Limits · Level {activeSkillCard?.level ?? 1}/3 (
+                  {activeSkillCard?.tierName ?? 'Foundation'}) ·{' '}
+                  {writingAnalytics.levelCompletionPercent}% of Level {writingAnalytics.level}
+                </p>
+              </div>
+            </div>
+            <span className="status-tag status-tag-passed">
+              {writingAnalytics.levelCompletionPercent}% Level {writingAnalytics.level} Complete
+            </span>
+          </div>
+
+          <div className="responsive-two-col">
+            <div className="section-pill-row">
+              <span>Topics Completed</span>
+              <strong>
+                {writingAnalytics.completedTopics} / {writingAnalytics.totalTopics} (
+                {writingAnalytics.completionPercent}%)
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Total Time Taken</span>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {formatDurationLabel(totalWritingMs)} ({studentWritingSubs.length} submission
+                {studentWritingSubs.length === 1 ? '' : 's'})
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Average Word Count</span>
+              <strong>
+                {writingAnalytics.averageWords !== null
+                  ? `${writingAnalytics.averageWords} words`
+                  : 'No submissions'}
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Authorship &amp; Reviews</span>
+              <strong>
+                {writingAnalytics.verifiedSubmissions} verified ·{' '}
+                {writingAnalytics.flaggedSubmissions} flagged ·{' '}
+                {writingAnalytics.reviewedSubmissions} reviewed
+              </strong>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h4>Assigned Writing Topics ({(state.writingPrompts ?? []).length})</h4>
+            {(state.writingPrompts ?? []).length === 0 ? (
+              <p className="muted-copy">No writing topics assigned yet.</p>
+            ) : (
+              <ul className="section-breakdown-list">
+                {(state.writingPrompts ?? []).map((prompt) => {
+                  const matching = studentWritingSubs.filter((s) => s.promptId === prompt.id);
+                  const hasVerified = matching.some((s) => !s.authorship?.flagged);
+                  const hasFlagged = matching.some((s) => s.authorship?.flagged);
+                  return (
+                    <li key={prompt.id} className="section-pill-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                      <div>
+                        <strong>{prompt.topic}</strong>
+                        <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                          {prompt.minWords}-{prompt.maxWords} words
+                          {prompt.difficulty ? ` · ${prompt.difficulty}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className={`status-tag ${
+                          hasVerified
+                            ? 'status-tag-passed'
+                            : hasFlagged
+                              ? 'status-tag-blocked'
+                              : 'status-tag-neutral'
+                        }`}
+                      >
+                        {hasVerified
+                          ? `Completed (${matching.length})`
+                          : hasFlagged
+                            ? 'Flagged'
+                            : 'Not Started'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <h4>Student Writing Submissions ({visibleWritingSubs.length})</h4>
+              <label className="filter-pill-wrap" htmlFor="teacher-writing-question-level">
+                <span className="filter-pill-prefix">Level:</span>
+                <select
+                  id="teacher-writing-question-level"
+                  aria-label="Filter writing submissions by level"
+                  className="filter-pill-select"
+                  value={questionLevelFilter}
+                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                >
+                  <option value="all">All Levels</option>
+                  <option value="1">Level 1 · Easy</option>
+                  <option value="2">Level 2 · Medium</option>
+                  <option value="3">Level 3 · Hard</option>
+                </select>
+              </label>
+            </div>
+            {studentWritingSubs.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Writing Submissions Yet</h4>
+                <p className="muted-copy">
+                  Essays, word counts, authorship verification, and writing timers appear here once submitted.
+                </p>
+              </div>
+            ) : visibleWritingSubs.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Writing Submissions Match Current Search</h4>
+                <p className="muted-copy">
+                  Clear the top search filter to view all {studentWritingSubs.length} writing submission(s).
+                </p>
+              </div>
+            ) : (
+              visibleWritingSubs.map((sub) => (
+                <article
+                  key={sub.id}
                   style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-card-hover)',
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    flexWrap: 'wrap',
+                    flexDirection: 'column',
                     gap: '10px',
                   }}
                 >
-                  <div>
-                    <h4 style={{ fontSize: '1.05rem' }}>{attempt.assignmentTitle}</h4>
-                    <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                      Student:{' '}
-                      <strong>
-                        {attempt.studentName || 'Student'} ({attempt.studentId || 'Unattributed'})
-                      </strong>{' '}
-                      · Started {new Date(attempt.startedAt).toLocaleString()} · Submitted{' '}
-                      {new Date(attempt.completedAt).toLocaleString()}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span
-                      className={`status-tag ${attempt.wrongCount > 0 ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                    >
-                      Score: {attempt.correctCount}/{attempt.totalQuestions} ({scorePct}%)
-                    </span>
-                    <span className="status-tag status-tag-neutral">
-                      Total Time: {formatDurationLabel(attempt.totalDurationMs)}
-                    </span>
-                    {attempt.integrityFlags && attempt.integrityFlags.length > 0 && (
-                      <span className="status-tag status-tag-blocked">
-                        Integrity Flag: {attempt.integrityFlags.join('; ')}
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <strong>{sub.topic}</strong>
+                      <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        Time Taken: {formatDurationLabel(sub.timeSpentMs)} · Submitted{' '}
+                        {new Date(sub.submittedAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="row-wrap">
+                      <span className="status-tag status-tag-neutral">
+                        {formatQuestionLevelLabel(writingPromptDifficultyMap.get(sub.promptId) ?? 'easy')}
                       </span>
-                    )}
+                      <span className="status-tag status-tag-passed">
+                        {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
+                      </span>
+                      {sub.authorship && (
+                        <span
+                          className={`status-tag ${
+                            sub.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'
+                          }`}
+                        >
+                          {sub.authorship.flagged ? 'Integrity Flagged' : 'Original Typing Verified'}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-
-                {details.length > 0 ? (
-                  <div
-                    className="data-table-wrap"
-                    tabIndex={0}
-                    role="region"
-                    aria-label={`Per-question timing for ${attempt.assignmentTitle}`}
+                  <p
+                    style={{
+                      fontSize: '0.88rem',
+                      color: 'var(--text-primary)',
+                      whiteSpace: 'pre-wrap',
+                      background: 'var(--bg-pill)',
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-control)',
+                    }}
                   >
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">#</th>
-                          <th scope="col">Section &amp; Skill</th>
-                          <th scope="col">Topic</th>
-                          <th scope="col">Question</th>
-                          <th scope="col">Student Answer</th>
-                          <th scope="col">Correct Answer</th>
-                          <th scope="col">Result</th>
-                          <th scope="col">Time Taken</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {details.map((d, qIdx) => {
-                          const chosenLabel =
-                            d.selectedIndex === -1
-                              ? 'Skipped'
-                              : `${OPTION_LETTERS[d.selectedIndex]}. ${d.options[d.selectedIndex] ?? ''}`;
-                          const correctLabel = `${OPTION_LETTERS[d.correctIndex]}. ${d.options[d.correctIndex] ?? ''}`;
+                    {sub.responseText}
+                  </p>
+                  {sub.teacherFeedback && (
+                    <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                      <strong>Teacher Feedback:</strong> {sub.teacherFeedback}
+                    </div>
+                  )}
+                </article>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {activeDetailSection === 'speaking' && speakingAnalytics && (
+        <section
+          aria-label={`Speaking details for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <div className="section-header-row" style={{ marginBottom: 0 }}>
+            <div className="row-wrap">
+              <div className="skill-icon-box">
+                <SkillIcon skill="speaking" size={18} />
+              </div>
+              <div>
+                <h3>Speaking Progress &amp; Practice Logs</h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Read-Aloud Studio · Level {activeSkillCard?.level ?? 1}/3 (
+                  {activeSkillCard?.tierName ?? 'Foundation'}) ·{' '}
+                  {speakingAnalytics.levelCompletionPercent}% of Level {speakingAnalytics.level}
+                </p>
+              </div>
+            </div>
+            <span className="status-tag status-tag-passed">
+              {speakingAnalytics.levelCompletionPercent}% Level {speakingAnalytics.level} Complete
+            </span>
+          </div>
+
+          <div className="responsive-two-col">
+            <div className="section-pill-row">
+              <span>Paragraphs Practiced</span>
+              <strong>
+                {speakingAnalytics.completedParagraphs} / {speakingAnalytics.totalParagraphs} (
+                {speakingAnalytics.completionPercent}%)
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Total Time Taken</span>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {formatDurationLabel(totalSpeakingMs)} ({studentSpeakingAtts.length} session
+                {studentSpeakingAtts.length === 1 ? '' : 's'})
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Avg Word Match &amp; Pace</span>
+              <strong>
+                {speakingAnalytics.avgMatchPercent !== null
+                  ? `${speakingAnalytics.avgMatchPercent}% match`
+                  : 'N/A'}{' '}
+                ·{' '}
+                {speakingAnalytics.avgWpm !== null
+                  ? `${speakingAnalytics.avgWpm} WPM`
+                  : 'N/A'}
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Authorship &amp; Reviews</span>
+              <strong>
+                {speakingAnalytics.verifiedSessions} verified ·{' '}
+                {speakingAnalytics.flaggedSessions} flagged ·{' '}
+                {speakingAnalytics.reviewedSessions} reviewed
+              </strong>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h4>Assigned Speaking Paragraphs ({(state.speakingParagraphs ?? []).length})</h4>
+            {(state.speakingParagraphs ?? []).length === 0 ? (
+              <p className="muted-copy">No speaking paragraphs assigned yet.</p>
+            ) : (
+              <ul className="section-breakdown-list">
+                {(state.speakingParagraphs ?? []).map((para) => {
+                  const matching = studentSpeakingAtts.filter((a) => a.paragraphId === para.id);
+                  const valid = matching.filter((a) => !a.authorship?.flagged);
+                  const qualified = valid.some(
+                    (a) => a.accuracyPercent === null || a.accuracyPercent >= 50,
+                  );
+                  return (
+                    <li key={para.id} className="section-pill-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                      <div>
+                        <strong>{para.title}</strong>
+                        <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                          Topic: {para.topic}
+                          {para.difficulty ? ` · ${para.difficulty}` : ''}
+                        </div>
+                      </div>
+                      <span
+                        className={`status-tag ${
+                          qualified
+                            ? 'status-tag-passed'
+                            : matching.length > 0
+                              ? 'status-tag-blocked'
+                              : 'status-tag-neutral'
+                        }`}
+                      >
+                        {qualified
+                          ? `Completed (${matching.length})`
+                          : matching.length > 0
+                            ? 'Needs Review'
+                            : 'Not Started'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <h4>Student Speaking Practice Logs ({visibleSpeakingAtts.length})</h4>
+              <label className="filter-pill-wrap" htmlFor="teacher-speaking-question-level">
+                <span className="filter-pill-prefix">Level:</span>
+                <select
+                  id="teacher-speaking-question-level"
+                  aria-label="Filter speaking logs by level"
+                  className="filter-pill-select"
+                  value={questionLevelFilter}
+                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                >
+                  <option value="all">All Levels</option>
+                  <option value="1">Level 1 · Easy</option>
+                  <option value="2">Level 2 · Medium</option>
+                  <option value="3">Level 3 · Hard</option>
+                </select>
+              </label>
+            </div>
+            {studentSpeakingAtts.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Speaking Sessions Recorded Yet</h4>
+                <p className="muted-copy">
+                  Read-aloud durations, WPM pace, match accuracy, and transcripts appear here once recorded.
+                </p>
+              </div>
+            ) : visibleSpeakingAtts.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Speaking Logs Match Current Search</h4>
+                <p className="muted-copy">
+                  Clear the top search filter to view all {studentSpeakingAtts.length} speaking session(s).
+                </p>
+              </div>
+            ) : (
+              visibleSpeakingAtts.map((att) => (
+                <article
+                  key={att.id}
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-card-hover)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <strong>{att.title}</strong>
+                      <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        Topic: {att.topic} · Time Taken: {formatDurationLabel(att.durationMs)}
+                        {att.wordsPerMinute !== null ? ` · ${att.wordsPerMinute} WPM` : ''} ·{' '}
+                        {new Date(att.submittedAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="row-wrap">
+                      <span className="status-tag status-tag-neutral">
+                        {formatQuestionLevelLabel(speakingParagraphDifficultyMap.get(att.paragraphId) ?? 'easy')}
+                      </span>
+                      <span
+                        className={`status-tag ${
+                          att.accuracyPercent === null
+                            ? 'status-tag-neutral'
+                            : att.accuracyPercent >= 60
+                              ? 'status-tag-passed'
+                              : 'status-tag-blocked'
+                        }`}
+                      >
+                        {att.accuracyPercent !== null
+                          ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
+                          : 'Timed Read-Aloud'}
+                      </span>
+                      {att.authorship && (
+                        <span
+                          className={`status-tag ${
+                            att.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'
+                          }`}
+                        >
+                          {att.authorship.flagged ? 'Integrity Flagged' : 'Transcript Verified'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {att.spokenTranscript && (
+                    <p
+                      style={{
+                        fontSize: '0.86rem',
+                        color: 'var(--text-primary)',
+                        background: 'var(--bg-pill)',
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-control)',
+                      }}
+                    >
+                      <strong>Spoken transcript:</strong> {att.spokenTranscript}
+                    </p>
+                  )}
+                  {att.teacherFeedback && (
+                    <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                      <strong>Teacher Feedback:</strong> {att.teacherFeedback}
+                    </div>
+                  )}
+                </article>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {activeDetailSection === 'assignments' && (
+        <section
+          aria-label={`Assignments details for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
+        >
+          <div className="section-header-row" style={{ marginBottom: 0 }}>
+            <div className="row-wrap">
+              <div className="skill-icon-box">
+                <AssessmentsIcon size={18} />
+              </div>
+              <div>
+                <h3>Assignments &amp; Submissions</h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Published teacher assignment completion, section statuses, and per-question submission timings.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="responsive-two-col">
+            <div className="section-pill-row">
+              <span>Teacher Assignments</span>
+              <strong>
+                {teacherAssignments.length} assigned ({passedAssignmentsCount} passed ·{' '}
+                {pendingAssignmentsCount} pending · {notStartedAssignmentsCount} not started)
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Total Submissions</span>
+              <strong>{selectedStudent.attempts.length}</strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Assignment &amp; Test Accuracy</span>
+              <strong>
+                {selectedStudent.accuracyPercent !== null
+                  ? `${selectedStudent.accuracyPercent}% (${selectedStudent.totalCorrect}/${selectedStudent.totalQuestions})`
+                  : 'No submissions'}
+              </strong>
+            </div>
+            <div className="section-pill-row">
+              <span>Total Time / Avg per Q</span>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {selectedStudent.attempts.length > 0
+                  ? `${formatDurationLabel(selectedStudent.totalDurationMs)} (${
+                      selectedStudent.avgQuestionMs !== null
+                        ? `${formatDurationLabel(selectedStudent.avgQuestionMs)}/Q`
+                        : 'N/A'
+                    })`
+                  : '0s'}
+              </strong>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <h4>Teacher-Published Assignments ({visibleTeacherAssignments.length})</h4>
+            {teacherAssignments.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Teacher Assignments Published Yet</h4>
+                <p className="muted-copy">
+                  Assignments published in Set Assignment appear here with per-student progress.
+                </p>
+              </div>
+            ) : visibleTeacherAssignments.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Assignments Match Current Search</h4>
+                <p className="muted-copy">
+                  Clear the top search filter to view all {teacherAssignments.length} published assignment(s).
+                </p>
+              </div>
+            ) : (
+              visibleTeacherAssignments.map((assignment) => {
+                const report = selectedAssignmentStatuses.get(assignment.id);
+                const dueLabel = formatDueDateLabel(assignment.dueDate);
+                const overdue =
+                  Boolean(dueLabel) &&
+                  report?.status !== 'passed' &&
+                  isDueDateOverdue(assignment.dueDate);
+                const liveWin = getLiveAssignmentWindow(assignment.liveSchedule, liveNowMs);
+                const liveStartLabel = formatLiveStartLabel(assignment.liveSchedule?.startsAt);
+                return (
+                  <article
+                    key={assignment.id}
+                    style={{
+                      padding: '16px',
+                      borderRadius: 'var(--radius-tile)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-card-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                      <div>
+                        <strong>{assignment.title}</strong>
+                        <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                          Skills: {assignment.skills.map((s) => SKILL_DISPLAY_LABELS[s]).join(', ')}
+                          {assignment.topic ? ` · Topic: ${assignment.topic}` : ''}
+                        </div>
+                      </div>
+                      <div className="row-wrap">
+                        {liveWin && (
+                          <span
+                            className={`status-tag ${
+                              liveWin.phase === 'live'
+                                ? 'status-tag-passed'
+                                : 'status-tag-neutral'
+                            }`}
+                          >
+                            {liveWin.phase === 'live'
+                              ? `Live Now · ${formatTimerClock(liveWin.msRemaining)} left`
+                              : liveWin.phase === 'upcoming'
+                                ? `Live: ${liveStartLabel ?? 'Scheduled'} (${liveWin.durationMinutes} min)`
+                                : `Live Ended (${liveWin.durationMinutes} min)`}
+                          </span>
+                        )}
+                        {dueLabel && (
+                          <span
+                            className={`status-tag ${
+                              overdue ? 'status-tag-blocked' : 'status-tag-neutral'
+                            }`}
+                          >
+                            Due: {dueLabel}
+                            {overdue ? ' (Overdue)' : ''}
+                          </span>
+                        )}
+                        {report?.status === 'passed' && (
+                          <span className="status-tag status-tag-passed">Passed</span>
+                        )}
+                        {report?.status === 'blocked' && (
+                          <span className="status-tag status-tag-blocked">
+                            Pending ({report.blockingMistakes})
+                          </span>
+                        )}
+                        {(!report || report.status === 'not-started') && (
+                          <span className="status-tag status-tag-neutral">Not Started</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {report?.latestAttempt && (
+                      <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        Latest Score: {report.latestAttempt.correctCount}/
+                        {report.latestAttempt.totalQuestions} (
+                        {Math.round(
+                          (report.latestAttempt.correctCount /
+                            Math.max(1, report.latestAttempt.totalQuestions)) *
+                            100,
+                        )}
+                        %) · Time Taken: {formatDurationLabel(report.latestAttempt.totalDurationMs)}
+                      </div>
+                    )}
+
+                    <ul className="section-breakdown-list">
+                      {assignment.sections.length > 1 &&
+                      assignment.sections.every((s) => s.difficulty !== 'mixed') ? (
+                        assignment.sections.map((sec) => {
+                          const secStat = report?.sectionStatuses.find(
+                            (s: { sectionNumber: number }) => s.sectionNumber === sec.sectionNumber,
+                          );
                           return (
-                            <tr key={`${attempt.id}-${d.questionId}-${qIdx}`}>
-                              <td style={{ fontFamily: 'var(--font-mono)' }}>{qIdx + 1}</td>
-                              <td>
-                                Sec {d.sectionNumber} ({d.difficulty}) · {SKILL_META[d.skill].label}
-                              </td>
-                              <td>{d.topic}</td>
-                              <td>{d.prompt}</td>
-                              <td>{chosenLabel}</td>
-                              <td>{correctLabel}</td>
-                              <td>
-                                <span
-                                  className={`status-tag ${d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'}`}
-                                >
-                                  {d.isCorrect ? 'Correct' : d.selectedIndex === -1 ? 'Blank' : 'Wrong'}
-                                </span>
-                              </td>
-                              <td
+                            <li key={sec.sectionNumber} className="section-pill-row">
+                              <span>
+                                Section {sec.sectionNumber} ({sec.difficulty}) · {sec.questionCount}{' '}
+                                Qs
+                              </span>
+                              <span
                                 style={{
                                   fontFamily: 'var(--font-mono)',
-                                  fontVariantNumeric: 'tabular-nums',
-                                  whiteSpace: 'nowrap',
+                                  fontWeight: 700,
+                                  color:
+                                    secStat?.status === 'passed'
+                                      ? 'var(--accent-lime-text)'
+                                      : secStat?.status === 'blocked'
+                                        ? 'var(--accent-orange-text)'
+                                        : 'var(--text-muted)',
                                 }}
                               >
-                                {formatTimerClock(d.timeSpentMs)} ({formatDurationLabel(d.timeSpentMs)})
-                              </td>
-                            </tr>
+                                {secStat?.status === 'passed'
+                                  ? 'Passed'
+                                  : secStat?.status === 'blocked'
+                                    ? `${secStat.blockingMistakes} to clear`
+                                    : 'Not started'}
+                              </span>
+                            </li>
                           );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                    Legacy attempt summary: {attempt.questionIds.length} question(s), {attempt.wrongQuestionIds.length} wrong.
-                  </p>
-                )}
-              </article>
-            );
-          })
-        )}
-      </section>
+                        })
+                      ) : (
+                        <li className="section-pill-row">
+                          <span>
+                            {assignment.sections.reduce((acc, s) => acc + s.questionCount, 0) > 0
+                              ? `${assignment.sections.reduce((acc, s) => acc + s.questionCount, 0)} Qs`
+                              : assignment.skills.map((s) => SKILL_DISPLAY_LABELS[s]).join(' & ')}
+                          </span>
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 700,
+                              color:
+                                report?.status === 'passed'
+                                  ? 'var(--accent-lime-text)'
+                                  : report?.status === 'blocked'
+                                    ? 'var(--accent-orange-text)'
+                                    : 'var(--text-muted)',
+                            }}
+                          >
+                            {report?.status === 'passed'
+                              ? 'Passed'
+                              : report?.status === 'blocked'
+                                ? `${report.blockingMistakes} to clear`
+                                : 'Not started'}
+                          </span>
+                        </li>
+                      )}
+                    </ul>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <h4>
+                  Student Submissions &amp; Time Taken Per Question ({studentVisibleAttempts.length})
+                </h4>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Every submitted assessment and practice session includes level, score, total time, and exact time spent on each question.
+                </p>
+              </div>
+              <label className="filter-pill-wrap" htmlFor="teacher-assignment-question-level">
+                <span className="filter-pill-prefix">Level:</span>
+                <select
+                  id="teacher-assignment-question-level"
+                  aria-label="Filter assignment questions by level"
+                  className="filter-pill-select"
+                  value={questionLevelFilter}
+                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                >
+                  <option value="all">All Levels</option>
+                  <option value="1">Level 1 · Easy</option>
+                  <option value="2">Level 2 · Medium</option>
+                  <option value="3">Level 3 · Hard</option>
+                </select>
+              </label>
+            </div>
+
+            {selectedStudent.attempts.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Student Submissions Yet</h4>
+                <p className="muted-copy">
+                  When this student completes an assignment or practice test, their full details and per-question timers appear here.
+                </p>
+              </div>
+            ) : studentVisibleAttempts.length === 0 ? (
+              <div className="empty-state-box">
+                <h4>No Submissions Match Current Search</h4>
+                <p className="muted-copy">
+                  Clear the top search filter to view all {selectedStudent.attempts.length} submission(s).
+                </p>
+              </div>
+            ) : (
+              studentVisibleAttempts.map((attempt) => {
+                const scorePct = Math.round(
+                  (attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100,
+                );
+                const allDetails = attempt.questionDetails ?? [];
+                const details =
+                  questionLevelFilter === 'all'
+                    ? allDetails
+                    : allDetails.filter(
+                        (d) => String(difficultyToLevelNumber(d.difficulty)) === questionLevelFilter,
+                      );
+                const isTeacherAssignment = teacherAssignments.some(
+                  (a) => a.id === attempt.assignmentId,
+                );
+                return (
+                  <article
+                    key={attempt.id}
+                    style={{
+                      padding: '18px',
+                      borderRadius: 'var(--radius-tile)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-card-hover)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '12px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                      }}
+                    >
+                      <div>
+                        <h5 style={{ fontSize: '1.05rem' }}>{attempt.assignmentTitle}</h5>
+                        <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                          Started {new Date(attempt.startedAt).toLocaleString()} · Submitted{' '}
+                          {new Date(attempt.completedAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <span className="status-tag status-tag-neutral">
+                          {isTeacherAssignment ? 'Teacher Assignment' : 'Skill / Topic Practice'}
+                        </span>
+                        <span
+                          className={`status-tag ${
+                            attempt.wrongCount > 0 ? 'status-tag-blocked' : 'status-tag-passed'
+                          }`}
+                        >
+                          Score: {attempt.correctCount}/{attempt.totalQuestions} ({scorePct}%)
+                        </span>
+                        <span className="status-tag status-tag-neutral">
+                          Total Time: {formatDurationLabel(attempt.totalDurationMs)}
+                        </span>
+                        {attempt.integrityFlags && attempt.integrityFlags.length > 0 && (
+                          <span className="status-tag status-tag-blocked">
+                            Integrity Flag: {attempt.integrityFlags.join('; ')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {allDetails.length === 0 ? (
+                      <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                        Legacy attempt summary: {attempt.questionIds.length} question(s),{' '}
+                        {attempt.wrongQuestionIds.length} wrong.
+                      </p>
+                    ) : details.length === 0 ? (
+                      <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                        No Level {questionLevelFilter} questions in this submission.
+                      </p>
+                    ) : (
+                      <div
+                        className="data-table-wrap"
+                        tabIndex={0}
+                        role="region"
+                        aria-label={`Per-question timing for ${attempt.assignmentTitle}`}
+                      >
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th scope="col">#</th>
+                              <th scope="col">Level &amp; Skill</th>
+                              <th scope="col">Topic</th>
+                              <th scope="col">Question</th>
+                              <th scope="col">Student Answer</th>
+                              <th scope="col">Correct Answer</th>
+                              <th scope="col">Result</th>
+                              <th scope="col">Time Taken</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {details.map((d, qIdx) => {
+                              const chosenLabel =
+                                d.selectedIndex === -1
+                                  ? 'Skipped'
+                                  : `${OPTION_LETTERS[d.selectedIndex]}. ${
+                                      d.options[d.selectedIndex] ?? ''
+                                    }`;
+                              const correctLabel = `${OPTION_LETTERS[d.correctIndex]}. ${
+                                d.options[d.correctIndex] ?? ''
+                              }`;
+                              return (
+                                <tr key={`${attempt.id}-${d.questionId}-${qIdx}`}>
+                                  <td style={{ fontFamily: 'var(--font-mono)' }}>{qIdx + 1}</td>
+                                  <td>
+                                    {formatQuestionLevelLabel(d.difficulty)} · Sec {d.sectionNumber} ·{' '}
+                                    {SKILL_META[d.skill].label}
+                                  </td>
+                                  <td>{d.topic}</td>
+                                  <td>{d.prompt}</td>
+                                  <td>{chosenLabel}</td>
+                                  <td>{correctLabel}</td>
+                                  <td>
+                                    <span
+                                      className={`status-tag ${
+                                        d.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                                      }`}
+                                    >
+                                      {d.isCorrect
+                                        ? 'Correct'
+                                        : d.selectedIndex === -1
+                                          ? 'Blank'
+                                          : 'Wrong'}
+                                    </span>
+                                  </td>
+                                  <td
+                                    style={{
+                                      fontFamily: 'var(--font-mono)',
+                                      fontVariantNumeric: 'tabular-nums',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    {formatTimerClock(d.timeSpentMs)} (
+                                    {formatDurationLabel(d.timeSpentMs)})
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

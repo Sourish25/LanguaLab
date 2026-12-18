@@ -1,4 +1,4 @@
-import { SKILL_META } from './levels';
+import { difficultyToLevelNumber, SKILL_META } from './levels';
 import { getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
   ActiveSkill,
@@ -13,14 +13,14 @@ import type {
 export interface PickedSection {
   sectionNumber: SectionNumber;
   label: string;
-  difficulty: Difficulty;
+  difficulty: Difficulty | 'mixed';
   requestedCount: number;
   questions: Question[];
 }
 
 export interface PickShortage {
   sectionNumber: SectionNumber;
-  difficulty: Difficulty;
+  difficulty: Difficulty | 'mixed';
   requested: number;
   selected: number;
   totalMatchingBank: number;
@@ -29,6 +29,7 @@ export interface PickShortage {
 export interface BuiltAssessment {
   assignmentId: string;
   assignmentTitle: string;
+  liveEndsAt?: string;
   sections: PickedSection[];
   allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }>;
   shortages: PickShortage[];
@@ -48,19 +49,23 @@ export function shuffleArray<T>(items: readonly T[], rng: () => number = Math.ra
 export function pickQuestionsFromPools(
   candidates: readonly Question[],
   skills: readonly ActiveSkill[],
-  difficulty: Difficulty,
+  difficulty: Difficulty | 'mixed',
   count: number,
   seenIds: ReadonlySet<string>,
   usedInTestIds: Set<string>,
   preventRepeat: boolean,
   rng: () => number = Math.random,
 ): { selected: Question[]; totalMatchingBank: number } {
-  const allowedSkills = new Set(skills);
+  const uniqueSkills = Array.from(new Set(skills));
+  const allowedSkills = new Set(uniqueSkills);
   const matching = candidates.filter(
-    (q) => q.difficulty === difficulty && allowedSkills.has(q.skill) && !usedInTestIds.has(q.id),
+    (q) =>
+      (difficulty === 'mixed' || q.difficulty === difficulty) &&
+      allowedSkills.has(q.skill) &&
+      !usedInTestIds.has(q.id),
   );
 
-  if (count <= 0) {
+  if (!Number.isFinite(count) || count <= 0) {
     return { selected: [], totalMatchingBank: matching.length };
   }
 
@@ -70,7 +75,7 @@ export function pickQuestionsFromPools(
     : [...unseen, ...matching.filter((q) => seenIds.has(q.id))];
 
   // Group into per-skill shuffled queues so multi-skill sections mix skills evenly without repetition.
-  const skillOrder = shuffleArray(skills, rng);
+  const skillOrder = shuffleArray(uniqueSkills, rng);
   const queues = new Map<ActiveSkill, Question[]>();
 
   for (const skill of skillOrder) {
@@ -120,10 +125,14 @@ export function buildThreeSectionAssessment(
   const allQuestions: Array<{ sectionNumber: SectionNumber; question: Question }> = [];
   const shortages: PickShortage[] = [];
 
+  const mcqSkills = assignment.skills.filter(
+    (s): s is ActiveSkill => s !== 'writing' && s !== 'speaking',
+  );
+
   for (const sectionPlan of assignment.sections) {
     const { selected, totalMatchingBank } = pickQuestionsFromPools(
       bank,
-      assignment.skills,
+      mcqSkills,
       sectionPlan.difficulty,
       sectionPlan.questionCount,
       seenSet,
@@ -157,9 +166,19 @@ export function buildThreeSectionAssessment(
 
   const totalRequested = assignment.sections.reduce((acc, s) => acc + s.questionCount, 0);
 
+  let liveEndsAt: string | undefined;
+  if (assignment.liveSchedule) {
+    const startMs = new Date(assignment.liveSchedule.startsAt).getTime();
+    const durMins = Math.max(1, Math.round(assignment.liveSchedule.durationMinutes));
+    if (Number.isFinite(startMs) && Number.isFinite(durMins)) {
+      liveEndsAt = new Date(startMs + durMins * 60_000).toISOString();
+    }
+  }
+
   return {
     assignmentId: assignment.id,
     assignmentTitle: assignment.title,
+    ...(liveEndsAt ? { liveEndsAt } : {}),
     sections: pickedSections,
     allQuestions,
     shortages,
@@ -198,6 +217,8 @@ export interface TopicPracticeProgress {
   correctIds?: readonly string[];
   mistakes?: readonly MistakeRecord[];
   skillStats?: Record<ActiveSkill, SkillProgressRecord>;
+  skill?: ActiveSkill;
+  maxLevel?: 1 | 2 | 3;
 }
 
 export function buildTopicPracticeAssessment(
@@ -211,7 +232,14 @@ export function buildTopicPracticeAssessment(
   const rng = typeof progressOrRng === 'function' ? progressOrRng : rngArg;
   const cleanTopic = normalizeTopicName(topicName);
   const key = topicKey(cleanTopic);
-  const matching = bank.filter((q) => topicKey(getQuestionTopic(q)) === key);
+  const matching = bank.filter((q) => {
+    if (topicKey(getQuestionTopic(q)) !== key) return false;
+    if (progress?.skill && q.skill !== progress.skill) return false;
+    if (progress?.maxLevel !== undefined && difficultyToLevelNumber(q.difficulty) > progress.maxLevel) {
+      return false;
+    }
+    return true;
+  });
   const seenSet = new Set(seenQuestionIds);
 
   const correctSet = new Set<string>(progress?.correctIds ?? []);

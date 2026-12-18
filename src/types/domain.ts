@@ -25,7 +25,7 @@ export type TeacherTab =
   | 'bank'
   | 'students';
 
-export type TeacherMessageKind = 'remark' | 'warning';
+export type TeacherMessageKind = 'remark' | 'warning' | 'announcement';
 
 export interface StudentTeacherMessage {
   id: string;
@@ -137,8 +137,13 @@ export interface Question {
 export interface SectionPlan {
   sectionNumber: SectionNumber;
   label: string;
-  difficulty: Difficulty;
+  difficulty: Difficulty | 'mixed';
   questionCount: number;
+}
+
+export interface LiveSchedule {
+  startsAt: string;
+  durationMinutes: number;
 }
 
 export interface Assignment {
@@ -147,8 +152,9 @@ export interface Assignment {
   description: string;
   topic?: string;
   dueDate?: string;
-  skills: ActiveSkill[];
-  sections: [SectionPlan, SectionPlan, SectionPlan];
+  liveSchedule?: LiveSchedule;
+  skills: AllSkill[];
+  sections: SectionPlan[];
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
   teacherName?: string;
@@ -180,6 +186,7 @@ export interface MistakeRecord {
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   lastWrongIndex: -1 | 0 | 1 | 2 | 3;
+  wrongSelections?: Array<-1 | 0 | 1 | 2 | 3>;
   explanation: string;
   studyNote?: string;
   topicLinks?: StudyLink[];
@@ -358,9 +365,12 @@ export interface SkillLevelReport {
   skill: ActiveSkill;
   label: string;
   formatLabel: string;
-  level: number;
-  maxLevel: 4;
+  level: 1 | 2 | 3;
+  maxLevel: 3;
   tierName: string;
+  levelCompletionPercent: number;
+  levelCompletedCount: number;
+  levelTotalCount: number;
   answeredCount: number;
   accuracyPercent: number | null;
   unresolvedMistakes: number;
@@ -375,7 +385,7 @@ export interface AssignmentStatusReport {
   status: 'not-started' | 'blocked' | 'passed';
   sectionStatuses: Array<{
     sectionNumber: SectionNumber;
-    difficulty: Difficulty;
+    difficulty: Difficulty | 'mixed';
     blockingMistakes: number;
     status: 'not-started' | 'blocked' | 'passed';
   }>;

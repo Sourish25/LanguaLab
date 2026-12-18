@@ -34,7 +34,7 @@ export function formatStudentPerformanceSummaryText(student: StudentExcelExportR
       : 'No assessments submitted yet';
   const skillLines = student.skillLevels.map(
     (sk) =>
-      `${sk.label}: ${sk.completionPercent}% complete | Level ${sk.level}/${sk.maxLevel} (${sk.tierName}) | ${sk.statusNote}`,
+      `${sk.label}: Level ${sk.level}/${sk.maxLevel} (${sk.tierName}, ${sk.levelCompletionPercent}% of Level ${sk.level}) | ${sk.completionPercent}% overall | ${sk.statusNote}`,
   );
   return [
     `Performance Report for ${student.displayName} (${student.studentId})`,
@@ -242,9 +242,10 @@ export function buildStudentPerformanceWorkbook(
       'Student Name',
       'Skill',
       'Format',
-      'Level (out of 4)',
+      'Level (out of 3)',
       'Tier',
-      'Completion %',
+      'Level Completion %',
+      'Overall Completion %',
       'Completed / Total',
       'Key Metrics',
       'Pending Mistakes',
@@ -283,7 +284,7 @@ export function buildStudentPerformanceWorkbook(
 
     const cardSummaryBySkill = new Map<string, string>();
     for (const sk of stu.skillLevels) {
-      const cardText = `Level ${sk.level}/${sk.maxLevel} (${sk.tierName}) · ${sk.completionPercent}% (${sk.metaSummary}) · ${sk.statusNote}`;
+      const cardText = `Level ${sk.level}/${sk.maxLevel} (${sk.tierName}) · ${sk.levelCompletionPercent}% of Level ${sk.level} (${sk.completionPercent}% overall) · ${sk.statusNote}`;
       cardSummaryBySkill.set(sk.skill, cardText);
 
       skillCardRows.push([
@@ -293,6 +294,7 @@ export function buildStudentPerformanceWorkbook(
         sk.formatLabel,
         `${sk.level}/${sk.maxLevel}`,
         sk.tierName,
+        sk.levelCompletionPercent,
         sk.completionPercent,
         `${sk.completedCount}/${sk.totalCount}`,
         sk.metrics.join(' | '),
@@ -339,7 +341,7 @@ export function buildStudentPerformanceWorkbook(
   );
   const sheet2Xml = buildWorksheetXml(
     skillCardRows,
-    [18, 22, 16, 20, 14, 16, 14, 18, 32, 16, 44],
+    [18, 22, 16, 20, 14, 16, 18, 18, 18, 32, 16, 44],
   );
   const sheet3Xml = buildWorksheetXml(
     attemptRows,
@@ -429,6 +431,8 @@ export function downloadExcelWorkbook(filename: string, workbookBytes: Uint8Arra
   anchor.click();
   anchor.remove();
   window.setTimeout(() => {
-    URL.revokeObjectURL(url);
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
   }, 1000);
 }

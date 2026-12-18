@@ -124,12 +124,13 @@ export function HomeDashboard({
           aria-label="Teacher remarks and warnings"
         >
           <div className="section-header-row" style={{ marginBottom: '12px' }}>
-            <h2>Teacher Remarks &amp; Warnings ({teacherMessages.length})</h2>
+            <h2>Teacher Remarks, Warnings &amp; Announcements ({teacherMessages.length})</h2>
           </div>
 
           <ul className="section-breakdown-list">
             {teacherMessages.map((msg) => {
               const isWarning = msg.kind === 'warning';
+              const isAnnouncement = msg.kind === 'announcement';
               return (
                 <li
                   key={msg.id}
@@ -138,8 +139,18 @@ export function HomeDashboard({
                     flexDirection: 'column',
                     alignItems: 'stretch',
                     padding: '12px 14px',
-                    background: isWarning ? 'var(--accent-orange-soft)' : 'var(--bg-card-hover)',
-                    border: `1px solid ${isWarning ? 'var(--accent-orange)' : 'var(--border-control)'}`,
+                    background: isWarning
+                      ? 'var(--accent-orange-soft)'
+                      : isAnnouncement
+                        ? 'var(--accent-lime-soft)'
+                        : 'var(--bg-card-hover)',
+                    border: `1px solid ${
+                      isWarning
+                        ? 'var(--accent-orange)'
+                        : isAnnouncement
+                          ? 'var(--accent-lime)'
+                          : 'var(--border-control)'
+                    }`,
                   }}
                 >
                   <div className="row-between">
@@ -147,7 +158,11 @@ export function HomeDashboard({
                       <span
                         className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
                       >
-                        {isWarning ? 'Teacher Warning' : 'Teacher Remark'}
+                        {isWarning
+                          ? 'Teacher Warning'
+                          : isAnnouncement
+                            ? 'Teacher Announcement'
+                            : 'Teacher Remark'}
                       </span>
                       <strong>{msg.teacherName}</strong>
                       {msg.assignmentTitle && (
@@ -214,26 +229,31 @@ export function HomeDashboard({
                       <SkillIcon skill={item.skill} size={18} />
                     </div>
                     <div>
-                      <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
+                      <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                        <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
+                        <span className="status-tag status-tag-neutral">
+                          Level {item.level}/{item.maxLevel}
+                        </span>
+                      </div>
                       <span className="skill-format-tag">{item.formatLabel}</span>
                     </div>
                   </div>
                   <div className="skill-level-readout">
                     <span
                       className="level-fraction"
-                      aria-label={`${item.label} completion ${item.completionPercent}%`}
+                      aria-label={`${item.label} Level ${item.level} progress ${item.levelCompletionPercent}%`}
                     >
-                      {item.completionPercent}%
+                      {item.levelCompletionPercent}%
                     </span>
-                    <span className="level-tier-label">Completed</span>
+                    <span className="level-tier-label">Level {item.level}</span>
                   </div>
                 </div>
 
                 <progress
                   className="skill-progress-bar"
-                  value={item.completionPercent}
+                  value={item.levelCompletionPercent}
                   max={100}
-                  aria-label={`${item.label} completion progress ${item.completionPercent}%`}
+                  aria-label={`${item.label} completion ${item.levelCompletionPercent}% (Level ${item.level} of ${item.maxLevel})`}
                 />
 
                 <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
