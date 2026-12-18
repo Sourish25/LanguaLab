@@ -22,6 +22,7 @@ import {
   countWords,
   evaluateSpeakingReadAloud,
   validateWordLimitRange,
+  validateWritingSubmission,
 } from '../domain/writingSpeaking';
 
 function expectNoEmDashesInUi() {
@@ -92,6 +93,133 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(evalHyphen.matchedWordCount).toBe(evalHyphen.targetWords.length);
     expect(evalHyphen.accuracyPercent).toBe(100);
     expect(evalHyphen.matchedTargetIndices).toEqual([0, 1, 2, 3, 4, 5, 6]);
+
+    // Spoken digits ("7", "8", "21", "150", "1st") must match written number words ("seven", "eight", "twenty-one", "one hundred and fifty", "first")
+    const evalSleepNumbers = evaluateSpeakingReadAloud(
+      'When students rest for seven to eight hours each night.',
+      'when students rest for 7 to 8 hours each night',
+      10000,
+    );
+    expect(evalSleepNumbers.accuracyPercent).toBe(100);
+    expect(evalSleepNumbers.matchedWordCount).toBe(10);
+    expect(evalSleepNumbers.matchedTargetIndices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+    const evalReverseNumbers = evaluateSpeakingReadAloud(
+      'Read for 20 minutes on the 1st and 23rd days with 1,000 students.',
+      'read for twenty minutes on the first and twenty third days with one thousand students',
+      15000,
+    );
+    expect(evalReverseNumbers.accuracyPercent).toBe(100);
+    expect(evalReverseNumbers.matchedTargetIndices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+    // Adjacent separate unit numbers must remain distinct and prepositions "to" / "for" must not become digits
+    const evalSeparateUnits = evaluateSpeakingReadAloud(
+      'Count one two three for me.',
+      'count 1 2 3 for me',
+      6000,
+    );
+    expect(evalSeparateUnits.targetWords).toEqual(['count', '1', '2', '3', 'for', 'me']);
+    expect(evalSeparateUnits.accuracyPercent).toBe(100);
+
+    // Decimals, percentages, and spoken 4-digit years must normalize bidirectionally
+    const evalDecimalsAndYears = evaluateSpeakingReadAloud(
+      'In nineteen ninety-five, temperature rose by 3.5 degrees for fifty percent of regions.',
+      'in 1995 temperature rose by three point five degrees for 50% of regions',
+      14000,
+    );
+    expect(evalDecimalsAndYears.accuracyPercent).toBe(100);
+
+    const evalDecimalWordsTarget = evaluateSpeakingReadAloud(
+      'About three point five million students scored 50% higher.',
+      'about 3.5 million students scored fifty percent higher',
+      12000,
+    );
+    expect(evalDecimalWordsTarget.accuracyPercent).toBe(100);
+  });
+
+  it('rejects gibberish, digit-mash, single-letter spam, and invalid grammar in WritingView while accepting coherent essays', async () => {
+    const gibberishText =
+      'jerlogjoiejg oeirrjgio jgior jgioerhjgioheroigjrrqli;gjheoig heqrioh ol3hg li45h oi4hjg oirgio24hjgoiggm, knjrelgoerjlogjge ger erm gera ger dgas sda sa s gs g gr er erh h h g g g g g g g g g g g g g g g g g g g g g g g g g g g n i n i n n i n i n i n i n n i n i n n i n i n ga ga ga gab aggga agag aag a';
+    const gibberishCheck = validateWritingSubmission(gibberishText, 60, 150);
+    expect(gibberishCheck.valid).toBe(false);
+    expect(gibberishCheck.message).toMatch(/unrecognized or gibberish/i);
+
+    const repeatedWordCheck = validateWritingSubmission(
+      'good good good good good good.',
+      5,
+      20,
+      { isBulkInsertion: false },
+    );
+    expect(repeatedWordCheck.valid).toBe(false);
+    expect(repeatedWordCheck.message).toMatch(/repeating the same word/i);
+
+    const lowercaseICheck = validateWritingSubmission(
+      'Today i read a great book at school.',
+      5,
+      20,
+    );
+    expect(lowercaseICheck.valid).toBe(false);
+    expect(lowercaseICheck.message).toMatch(/Capitalize the pronoun "I"/i);
+
+    const svAgreementCheck = validateWritingSubmission(
+      'They is studying hard for the English exam.',
+      5,
+      20,
+    );
+    expect(svAgreementCheck.valid).toBe(false);
+    expect(svAgreementCheck.message).toMatch(/subject-verb agreement/i);
+
+    const duplicateWordCheck = validateWritingSubmission(
+      'Students study in the the quiet library every morning.',
+      5,
+      20,
+    );
+    expect(duplicateWordCheck.valid).toBe(false);
+    expect(duplicateWordCheck.message).toMatch(/repeated word "the the"/i);
+
+    const validEssay = validateWritingSubmission(
+      'Digital notifications frequently interrupt student focus during study sessions. Turning off phone alerts and scheduling quiet blocks helps learners retain more information.',
+      15,
+      60,
+    );
+    expect(validEssay.valid).toBe(true);
+
+    // Legitimate English with hyphens, kn-/ps-/rh- words, contractions, and everyday prose must NOT be falsely rejected
+    const validRichProse = validateWritingSubmission(
+      "Time-management and long-term planning build self-confidence. The knight knocked quietly because psychology and rhetoric fascinated him, and you've seen how painting landscapes strengthens patience.",
+      15,
+      60,
+    );
+    expect(validRichProse.valid).toBe(true);
+
+    // Additional grammar, capitalization, symbol spam, and repeated-sentence checks
+    expect(validateWritingSubmission("Today i'm reading a helpful book at home.", 5, 20).valid).toBe(false);
+    expect(validateWritingSubmission('Students read daily. reading builds strong focus.', 5, 20).valid).toBe(false);
+    expect(validateWritingSubmission('I like to read books. I like to read books. I like to read books. I like to read books.', 10, 40).valid).toBe(false);
+    expect(validateWritingSubmission('Students learn quickly. # $ % ^ & *', 5, 20).valid).toBe(false);
+    expect(validateWritingSubmission("He don't read books in the evening.", 5, 20).valid).toBe(false);
+    expect(validateWritingSubmission('She visited an university library yesterday afternoon.', 5, 20).valid).toBe(false);
+    expect(validateWritingSubmission('Students should goes to the quiet library daily.', 5, 20).valid).toBe(false);
+
+    // UI check in WritingView: gibberish submission is blocked and not recorded
+    const onSubmitMock = vi.fn();
+    const prompt = createInitialState().writingPrompts[0];
+    const user = userEvent.setup({ delay: null });
+    render(
+      <WritingView
+        prompts={[prompt]}
+        submissions={[]}
+        classroomName="Test Lab"
+        initialPracticing
+        onSubmitWriting={onSubmitMock}
+      />,
+    );
+
+    const box = screen.getByLabelText(/Your Written Response/i);
+    fireEvent.change(box, { target: { value: gibberishText } });
+    await user.click(screen.getByRole('button', { name: /Submit Writing Response/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/unrecognized or gibberish/i);
+    expect(onSubmitMock).not.toHaveBeenCalled();
   });
 
   it('hydrates legacy snapshots missing writing/speaking fields and isolates submissions per student', () => {
@@ -148,7 +276,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Writing/i }));
+    await user.click(screen.getByRole('button', { name: /Add Writing Question/i }));
 
     fireEvent.change(screen.getByLabelText(/^Writing Topic$/i), {
       target: { value: 'Urban Gardens in Schools' },
@@ -182,6 +310,12 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Open Writing/i }));
     expect(screen.getByRole('region', { name: /Writing analytics/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /Writing Practice/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Original Typing Protected/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Your Written Response/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Your Writing Submissions/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Practice Writing$/i }));
+    expect(screen.queryByText(/Original Typing Protected/i)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Urban Gardens in Schools' })).toBeInTheDocument();
 
     const responseBox = screen.getByLabelText(/Your Written Response/i);
@@ -211,7 +345,8 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Writing/i }));
+    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
     expect(screen.getByText(/Student Writing Submissions \(1\)/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Save Feedback/i }));
     expect(screen.getByRole('status')).toHaveTextContent(/Enter feedback before saving/i);
@@ -224,16 +359,18 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_STUDENT_ID);
     await user.click(screen.getByRole('button', { name: /Open Writing/i }));
+    await user.click(screen.getByRole('button', { name: /^Practice Writing$/i }));
     expect(screen.getByText(/Concise and clear sentence structure!/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Writing/i }));
-    expect(screen.getByRole('heading', { name: /Published Writing Topics \(3\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
+    expect(screen.getByText(/Showing 3 question\(s\) in the classroom bank/i)).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Topic/i })[0]);
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^Remove Topic$/i }));
-    expect(screen.getByRole('heading', { name: /Published Writing Topics \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/Showing 2 question\(s\) in the classroom bank/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Student Writing Submissions \(1\)/i })).toBeInTheDocument();
   });
 
@@ -262,7 +399,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Speaking/i }));
+    await user.click(screen.getByRole('button', { name: /Add Speaking Question/i }));
     fireEvent.change(screen.getByLabelText(/Paragraph Title/i), {
       target: { value: 'Solar Power Basics' },
     });
@@ -285,6 +422,10 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
     expect(screen.getByRole('region', { name: /Speaking analytics/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /Speaking Practice/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Start Reading Aloud/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Your Speaking Practice History/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     expect(screen.getByRole('heading', { level: 2, name: 'Solar Power Basics' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
@@ -311,7 +452,8 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Speaking/i }));
+    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'speaking');
     expect(screen.getByText(/Student Speaking Practice Logs \(2\)/i)).toBeInTheDocument();
     const fbInputs = screen.getAllByLabelText(/Feedback for Demo Student on Solar Power Basics/i);
     fireEvent.change(fbInputs[0], { target: { value: 'Excellent clear pronunciation!' } });
@@ -319,11 +461,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(fbInputs[0]).toHaveValue('Excellent clear pronunciation!');
     expect(screen.getByRole('status')).toHaveTextContent(/Feedback saved for student/i);
 
-    expect(screen.getByRole('heading', { name: /Published Speaking Paragraphs \(3\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/Showing 3 question\(s\) in the classroom bank/i)).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Paragraph/i })[0]);
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^Remove Paragraph$/i }));
-    expect(screen.getByRole('heading', { name: /Published Speaking Paragraphs \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/Showing 2 question\(s\) in the classroom bank/i)).toBeInTheDocument();
   });
 
   it('prevents getUserMedia race after Stop, restarts SpeechRecognition across pauses, and resets Writing timer on new prompt arrival', async () => {
@@ -382,6 +524,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       />,
     );
 
+    await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
     expect(instances).toHaveLength(1);
 
@@ -420,6 +563,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
           prompts={[]}
           submissions={[]}
           classroomName="Test Lab"
+          initialPracticing
           onSubmitWriting={vi.fn()}
         />,
       );
@@ -432,6 +576,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
           prompts={[prompt]}
           submissions={[]}
           classroomName="Test Lab"
+          initialPracticing
           onSubmitWriting={vi.fn()}
         />,
       );
@@ -439,5 +584,39 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('updates Topic/Paragraph Overview counts under search and launches Practice on the matching visible item', async () => {
+    const user = userEvent.setup({ delay: null });
+    const seed = createInitialState();
+
+    const { unmount } = render(
+      <WritingView
+        prompts={seed.writingPrompts}
+        submissions={[]}
+        classroomName="Test Lab"
+        searchQuery="Reading"
+        onSubmitWriting={vi.fn()}
+      />,
+    );
+    const topicOverview = screen.getByRole('heading', { name: /Topic Overview/i }).closest('article') as HTMLElement;
+    expect(within(topicOverview).getByText((_, el) => el?.textContent === '1 Prompt')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Practice Writing$/i }));
+    expect(screen.getByRole('heading', { level: 2, name: /Benefits of Daily Reading Habits/i })).toBeInTheDocument();
+    unmount();
+
+    render(
+      <SpeakingView
+        paragraphs={seed.speakingParagraphs}
+        attempts={[]}
+        classroomName="Test Lab"
+        searchQuery="Public Speaking"
+        onSubmitSpeaking={vi.fn()}
+      />,
+    );
+    const paragraphOverview = screen.getByRole('heading', { name: /Paragraph Overview/i }).closest('article') as HTMLElement;
+    expect(within(paragraphOverview).getByText((_, el) => el?.textContent === '1 Passage')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
+    expect(screen.getByRole('heading', { level: 2, name: /Confident Pacing: Public Speaking Clarity/i })).toBeInTheDocument();
   });
 });

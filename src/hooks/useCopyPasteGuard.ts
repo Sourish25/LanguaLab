@@ -198,6 +198,7 @@ export function useCopyPasteGuard(
     };
 
     const handleWindowBlur = () => {
+      if (document.activeElement?.tagName === 'IFRAME') return;
       recordFocusLoss();
     };
 

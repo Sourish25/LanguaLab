@@ -3,21 +3,26 @@ import { playSound } from '../domain/soundFx';
 import type { StudentTab, TeacherTab, UserSession } from '../types/domain';
 import {
   AssessmentsIcon,
+  BellIcon,
   BrandSealIcon,
   ClassroomIcon,
+  EditIcon,
   HomeIcon,
-  KeyIcon,
   MistakeIcon,
+  PracticeAgainIcon,
   SearchIcon,
   SignOutIcon,
+  StudentsIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
+  teacherTab?: TeacherTab;
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
+  teacherStudentCount?: number;
   adminInstituteCount?: number;
   isTesting: boolean;
   searchQuery: string;
@@ -27,7 +32,7 @@ export interface HeaderNavProps {
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
   onOpenReminders: () => void;
-  onOpenPasswordChange?: () => void;
+  onOpenProfile?: () => void;
   onExitTest: () => void;
   onSignOut: () => void;
 }
@@ -42,10 +47,10 @@ function getInitials(displayName: string): string {
 export function HeaderNav({
   session,
   studentTab,
+  teacherTab = 'home',
   unresolvedMistakeCount,
   reminderCount,
-  teacherBankCount,
-  adminInstituteCount = 1,
+  teacherStudentCount,
   isTesting,
   searchQuery,
   scrollProgress = 0,
@@ -54,7 +59,7 @@ export function HeaderNav({
   onSelectStudentTab,
   onSelectTeacherTab,
   onOpenReminders,
-  onOpenPasswordChange,
+  onOpenProfile,
   onExitTest,
   onSignOut,
 }: HeaderNavProps) {
@@ -77,7 +82,7 @@ export function HeaderNav({
     if (session.role === 'student') {
       onSelectStudentTab('home');
     } else if (session.role === 'teacher') {
-      onSelectTeacherTab('distribute');
+      onSelectTeacherTab('home');
     } else {
       onSearchChange('');
     }
@@ -159,6 +164,24 @@ export function HeaderNav({
                   <button
                     type="button"
                     className="nav-tab-btn"
+                    aria-current={studentTab === 'practice-again' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('practice-again');
+                    }}
+                  >
+                    <PracticeAgainIcon size={16} />
+                    <span>Practice Again</span>
+                    <span
+                      className={`count-chip ${unresolvedMistakeCount === 0 ? 'count-chip-clear' : ''}`}
+                      aria-label={`${unresolvedMistakeCount} questions to practice again`}
+                    >
+                      {unresolvedMistakeCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
                     aria-current={studentTab === 'assessments' ? 'page' : undefined}
                     onClick={() => {
                       playSound('click');
@@ -166,14 +189,68 @@ export function HeaderNav({
                     }}
                   >
                     <AssessmentsIcon size={16} />
-                    <span>Assessments</span>
+                    <span>Assignments</span>
                   </button>
                 </nav>
               ) : session.role === 'teacher' ? (
-                <div className="testing-session-pill" aria-label="Active workspace">
-                  <ClassroomIcon size={16} />
-                  <span>Instructor Workspace</span>
-                </div>
+                <nav className="nav-tabs" aria-label="Teacher workspace">
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'home' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('home');
+                    }}
+                  >
+                    <HomeIcon size={16} />
+                    <span>Home</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'students' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('students');
+                    }}
+                  >
+                    <StudentsIcon size={16} />
+                    <span>Assigned Students</span>
+                    {typeof teacherStudentCount === 'number' && (
+                      <span
+                        className="count-chip count-chip-neutral"
+                        aria-label={`${teacherStudentCount} assigned students`}
+                      >
+                        {teacherStudentCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'author' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('author');
+                    }}
+                  >
+                    <EditIcon size={16} />
+                    <span>Set Question</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'distribute' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('distribute');
+                    }}
+                  >
+                    <AssessmentsIcon size={16} />
+                    <span>Set Assignment</span>
+                  </button>
+                </nav>
               ) : (
                 <div className="testing-session-pill" aria-label="Active workspace">
                   <ClassroomIcon size={16} />
@@ -205,7 +282,7 @@ export function HeaderNav({
                   <>
                     <label className="visually-hidden" htmlFor="workspace-search-input">
                       {session.role === 'student'
-                        ? 'Filter assessments and mistakes'
+                        ? 'Filter assignments and mistakes'
                         : session.role === 'teacher'
                           ? 'Filter question bank and assignments'
                           : 'Filter institutes and accounts'}
@@ -257,6 +334,24 @@ export function HeaderNav({
         </div>
 
         <div className="header-controls">
+          {session.role === 'student' && (
+            <button
+              type="button"
+              className="avatar-badge-btn"
+              onClick={() => {
+                playSound('click');
+                onOpenReminders();
+              }}
+              aria-label={`Open mistake reminders (${reminderCount} active)`}
+              title={`Mistake reminders (${reminderCount} active)`}
+            >
+              <BellIcon size={17} />
+              <span className={`notif-badge ${reminderCount === 0 ? 'is-zero' : ''}`}>
+                {reminderCount}
+              </span>
+            </button>
+          )}
+
           <div className="profile-chip">
             <div className="profile-meta">
               <span className="profile-name">{session.displayName}</span>
@@ -265,62 +360,31 @@ export function HeaderNav({
               )}
             </div>
 
-            {session.role === 'student' ? (
-              <button
-                type="button"
-                className="avatar-badge-btn"
-                onClick={() => {
-                  playSound('click');
-                  onOpenReminders();
-                }}
-                aria-label={`Open mistake reminders (${reminderCount} active)`}
-              >
-                <span aria-hidden="true">{initials}</span>
-                <span className={`notif-badge ${reminderCount === 0 ? 'is-zero' : ''}`}>
-                  {reminderCount}
-                </span>
-              </button>
-            ) : session.role === 'teacher' ? (
-              <button
-                type="button"
-                className="avatar-badge-btn"
-                onClick={() => {
-                  playSound('click');
-                  onSelectTeacherTab('bank');
-                }}
-                aria-label={`Open question bank (${teacherBankCount} questions)`}
-              >
-                <span aria-hidden="true">{initials}</span>
-                <span className={`notif-badge ${teacherBankCount === 0 ? 'is-zero' : ''}`}>
-                  {teacherBankCount}
-                </span>
-              </button>
-            ) : (
-              <span
-                className="avatar-badge-btn"
-                aria-label={`${adminInstituteCount} registered institute(s)`}
-              >
-                <span aria-hidden="true">{initials}</span>
-                <span className="notif-badge is-zero">{adminInstituteCount}</span>
-              </span>
-            )}
-          </div>
-
-          {!isTesting && onOpenPasswordChange && (
             <button
               type="button"
-              className="icon-action-btn"
-              aria-label="Change password"
-              title="Change password"
+              className="avatar-badge-btn"
               onClick={() => {
                 playSound('click');
-                onOpenPasswordChange();
+                onOpenProfile?.();
               }}
+              aria-label={
+                session.role === 'student'
+                  ? 'Open student profile'
+                  : session.role === 'teacher'
+                    ? 'Open teacher profile'
+                    : 'Open admin profile'
+              }
+              title={
+                session.role === 'student'
+                  ? 'Student Profile & Password'
+                  : session.role === 'teacher'
+                    ? 'Teacher Profile & Password'
+                    : 'Admin Profile & Password'
+              }
             >
-              <KeyIcon size={16} />
-              <span>Password</span>
+              <span aria-hidden="true">{initials}</span>
             </button>
-          )}
+          </div>
 
           <button
             type="button"

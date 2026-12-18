@@ -151,7 +151,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     const firstRender = render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Set Question/i }));
+    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
     fireEvent.change(screen.getByLabelText(/Topic Name/i), {
@@ -211,7 +211,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     await user.click(screen.getByRole('button', { name: /Insert Question Set to Bank \(2 Qs\)/i }));
     expect(screen.getByText(/Inserted 2 question\(s\) for topic "Modal Verbs Mastery"/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Question Bank \(102\)/i }));
+    await user.click(screen.getByRole('tab', { name: /Question Bank \(106\)/i }));
     expect(screen.getAllByText('Modal Verbs Mastery').length).toBeGreaterThanOrEqual(2);
     expectNoEmDashesInUi();
 
@@ -250,9 +250,13 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
       'https://learnenglish.britishcouncil.org/grammar',
     );
 
-    // Explanation remains gated behind a retry attempt
+    // Mistakes tab shows incorrect answer, correct answer, logic/concept, and material to improve (no reminder section)
     const firstCard = document.querySelector('.mistake-card') as HTMLElement;
-    expect(firstCard.textContent).not.toContain('Modal auxiliaries never take third-person -s.');
+    expect(firstCard.textContent).toContain('Your Answer (Incorrect): B. cans');
+    expect(firstCard.textContent).toContain('Correct Answer: A. can');
+    expect(firstCard.textContent).toContain('Modal auxiliaries never take third-person -s.');
+    expect(firstCard.textContent).toContain('Material to Improve (Modal Verbs Mastery)');
+    expect(screen.queryByText(/Active Clearance Reminders/i)).not.toBeInTheDocument();
     expectNoEmDashesInUi();
 
     await user.click(screen.getByRole('button', { name: /Practice Topic \(2 Qs\)/i }));
@@ -381,7 +385,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     render(<App />);
 
     await signInWithId(user, DEMO_TEACHER_ID);
-    await user.click(screen.getByRole('tab', { name: /Set Question/i }));
+    await user.click(screen.getByRole('button', { name: /Add Grammar Question/i }));
     await user.click(screen.getByRole('button', { name: /YouTube & Topic Question Set/i }));
 
     fireEvent.change(screen.getByLabelText(/Topic Name/i), {
@@ -492,7 +496,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
     expect(screen.queryByRole('heading', { name: /Practice & Study Material by Mistake Topic/i })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText(/^Skill$/i), 'all');
-    await user.click(within(nav).getByRole('button', { name: /Assessments/i }));
+    await user.click(within(nav).getByRole('button', { name: /Assignments/i }));
     assertFixedChrome();
 
     await user.click(within(nav).getByRole('button', { name: /^Home$/i }));

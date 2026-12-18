@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateWritingAuthorship, isBurstInsertion } from '../domain/antiAi';
 import { computeWritingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import { formatDurationLabel, formatTimerClock } from '../domain/time';
-import { checkWritingWordLimit, countWords } from '../domain/writingSpeaking';
+import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
+import { checkWritingWordLimit, countWords, validateWritingSubmission } from '../domain/writingSpeaking';
 import type { WritingPrompt, WritingSubmission } from '../types/domain';
-import { ArrowLeftIcon, ShieldIcon, SkillIcon, TimerIcon, WritingIcon } from './Icons';
+import { ArrowLeftIcon, SkillIcon, TimerIcon, WritingIcon } from './Icons';
 
 function shortBucketHeader(label: string, fallbackIndex: number): string {
   const words = label.trim().split(/\s+/).filter(Boolean);
@@ -24,8 +24,11 @@ export interface WritingViewProps {
   prompts: WritingPrompt[];
   submissions: WritingSubmission[];
   classroomName: string;
+  deadlineDueDate?: string;
   searchQuery?: string;
+  initialPracticing?: boolean;
   onBackToHome?: () => void;
+  onPracticeModeChange?: (practicing: boolean) => void;
   onSubmitWriting: (payload: {
     prompt: WritingPrompt;
     responseText: string;
@@ -38,10 +41,14 @@ export function WritingView({
   prompts,
   submissions,
   classroomName,
+  deadlineDueDate,
   searchQuery = '',
+  initialPracticing = false,
   onBackToHome,
+  onPracticeModeChange,
   onSubmitWriting,
 }: WritingViewProps) {
+  const [isPracticing, setIsPracticing] = useState(initialPracticing);
   const [selectedPromptId, setSelectedPromptId] = useState<string>(() => prompts[0]?.id ?? '');
   const [draftText, setDraftText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -76,12 +83,22 @@ export function WritingView({
   const selectedPrompt = useMemo(
     () =>
       visiblePrompts.find((p) => p.id === selectedPromptId) ??
-      prompts.find((p) => p.id === selectedPromptId) ??
       visiblePrompts[0] ??
+      prompts.find((p) => p.id === selectedPromptId) ??
       prompts[0] ??
       null,
     [visiblePrompts, prompts, selectedPromptId],
   );
+
+  useEffect(() => {
+    onPracticeModeChange?.(isPracticing);
+  }, [isPracticing, onPracticeModeChange]);
+
+  useEffect(() => {
+    return () => {
+      onPracticeModeChange?.(false);
+    };
+  }, [onPracticeModeChange]);
 
   const prevPromptIdRef = useRef<string | null>(selectedPrompt?.id ?? null);
 
@@ -99,12 +116,12 @@ export function WritingView({
       sessionStartRef.current = now;
       setNowMs(now);
     }
-    if (!selectedPrompt) return;
+    if (!selectedPrompt || !isPracticing) return;
     const timerId = window.setInterval(() => {
       setNowMs(Date.now());
     }, 500);
     return () => window.clearInterval(timerId);
-  }, [selectedPrompt?.id]);
+  }, [selectedPrompt?.id, isPracticing]);
 
   const handleSelectPrompt = (promptId: string) => {
     if (promptId === selectedPromptId) return;
@@ -122,18 +139,56 @@ export function WritingView({
     setNowMs(now);
   };
 
+  const handleStartPractice = (promptId?: string) => {
+    playSound('start');
+    if (promptId) {
+      setSelectedPromptId(promptId);
+    }
+    setDraftText('');
+    setSubmitError(null);
+    setLastSubmitted(null);
+    setIntegrityNotice(null);
+    keystrokesRef.current = 0;
+    burstInsertionsRef.current = 0;
+    blockedPasteRef.current = 0;
+    const now = Date.now();
+    sessionStartRef.current = now;
+    setNowMs(now);
+    setIsPracticing(true);
+    document.querySelector('.main-container')?.scrollTo?.({ top: 0 });
+  };
+
+  const handleExitPractice = () => {
+    playSound('click');
+    setSubmitError(null);
+    setIsPracticing(false);
+    document.querySelector('.main-container')?.scrollTo?.({ top: 0 });
+  };
+
   const wordCount = countWords(draftText);
   const elapsedMs = Math.max(0, nowMs - sessionStartRef.current);
   const limitCheck = selectedPrompt
     ? checkWritingWordLimit(wordCount, selectedPrompt.minWords, selectedPrompt.maxWords)
     : null;
+  const liveQualityCheck =
+    selectedPrompt && limitCheck?.status === 'within'
+      ? validateWritingSubmission(draftText, selectedPrompt.minWords, selectedPrompt.maxWords, {
+          isBulkInsertion: burstInsertionsRef.current > 0 && keystrokesRef.current === 0,
+        })
+      : null;
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedPrompt) return;
     setSubmitError(null);
 
-    const check = checkWritingWordLimit(wordCount, selectedPrompt.minWords, selectedPrompt.maxWords);
+    const isBulkInsertion = burstInsertionsRef.current > 0 && keystrokesRef.current === 0;
+    const check = validateWritingSubmission(
+      draftText,
+      selectedPrompt.minWords,
+      selectedPrompt.maxWords,
+      { isBulkInsertion },
+    );
     if (!check.valid) {
       playSound('error');
       setSubmitError(check.message);
@@ -299,10 +354,25 @@ export function WritingView({
           </p>
         </div>
         <div className="row-wrap">
-          <div className="shield-note">
-            <ShieldIcon size={14} />
-            <span>Original Typing Protected</span>
-          </div>
+          {!isPracticing ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={prompts.length === 0}
+              onClick={() => handleStartPractice()}
+            >
+              Practice Writing
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleExitPractice}
+            >
+              <ArrowLeftIcon size={16} />
+              <span>Back to Writing</span>
+            </button>
+          )}
           {onBackToHome && (
             <button
               type="button"
@@ -319,7 +389,9 @@ export function WritingView({
         </div>
       </div>
 
-      <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
+      {!isPracticing ? (
+        <>
+          <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
             <h2 id="writing-progress-heading">Skill Progression</h2>
@@ -329,10 +401,23 @@ export function WritingView({
               teacher reviewed
             </p>
           </div>
-          <span className="bento-total-readout">
-            <strong>{writingAnalytics.completedTopics}</strong> / {writingAnalytics.totalTopics} topics (
-            {writingAnalytics.completionPercent}%)
-          </span>
+          <div className="row-wrap">
+            {deadlineDueDate && writingAnalytics.completionPercent < 100 && (() => {
+              const label = formatDueDateLabel(deadlineDueDate);
+              if (!label) return null;
+              const overdue = isDueDateOverdue(deadlineDueDate);
+              return (
+                <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                  Due: {label}
+                  {overdue ? ' (Overdue)' : ''}
+                </span>
+              );
+            })()}
+            <span className="bento-total-readout">
+              <strong>{writingAnalytics.completedTopics}</strong> / {writingAnalytics.totalTopics} topics (
+              {writingAnalytics.completionPercent}%)
+            </span>
+          </div>
         </div>
 
         <progress
@@ -537,18 +622,22 @@ export function WritingView({
           <div className="bento-card-head">
             <h2 className="bento-card-title">Topic Overview</h2>
             <span className="bento-total-readout">
-              <strong>{prompts.length}</strong> Prompt{prompts.length === 1 ? '' : 's'}
+              <strong>{visiblePrompts.length}</strong> Prompt{visiblePrompts.length === 1 ? '' : 's'}
             </span>
           </div>
 
-          {prompts.length === 0 ? (
+          {visiblePrompts.length === 0 ? (
             <div className="empty-state-box">
-              <h3>No Prompts Active</h3>
-              <p className="muted-copy">Published writing topics appear here once assigned by your teacher.</p>
+              <h3>{prompts.length === 0 ? 'No Prompts Active' : 'No Topics Match Search'}</h3>
+              <p className="muted-copy">
+                {prompts.length === 0
+                  ? 'Published writing topics appear here once assigned by your teacher.'
+                  : 'Clear your search filter to view writing topics.'}
+              </p>
             </div>
           ) : (
             <ul className="section-breakdown-list">
-              {prompts.map((prompt) => {
+              {visiblePrompts.map((prompt) => {
                 const count = submissionsByPrompt.get(prompt.id) ?? 0;
                 const latestSub = submissions.find((s) => s.promptId === prompt.id);
                 return (
@@ -580,7 +669,7 @@ export function WritingView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => handleSelectPrompt(prompt.id)}
+                        onClick={() => handleStartPractice(prompt.id)}
                       >
                         Write Essay
                       </button>
@@ -592,8 +681,10 @@ export function WritingView({
           )}
         </article>
       </section>
-
-      {prompts.length === 0 ? (
+        </>
+      ) : (
+        <>
+          {prompts.length === 0 ? (
         <div className="empty-state-box">
           <WritingIcon size={24} />
           <h2>No Writing Topics Published Yet</h2>
@@ -716,13 +807,17 @@ export function WritingView({
                       style={{
                         color:
                           limitCheck.status === 'within'
-                            ? 'var(--accent-lime-text)'
+                            ? liveQualityCheck && !liveQualityCheck.valid
+                              ? 'var(--accent-orange-text)'
+                              : 'var(--accent-lime-text)'
                             : limitCheck.status === 'over'
                               ? 'var(--accent-orange-text)'
                               : 'var(--text-muted)',
                       }}
                     >
-                      {limitCheck.message}
+                      {liveQualityCheck && !liveQualityCheck.valid
+                        ? liveQualityCheck.message
+                        : limitCheck.message}
                     </span>
                   )}
                 </div>
@@ -917,6 +1012,8 @@ export function WritingView({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -55,7 +55,8 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     expect(navButtons.map((b) => b.textContent?.replace(/\d+/g, '').trim())).toEqual([
       'Home',
       'Mistakes',
-      'Assessments',
+      'Practice Again',
+      'Assignments',
     ]);
     expect(within(studentNav).queryByRole('button', { name: /Writing/i })).not.toBeInTheDocument();
     expect(within(studentNav).queryByRole('button', { name: /Speaking/i })).not.toBeInTheDocument();
@@ -75,21 +76,25 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
       expect(within(skillsSection).getByRole('button', { name: new RegExp(`Open ${skillName}`, 'i') })).toBeInTheDocument();
     }
 
-    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
-    expect(within(skillsSection).getByText('1 Skill')).toBeInTheDocument();
-    expect(within(skillsSection).getByRole('heading', { name: 'Writing' })).toBeInTheDocument();
-    expect(within(skillsSection).queryByRole('heading', { name: 'Grammar' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Skill:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reset dashboard filters/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /Home Mistake Vault/i })).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'speaking');
-    expect(within(skillsSection).getByRole('heading', { name: 'Speaking' })).toBeInTheDocument();
-    expect(within(skillsSection).queryByRole('heading', { name: 'Writing' })).not.toBeInTheDocument();
-
-    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'all');
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
     expect(screen.getByRole('heading', { level: 1, name: /Speaking Practice/i })).toBeInTheDocument();
     expect(document.querySelector('.page-header-row .skill-icon-box svg')).not.toBeNull();
     expect(document.querySelector('.bento-charts-grid')).not.toBeNull();
     expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Practice Speaking$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Start Reading Aloud/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Assigned Paragraphs/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Your Speaking Practice History/i })).not.toBeInTheDocument();
+
+    // Practice Passage in Paragraph Overview opens that passage in practice mode
+    await user.click(screen.getAllByRole('button', { name: /Practice Passage/i })[1]);
+    expect(screen.getByRole('button', { name: /Start Reading Aloud/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Back to Speaking/i }));
+    expect(screen.getByRole('button', { name: /^Practice Speaking$/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Back to Skill Lab/i }));
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
 
@@ -98,6 +103,18 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     expect(document.querySelector('.page-header-row .skill-icon-box svg')).not.toBeNull();
     expect(document.querySelector('.bento-charts-grid')).not.toBeNull();
     expect(screen.getByRole('heading', { name: /^Skill Progression$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Practice Writing$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Original Typing Protected/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Your Written Response/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Assigned Topics/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Your Writing Submissions/i })).not.toBeInTheDocument();
+
+    // Write Essay in Topic Overview opens that prompt in practice mode without Original Typing Protected
+    await user.click(screen.getAllByRole('button', { name: /Write Essay/i })[1]);
+    expect(screen.queryByText(/Original Typing Protected/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Benefits of Daily Reading Habits/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Back to Writing/i }));
+    expect(screen.getByRole('button', { name: /^Practice Writing$/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Back to Skill Lab/i }));
 
     const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
@@ -306,6 +323,16 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     expect(macDevToolsEvent.defaultPrevented).toBe(true);
 
     await user.click(screen.getByRole('button', { name: /Open Writing/i }));
+    // Browsing the Writing analytics overview must not trigger active-task focus-loss penalties
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    expect(screen.queryByText(/Tab switch detected during an active task/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Practice Writing$/i }));
+    expect(screen.queryByText(/Original Typing Protected/i)).not.toBeInTheDocument();
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -332,12 +359,18 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
 
-    expect(screen.queryByRole('navigation', { name: /Teacher workspace/i })).not.toBeInTheDocument();
+    const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
+    expect(
+      within(teacherNav)
+        .getAllByRole('button')
+        .map((b) => b.textContent?.replace(/\d+/g, '').trim()),
+    ).toEqual(['Home', 'Assigned Students', 'Set Question', 'Set Assignment']);
 
-    await user.click(screen.getByRole('tab', { name: /Writing/i }));
+    await user.click(screen.getByRole('tab', { name: /Question Bank/i }));
+    await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
     expect(screen.getByText(/Integrity Flagged/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Student Reports & Remarks/i }));
+    await user.click(within(teacherNav).getByRole('button', { name: /Assigned Students/i }));
     expect(screen.getByText(/1 tab switch\(es\)/i)).toBeInTheDocument();
     const stu1Card = screen.getByText('Demo Student').closest('article') as HTMLElement;
     expect(within(stu1Card).getByText('Writing: 0/4')).toBeInTheDocument();
@@ -414,6 +447,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     vi.stubGlobal('SpeechRecognition', LockedSpeechRecognition);
 
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
+    await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     expect(screen.getByLabelText(/Captured Spoken Transcript/i)).toHaveAttribute('readonly');

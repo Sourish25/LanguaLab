@@ -7,7 +7,7 @@ import {
 } from '../domain/antiAi';
 import { computeSpeakingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import { formatDurationLabel, formatTimerClock } from '../domain/time';
+import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
 import { countWords, evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, TimerIcon } from './Icons';
@@ -59,8 +59,11 @@ export interface SpeakingViewProps {
   paragraphs: SpeakingParagraph[];
   attempts: SpeakingAttempt[];
   classroomName: string;
+  deadlineDueDate?: string;
   searchQuery?: string;
+  initialPracticing?: boolean;
   onBackToHome?: () => void;
+  onPracticeModeChange?: (practicing: boolean) => void;
   onSubmitSpeaking: (payload: {
     paragraph: SpeakingParagraph;
     spokenTranscript: string;
@@ -74,10 +77,14 @@ export function SpeakingView({
   paragraphs,
   attempts,
   classroomName,
+  deadlineDueDate,
   searchQuery = '',
+  initialPracticing = false,
   onBackToHome,
+  onPracticeModeChange,
   onSubmitSpeaking,
 }: SpeakingViewProps) {
+  const [isPracticing, setIsPracticing] = useState(initialPracticing);
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
   const [isReading, setIsReading] = useState(false);
   const [hasCompletedSession, setHasCompletedSession] = useState(false);
@@ -134,12 +141,22 @@ export function SpeakingView({
   const selectedParagraph = useMemo(
     () =>
       visibleParagraphs.find((p) => p.id === selectedId) ??
-      paragraphs.find((p) => p.id === selectedId) ??
       visibleParagraphs[0] ??
+      paragraphs.find((p) => p.id === selectedId) ??
       paragraphs[0] ??
       null,
     [visibleParagraphs, paragraphs, selectedId],
   );
+
+  useEffect(() => {
+    onPracticeModeChange?.(isPracticing);
+  }, [isPracticing, onPracticeModeChange]);
+
+  useEffect(() => {
+    return () => {
+      onPracticeModeChange?.(false);
+    };
+  }, [onPracticeModeChange]);
 
   useEffect(() => {
     if (selectedParagraph && selectedParagraph.id !== selectedId) {
@@ -250,6 +267,25 @@ export function SpeakingView({
     resetCurrentSession();
     setLastSaved(null);
     setSelectedId(id);
+  };
+
+  const handleStartPractice = (paragraphId?: string) => {
+    playSound('start');
+    resetCurrentSession();
+    setLastSaved(null);
+    if (paragraphId) {
+      setSelectedId(paragraphId);
+    }
+    setIsPracticing(true);
+    document.querySelector('.main-container')?.scrollTo?.({ top: 0 });
+  };
+
+  const handleExitPractice = () => {
+    playSound('click');
+    resetCurrentSession();
+    setLastSaved(null);
+    setIsPracticing(false);
+    document.querySelector('.main-container')?.scrollTo?.({ top: 0 });
   };
 
   const attachSpeechRecognition = (
@@ -648,22 +684,45 @@ export function SpeakingView({
             {classroomName} · Read-aloud word coverage and pace
           </p>
         </div>
-        {onBackToHome && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              playSound('click');
-              onBackToHome();
-            }}
-          >
-            <ArrowLeftIcon size={16} />
-            <span>Back to Skill Lab</span>
-          </button>
-        )}
+        <div className="row-wrap">
+          {!isPracticing ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={paragraphs.length === 0}
+              onClick={() => handleStartPractice()}
+            >
+              Practice Speaking
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleExitPractice}
+            >
+              <ArrowLeftIcon size={16} />
+              <span>Back to Speaking</span>
+            </button>
+          )}
+          {onBackToHome && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                playSound('click');
+                onBackToHome();
+              }}
+            >
+              <ArrowLeftIcon size={16} />
+              <span>Back to Skill Lab</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
+      {!isPracticing ? (
+        <>
+          <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
             <h2 id="speaking-progress-heading">Skill Progression</h2>
@@ -673,10 +732,23 @@ export function SpeakingView({
               {speakingAnalytics.reviewedSessions} teacher reviewed
             </p>
           </div>
-          <span className="bento-total-readout">
-            <strong>{speakingAnalytics.completedParagraphs}</strong> / {speakingAnalytics.totalParagraphs} practiced (
-            {speakingAnalytics.completionPercent}%)
-          </span>
+          <div className="row-wrap">
+            {deadlineDueDate && speakingAnalytics.completionPercent < 100 && (() => {
+              const label = formatDueDateLabel(deadlineDueDate);
+              if (!label) return null;
+              const overdue = isDueDateOverdue(deadlineDueDate);
+              return (
+                <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                  Due: {label}
+                  {overdue ? ' (Overdue)' : ''}
+                </span>
+              );
+            })()}
+            <span className="bento-total-readout">
+              <strong>{speakingAnalytics.completedParagraphs}</strong> / {speakingAnalytics.totalParagraphs} practiced (
+              {speakingAnalytics.completionPercent}%)
+            </span>
+          </div>
         </div>
 
         <progress
@@ -881,7 +953,7 @@ export function SpeakingView({
           <div className="bento-card-head">
             <h2 className="bento-card-title">Paragraph Overview</h2>
             <span className="bento-total-readout">
-              <strong>{paragraphs.length}</strong> Passage{paragraphs.length === 1 ? '' : 's'}
+              <strong>{visibleParagraphs.length}</strong> Passage{visibleParagraphs.length === 1 ? '' : 's'}
             </span>
           </div>
 
@@ -922,7 +994,7 @@ export function SpeakingView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => handleSelectParagraph(p.id)}
+                        onClick={() => handleStartPractice(p.id)}
                       >
                         Practice Passage
                       </button>
@@ -934,8 +1006,10 @@ export function SpeakingView({
           )}
         </article>
       </section>
-
-      {paragraphs.length === 0 ? (
+        </>
+      ) : (
+        <>
+          {paragraphs.length === 0 ? (
         <div className="empty-state-box">
           <SpeakingIcon size={24} />
           <h2>No Speaking Paragraphs Published Yet</h2>
@@ -1388,6 +1462,8 @@ export function SpeakingView({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

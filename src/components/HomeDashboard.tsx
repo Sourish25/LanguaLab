@@ -1,50 +1,92 @@
-import { useMemo, useState } from 'react';
-import { buildMistakeReminders, computeAllSkillCards } from '../domain/levels';
+import { useMemo } from 'react';
+import { normalizeAccessId } from '../domain/accessIds';
+import { computeAllSkillCards, computeSkillDetailAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
-import { getMistakeTopic } from '../domain/topics';
+import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import type {
+  ActiveSkill,
   AllSkill,
   LanguaLabState,
-  MistakeRecord,
+  ProgressionDeadline,
   StudentTeacherMessage,
 } from '../types/domain';
-import { MistakeIcon, ResetFiltersIcon, SkillIcon } from './Icons';
+import { SkillIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
   teacherMessages?: StudentTeacherMessage[];
+  studentTeacherId?: string;
   searchQuery: string;
   onOpenSkill: (skill: AllSkill) => void;
-  onStartMistakeClearance: (filter?: { assignmentId?: string; sectionNumber?: 1 | 2 | 3 }) => void;
   onMarkMessageRead?: (messageId: string) => void;
 }
 
 export function HomeDashboard({
   state,
   teacherMessages = [],
+  studentTeacherId,
   searchQuery,
   onOpenSkill,
-  onStartMistakeClearance,
   onMarkMessageRead,
 }: HomeDashboardProps) {
-  const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
-
-  const resetFilters = () => {
-    playSound('click');
-    setSkillFilter('all');
-  };
-
   const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const unresolvedMistakes = state.mistakes.filter((m) => m.status === 'unresolved');
-  const clearedMistakes = state.mistakes.filter((m) => m.status === 'cleared');
-  const reminders = buildMistakeReminders(state.mistakes);
 
   const allSkillCards = useMemo(() => computeAllSkillCards(state), [state]);
 
+  const teacherDeadlines = useMemo(() => {
+    const all = state.progressionDeadlines ?? [];
+    if (!studentTeacherId) return all;
+    const normTeacher = normalizeAccessId(studentTeacherId);
+    return all.filter((d) => !d.teacherId || normalizeAccessId(d.teacherId) === normTeacher);
+  }, [state.progressionDeadlines, studentTeacherId]);
+
+  const deadlineBySkill = useMemo(() => {
+    const map = new Map<AllSkill, { label: string; overdue: boolean }>();
+    for (const card of allSkillCards) {
+      if (card.completionPercent >= 100) continue;
+      const skillDeadlines = teacherDeadlines.filter((d) => d.skill === card.skill);
+      if (skillDeadlines.length === 0) continue;
+
+      let chosen: ProgressionDeadline | undefined = skillDeadlines.find((d) => !d.difficulty);
+      let prefix = 'Due';
+
+      if (!chosen && card.skill !== 'writing' && card.skill !== 'speaking') {
+        const detail = computeSkillDetailAnalytics(state, card.skill as ActiveSkill);
+        const activeTier = detail.activeTier;
+        if (activeTier) {
+          chosen = skillDeadlines.find((d) => d.difficulty === activeTier.difficulty);
+          if (chosen) {
+            prefix = `Due (${activeTier.stageLabel})`;
+          }
+        }
+        if (!chosen) {
+          const incompleteTiers = detail.tiers.filter((t) => t.total > 0 && !t.isComplete);
+          for (const t of incompleteTiers) {
+            const match = skillDeadlines.find((d) => d.difficulty === t.difficulty);
+            if (match) {
+              chosen = match;
+              prefix = `Due (${t.stageLabel})`;
+              break;
+            }
+          }
+        }
+      }
+
+      if (chosen) {
+        const dateText = formatDueDateLabel(chosen.dueDate);
+        if (dateText) {
+          map.set(card.skill, {
+            label: `${prefix}: ${dateText}`,
+            overdue: isDueDateOverdue(chosen.dueDate),
+          });
+        }
+      }
+    }
+    return map;
+  }, [allSkillCards, teacherDeadlines, state]);
+
   const visibleSkillCards = useMemo(() => {
     return allSkillCards.filter((card) => {
-      if (skillFilter !== 'all' && card.skill !== skillFilter) return false;
       if (normalizedQuery) {
         const extra =
           card.skill === 'writing'
@@ -57,7 +99,7 @@ export function HomeDashboard({
       }
       return true;
     });
-  }, [allSkillCards, skillFilter, normalizedQuery, state.writingPrompts, state.speakingParagraphs]);
+  }, [allSkillCards, normalizedQuery, state.writingPrompts, state.speakingParagraphs]);
 
   const overallCompletionPercent = useMemo(() => {
     if (allSkillCards.length === 0) return 0;
@@ -73,39 +115,6 @@ export function HomeDashboard({
           <p className="page-subtitle">
             {state.classroomName} · {overallCompletionPercent}% overall completion across 6 skills
           </p>
-        </div>
-
-        <div className="page-filters" role="group" aria-label="Filter dashboard">
-          <label className="filter-pill-wrap" htmlFor="home-filter-skill">
-            <span className="filter-pill-prefix">Skill:</span>
-            <select
-              id="home-filter-skill"
-              className="filter-pill-select"
-              value={skillFilter}
-              onChange={(e) => {
-                playSound('click');
-                setSkillFilter(e.target.value as 'all' | AllSkill);
-              }}
-            >
-              <option value="all">All</option>
-              <option value="grammar">Grammar</option>
-              <option value="vocabulary">Vocabulary</option>
-              <option value="listening">Listening</option>
-              <option value="reading">Reading</option>
-              <option value="writing">Writing</option>
-              <option value="speaking">Speaking</option>
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="filter-reset-btn"
-            aria-label="Reset dashboard filters"
-            title="Reset filters"
-            onClick={resetFilters}
-          >
-            <ResetFiltersIcon size={17} />
-          </button>
         </div>
       </div>
 
@@ -175,174 +184,93 @@ export function HomeDashboard({
         </section>
       )}
 
-      <div className="home-hero-grid">
-        <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
-          <div className="section-header-row">
-            <div>
-              <h2 id="skills-heading">Skill Progression</h2>
-              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                Open any skill to view accuracy analytics and continue progressive practice.
-              </p>
-            </div>
-            <span className="meta-label">
-              {visibleSkillCards.length} {visibleSkillCards.length === 1 ? 'Skill' : 'Skills'}
-            </span>
+      <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
+        <div className="section-header-row">
+          <div>
+            <h2 id="skills-heading">Skill Progression</h2>
+            <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+              Open any skill to view accuracy analytics and continue progressive practice.
+            </p>
           </div>
+          <span className="meta-label">
+            {visibleSkillCards.length} {visibleSkillCards.length === 1 ? 'Skill' : 'Skills'}
+          </span>
+        </div>
 
-          {visibleSkillCards.length === 0 ? (
-            <div className="empty-state-box">
-              <h3>No Skills Match Current Filter</h3>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-                Reset Filters
-              </button>
-            </div>
-          ) : (
-            <div className="skills-grid">
-              {visibleSkillCards.map((item) => (
-                <article key={item.skill} className="skill-card scroll-reveal">
-                  <div className="skill-card-head">
-                    <div className="skill-identity">
-                      <div className="skill-icon-box">
-                        <SkillIcon skill={item.skill} size={18} />
-                      </div>
-                      <div>
-                        <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
-                        <span className="skill-format-tag">{item.formatLabel}</span>
-                      </div>
+        {visibleSkillCards.length === 0 ? (
+          <div className="empty-state-box">
+            <h3>No Skills Match Search</h3>
+            <p className="muted-copy">
+              Clear your search filter in the top bar to view all 6 skills.
+            </p>
+          </div>
+        ) : (
+          <div className="skills-grid">
+            {visibleSkillCards.map((item) => (
+              <article key={item.skill} className="skill-card scroll-reveal">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <SkillIcon skill={item.skill} size={18} />
                     </div>
-                    <div className="skill-level-readout">
-                      <span
-                        className="level-fraction"
-                        aria-label={`${item.label} completion ${item.completionPercent}%`}
-                      >
-                        {item.completionPercent}%
-                      </span>
-                      <span className="level-tier-label">Completed</span>
+                    <div>
+                      <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
+                      <span className="skill-format-tag">{item.formatLabel}</span>
                     </div>
                   </div>
-
-                  <progress
-                    className="skill-progress-bar"
-                    value={item.completionPercent}
-                    max={100}
-                    aria-label={`${item.label} completion progress ${item.completionPercent}%`}
-                  />
-
-                  <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
-                    {item.statusNote}
-                  </p>
-
-                  <div style={{ marginTop: 'auto' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        playSound('click');
-                        onOpenSkill(item.skill);
-                      }}
+                  <div className="skill-level-readout">
+                    <span
+                      className="level-fraction"
+                      aria-label={`${item.label} completion ${item.completionPercent}%`}
                     >
-                      {item.actionLabel}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <aside className="panel-card panel-card-emphasis scroll-reveal" aria-label="Home Mistake Vault">
-          <div className="section-header-row" style={{ marginBottom: '12px' }}>
-            <div className="row-wrap">
-              <MistakeIcon size={18} />
-              <h2>Mistakes</h2>
-            </div>
-            <span
-              className={`count-chip ${unresolvedMistakes.length === 0 ? 'count-chip-clear' : ''}`}
-            >
-              {unresolvedMistakes.length}
-            </span>
-          </div>
-
-          {unresolvedMistakes.length === 0 ? (
-            <div className="empty-state-box">
-              <MistakeIcon size={24} />
-              <h3>No Pending Mistakes</h3>
-              <p className="muted-copy">
-                Missed questions appear here automatically until cleared.
-              </p>
-              {clearedMistakes.length > 0 && (
-                <p className="muted-copy">
-                  Cleared history: {clearedMistakes.length} resolved mistake
-                  {clearedMistakes.length === 1 ? '' : 's'}.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="stack-sm">
-              <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                {reminders[0]?.message ??
-                  'Clear pending mistakes to turn blocked assessment sections into Passed.'}
-              </p>
-              <button
-                type="button"
-                className="btn btn-mistake"
-                style={{ width: '100%' }}
-                onClick={() => {
-                  playSound('start');
-                  onStartMistakeClearance();
-                }}
-              >
-                Clear All Pending ({unresolvedMistakes.length})
-              </button>
-
-              <div className="stack-xs">
-                <h3 style={{ fontSize: '0.96rem' }}>Blocked Sections</h3>
-                {reminders.map((rem) => (
-                  <div key={rem.key} className="section-pill-row">
-                    <span style={{ fontSize: '0.84rem' }}>
-                      Sec {rem.sectionNumber} · {rem.assignmentTitle}
+                      {item.completionPercent}%
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-mistake btn-sm"
-                      onClick={() => {
-                        playSound('start');
-                        onStartMistakeClearance({
-                          assignmentId: rem.assignmentId,
-                          sectionNumber: rem.sectionNumber,
-                        });
-                      }}
-                    >
-                      Clear ({rem.pendingCount})
-                    </button>
+                    <span className="level-tier-label">Completed</span>
                   </div>
-                ))}
-              </div>
+                </div>
 
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
-                <h3 style={{ fontSize: '0.96rem', marginBottom: '0.45rem' }}>Recent Missed Items</h3>
-                <ul
-                  style={{
-                    margin: 0,
-                    paddingLeft: '1.1rem',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.4rem',
-                    fontSize: '0.86rem',
-                  }}
-                >
-                  {unresolvedMistakes.slice(0, 3).map((m: MistakeRecord) => (
-                    <li key={m.id}>
-                      <strong>[{m.skill} · {getMistakeTopic(m)}]</strong> {m.prompt.slice(0, 72)}
-                      {m.prompt.length > 72 ? '...' : ''}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
-        </aside>
-      </div>
+                <progress
+                  className="skill-progress-bar"
+                  value={item.completionPercent}
+                  max={100}
+                  aria-label={`${item.label} completion progress ${item.completionPercent}%`}
+                />
+
+                <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
+                  {item.statusNote}
+                </p>
+
+                {(() => {
+                  const dueInfo = deadlineBySkill.get(item.skill);
+                  if (!dueInfo) return null;
+                  return (
+                    <span
+                      className={`status-tag ${dueInfo.overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}
+                      style={{ width: 'fit-content' }}
+                    >
+                      {dueInfo.label}
+                      {dueInfo.overdue ? ' (Overdue)' : ''}
+                    </span>
+                  );
+                })()}
+
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      onOpenSkill(item.skill);
+                    }}
+                  >
+                    {item.actionLabel}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

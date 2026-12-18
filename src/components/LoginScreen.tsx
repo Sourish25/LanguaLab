@@ -222,10 +222,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
       <main id="main-content" className="login-hero-grid" tabIndex={-1}>
         <section className="login-card" aria-labelledby="login-heading">
           <div>
-            <h1 id="login-heading">Sign In to LanguaLab</h1>
-            <p className="page-subtitle" style={{ marginTop: '6px' }}>
-              Enter your assigned Student, Teacher, or Admin ID and password.
-            </p>
+            <h1 id="login-heading">Sign In</h1>
           </div>
 
           {gateActive && (
@@ -320,9 +317,6 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
 
             <div className="field-group">
               <label htmlFor="login-access-id">Access ID</label>
-              <span id="login-access-id-hint" className="field-hint">
-                Format: STU-00001-1-1 (Student), TCH-00001-1 (Teacher), or ADM-LANGUALAB-1 (Admin).
-              </span>
               <input
                 id="login-access-id"
                 name="username"
@@ -355,16 +349,14 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
                   setAccessIdInput(nextVal);
                   if (errorState?.field === 'accessId') setErrorState(null);
                 }}
-                placeholder="e.g., STU-00001-1-1 or TCH-00001-1"
+                placeholder="Enter your Access ID"
                 autoComplete="username"
                 spellCheck={false}
                 autoCapitalize="characters"
                 autoCorrect="off"
                 enterKeyHint="next"
                 aria-describedby={
-                  errorState?.field === 'accessId'
-                    ? 'login-access-id-hint login-form-error'
-                    : 'login-access-id-hint'
+                  errorState?.field === 'accessId' ? 'login-form-error' : undefined
                 }
                 aria-invalid={errorState?.field === 'accessId' ? true : undefined}
                 required

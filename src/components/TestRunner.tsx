@@ -9,7 +9,7 @@ import type { BuiltAssessment } from '../domain/picker';
 import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { getMistakeTopic, getQuestionTopic, resolveTopicResources } from '../domain/topics';
-import { parseYouTubeUrl } from '../domain/youtube';
+import { getYouTubeEmbedUrl, parseYouTubeUrl } from '../domain/youtube';
 import type {
   MistakeRecord,
   Question,
@@ -69,7 +69,16 @@ function QuestionMediaBlock({
   studyLinks?: StudyLink[];
   showStudyMaterial?: boolean;
 }) {
-  const yt = question.youtube ? parseYouTubeUrl(question.youtube.url) : null;
+  const [useStandardPlayer, setUseStandardPlayer] = useState(false);
+  const yt = question.youtube
+    ? parseYouTubeUrl(question.youtube.url) ??
+      (question.youtube.videoId
+        ? parseYouTubeUrl(`https://www.youtube.com/watch?v=${question.youtube.videoId}`)
+        : null)
+    : null;
+  useEffect(() => {
+    setUseStandardPlayer(false);
+  }, [yt?.videoId]);
   const extraLinks = (studyLinks ?? []).filter((link) => {
     if (!yt) return true;
     const parsed = parseYouTubeUrl(link.url);
@@ -125,24 +134,37 @@ function QuestionMediaBlock({
               </span>
             </div>
             {yt && (
-              <a
-                href={yt.watchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary btn-sm"
-              >
-                Open Video on YouTube
-              </a>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setUseStandardPlayer((prev) => !prev)}
+                >
+                  {useStandardPlayer ? 'Use Privacy Player' : 'Switch Player Mode'}
+                </button>
+                <a
+                  href={yt.watchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  Open Video on YouTube
+                </a>
+              </div>
             )}
           </div>
           {yt && (
             <div className="youtube-frame-wrap">
               <iframe
-                key={yt.videoId}
-                src={yt.embedUrl}
+                key={`${yt.videoId}-${useStandardPlayer ? 'std' : 'nocookie'}`}
+                src={
+                  useStandardPlayer
+                    ? getYouTubeEmbedUrl(yt.videoId, 'standard')
+                    : yt.embedUrl
+                }
                 title={`Listening lesson: ${question.youtube.title}`}
-                loading="lazy"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
               />
             </div>
@@ -227,6 +249,8 @@ function AssessmentSessionRunner({
   const activeQuestionStartRef = useRef<number>(Date.now());
   const assessmentStartRef = useRef<number>(Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const mcqFieldsetRef = useRef<HTMLFieldSetElement | null>(null);
+  const pendingEnterFocusRef = useRef(false);
 
   useEffect(() => {
     if (submittedResult || items.length === 0) return;
@@ -295,19 +319,93 @@ function AssessmentSessionRunner({
       setFocusLossCount(focusLossDuringTestRef.current);
     };
 
+    const handleWindowBlur = () => {
+      if (document.activeElement?.tagName === 'IFRAME') return;
+      recordFocusShift();
+    };
+
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         recordFocusShift();
       }
     };
 
-    window.addEventListener('blur', recordFocusShift);
+    window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('blur', recordFocusShift);
+      window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [startGateVerified, submittedResult, humanSubmitGateOpen, items.length]);
+
+  const currentQuestionSelected = currentItem
+    ? answers[currentItem.question.id] !== undefined
+    : false;
+
+  useEffect(() => {
+    if (
+      !startGateVerified ||
+      submittedResult ||
+      confirmSubmitOpen ||
+      confirmExitOpen ||
+      humanSubmitGateOpen ||
+      items.length === 0 ||
+      !currentQuestionSelected ||
+      currentIndex >= items.length - 1
+    ) {
+      return;
+    }
+
+    const handleEnterAdvance = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        if (target.closest('dialog, header, .section-nav-sidebar, .workspace-rail')) return;
+        const tag = target.tagName;
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'SELECT' || tag === 'TEXTAREA') {
+          return;
+        }
+        if (tag === 'INPUT' && (target as HTMLInputElement).type !== 'radio') {
+          return;
+        }
+      }
+      if (isUntrustedBrowserEvent(e)) {
+        untrustedInteractionRef.current = true;
+      }
+      e.preventDefault();
+      playSound('click');
+      pendingEnterFocusRef.current = true;
+      setCurrentIndex((i) => Math.min(items.length - 1, i + 1));
+    };
+
+    window.addEventListener('keydown', handleEnterAdvance);
+    return () => window.removeEventListener('keydown', handleEnterAdvance);
+  }, [
+    startGateVerified,
+    submittedResult,
+    confirmSubmitOpen,
+    confirmExitOpen,
+    humanSubmitGateOpen,
+    items.length,
+    currentQuestionSelected,
+    currentIndex,
+  ]);
+
+  useEffect(() => {
+    if (!pendingEnterFocusRef.current) return;
+    pendingEnterFocusRef.current = false;
+    const fieldset = mcqFieldsetRef.current;
+    if (!fieldset) return;
+    const targetRadio =
+      fieldset.querySelector<HTMLInputElement>('input[type="radio"]:checked') ??
+      fieldset.querySelector<HTMLInputElement>('input[type="radio"]');
+    targetRadio?.focus();
+  }, [currentIndex]);
 
   const startLaunchHold = (nativeEvt?: Event) => {
     if (isUntrustedBrowserEvent(nativeEvt)) {
@@ -508,7 +606,7 @@ function AssessmentSessionRunner({
           </div>
           <span className={`status-tag ${totalPending > 0 ? 'status-tag-blocked' : 'status-tag-passed'}`}>
             {totalPending > 0
-              ? `Blocked: Clear ${totalPending} Mistake${totalPending === 1 ? '' : 's'} to Pass`
+              ? `Clear ${totalPending} Mistake${totalPending === 1 ? '' : 's'} to Pass`
               : 'All Sections Passed'}
           </span>
         </div>
@@ -725,11 +823,6 @@ function AssessmentSessionRunner({
               </p>
             </div>
 
-            <div className="shield-note" style={{ width: 'fit-content' }}>
-              <ShieldIcon size={14} />
-              <span>Copy-Paste Blocked</span>
-            </div>
-
             {focusLossCount > 0 && (
               <p role="status" className="alert-inline-error" style={{ fontSize: '0.78rem' }}>
                 Focus shifted away {focusLossCount} time{focusLossCount === 1 ? '' : 's'}. Hold verification required on submit.
@@ -896,7 +989,7 @@ function AssessmentSessionRunner({
             {currentItem.question.prompt}
           </h1>
 
-          <fieldset className="mcq-fieldset">
+          <fieldset key={currentItem.question.id} ref={mcqFieldsetRef} className="mcq-fieldset">
             <legend className="visually-hidden">Select one answer option</legend>
             {currentItem.question.options.map((optionText, optIdx) => {
               const checked = answers[currentItem.question.id] === optIdx;
@@ -1091,6 +1184,8 @@ function MistakeClearanceRunner({
   const [clearedCount, setClearedCount] = useState(0);
   const [itemStartMs, setItemStartMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const clearanceFieldsetRef = useRef<HTMLFieldSetElement | null>(null);
+  const pendingClearanceFocusRef = useRef(false);
 
   useEffect(() => {
     if (queue.length === 0 || feedback?.cleared) return;
@@ -1101,39 +1196,13 @@ function MistakeClearanceRunner({
   }, [queue.length, feedback?.cleared, index]);
 
   const clearanceElapsedMs = Math.max(0, nowMs - itemStartMs);
-
-  if (queue.length === 0) {
-    return (
-      <div className="empty-state-box">
-        <h1>No Pending Mistakes to Clear</h1>
-        <button type="button" className="btn btn-primary" onClick={onExit}>
-          Back to Mistakes Tab
-        </button>
-      </div>
-    );
-  }
-
   const current = queue[index];
-  const currentTopic = getMistakeTopic(current);
-  const currentTopicResources = resolveTopicResources(currentTopic, { bank, topicMaterials }, [current]);
-  const virtualQuestion: Question = {
-    id: current.questionId,
-    skill: current.skill,
-    difficulty: current.difficulty,
-    topic: currentTopic,
-    prompt: current.prompt,
-    options: current.options,
-    correctIndex: current.correctIndex,
-    explanation: current.explanation,
-    studyNote: current.studyNote,
-    topicLinks: current.topicLinks,
-    source: 'seed',
-    createdAt: current.createdAt,
-    youtube: current.youtube,
-    passage: current.passage,
-  };
+
+  const handleCheckAnswerRef = useRef<() => void>(() => {});
+  const handleNextRef = useRef<() => void>(() => {});
 
   const handleCheckAnswer = () => {
+    if (!current) return;
     if (selected !== 0 && selected !== 1 && selected !== 2 && selected !== 3) return;
     setNowMs(Date.now());
     const result = onRetryMistake(current.id, selected);
@@ -1165,6 +1234,79 @@ function MistakeClearanceRunner({
     } else {
       onExit();
     }
+  };
+
+  handleCheckAnswerRef.current = handleCheckAnswer;
+  handleNextRef.current = handleNext;
+
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const handleClearanceEnter = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        if (target.closest('dialog, header, .workspace-rail')) return;
+        const tag = target.tagName;
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || tag === 'SELECT' || tag === 'TEXTAREA') {
+          return;
+        }
+        if (tag === 'INPUT' && (target as HTMLInputElement).type !== 'radio') {
+          return;
+        }
+      }
+      if (!feedback && selected !== null) {
+        e.preventDefault();
+        handleCheckAnswerRef.current();
+      } else if (feedback) {
+        e.preventDefault();
+        pendingClearanceFocusRef.current = true;
+        handleNextRef.current();
+      }
+    };
+    window.addEventListener('keydown', handleClearanceEnter);
+    return () => window.removeEventListener('keydown', handleClearanceEnter);
+  }, [queue.length, feedback, selected]);
+
+  useEffect(() => {
+    if (!pendingClearanceFocusRef.current) return;
+    pendingClearanceFocusRef.current = false;
+    const firstRadio = clearanceFieldsetRef.current?.querySelector<HTMLInputElement>('input[type="radio"]');
+    firstRadio?.focus();
+  }, [index]);
+
+  if (queue.length === 0 || !current) {
+    return (
+      <div className="empty-state-box">
+        <h1>No Pending Mistakes to Clear</h1>
+        <button type="button" className="btn btn-primary" onClick={onExit}>
+          Back to Mistakes Tab
+        </button>
+      </div>
+    );
+  }
+
+  const currentTopic = getMistakeTopic(current);
+  const currentTopicResources = resolveTopicResources(currentTopic, { bank, topicMaterials }, [current]);
+  const virtualQuestion: Question = {
+    id: current.questionId,
+    skill: current.skill,
+    difficulty: current.difficulty,
+    topic: currentTopic,
+    prompt: current.prompt,
+    options: current.options,
+    correctIndex: current.correctIndex,
+    explanation: current.explanation,
+    studyNote: current.studyNote,
+    topicLinks: current.topicLinks,
+    source: 'seed',
+    createdAt: current.createdAt,
+    youtube: current.youtube,
+    passage: current.passage,
   };
 
   return (
@@ -1226,7 +1368,7 @@ function MistakeClearanceRunner({
         {current.prompt}
       </h2>
 
-      <fieldset className="mcq-fieldset">
+      <fieldset key={current.id} ref={clearanceFieldsetRef} className="mcq-fieldset">
         <legend className="visually-hidden">Choose the corrected answer</legend>
         {current.options.map((optionText, optIdx) => (
           <label key={optIdx} className="mcq-option-label">
@@ -1239,6 +1381,9 @@ function MistakeClearanceRunner({
               onChange={() => {
                 playSound('select');
                 setSelected(optIdx);
+                if (feedback && !feedback.cleared) {
+                  setFeedback(null);
+                }
               }}
             />
             <span>

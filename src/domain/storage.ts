@@ -203,6 +203,9 @@ export function loadWorkspaceState(): LoadStateResult {
     const loadedSpeakingAttempts = Array.isArray(parsed.speakingAttempts)
       ? parsed.speakingAttempts
       : fallback.speakingAttempts;
+    const loadedProgressionDeadlines = Array.isArray(parsed.progressionDeadlines)
+      ? parsed.progressionDeadlines
+      : (fallback.progressionDeadlines ?? []);
     return {
       state: {
         ...fallback,
@@ -221,6 +224,7 @@ export function loadWorkspaceState(): LoadStateResult {
         writingSubmissions: loadedWritingSubmissions,
         speakingParagraphs: loadedSpeakingParagraphs,
         speakingAttempts: loadedSpeakingAttempts,
+        progressionDeadlines: loadedProgressionDeadlines,
         skillStats: {
           grammar: parsed.skillStats.grammar ?? fallback.skillStats.grammar,
           vocabulary: parsed.skillStats.vocabulary ?? fallback.skillStats.vocabulary,

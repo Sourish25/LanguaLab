@@ -17,9 +17,12 @@ import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from
 import type {
   AccessCredential,
   ActiveSkill,
+  AllSkill,
   Assignment,
+  Difficulty,
   LanguaLabState,
   MistakeRecord,
+  ProgressionDeadline,
   Question,
   QuestionAttemptDetail,
   ReminderSettings,
@@ -520,6 +523,71 @@ export function removeAssignment(state: LanguaLabState, assignmentId: string): L
     ...state,
     assignments: state.assignments.filter((a) => a.id !== assignmentId),
   };
+}
+
+export function updateAssignmentDueDate(
+  state: LanguaLabState,
+  assignmentId: string,
+  dueDate?: string,
+): LanguaLabState {
+  const cleanDue = dueDate?.trim() || undefined;
+  let changed = false;
+  const nextAssignments = state.assignments.map((a) => {
+    if (a.id !== assignmentId) return a;
+    if ((a.dueDate ?? undefined) === cleanDue) return a;
+    changed = true;
+    const copy = { ...a };
+    if (cleanDue) {
+      copy.dueDate = cleanDue;
+    } else {
+      delete copy.dueDate;
+    }
+    return copy;
+  });
+  return changed ? { ...state, assignments: nextAssignments } : state;
+}
+
+export function upsertProgressionDeadline(
+  state: LanguaLabState,
+  payload: {
+    teacherId: string;
+    skill: AllSkill;
+    difficulty?: Difficulty;
+    dueDate?: string;
+  },
+): LanguaLabState {
+  const normTeacher = normalizeAccessId(payload.teacherId) || 'TEACHER';
+  const id = `${normTeacher}::${payload.skill}::${payload.difficulty ?? 'overall'}`;
+  const cleanDue = payload.dueDate?.trim() || '';
+  const prev = state.progressionDeadlines ?? [];
+  if (!cleanDue) {
+    const next = prev.filter((d) => d.id !== id);
+    return next.length === prev.length ? state : { ...state, progressionDeadlines: next };
+  }
+  const record: ProgressionDeadline = {
+    id,
+    teacherId: normTeacher,
+    skill: payload.skill,
+    ...(payload.difficulty ? { difficulty: payload.difficulty } : {}),
+    dueDate: cleanDue,
+    updatedAt: new Date().toISOString(),
+  };
+  const existingIdx = prev.findIndex((d) => d.id === id);
+  if (existingIdx === -1) {
+    return { ...state, progressionDeadlines: [record, ...prev] };
+  }
+  const next = prev.map((d, idx) => (idx === existingIdx ? record : d));
+  return { ...state, progressionDeadlines: next };
+}
+
+export function removeProgressionDeadline(
+  state: LanguaLabState,
+  deadlineId: string,
+): LanguaLabState {
+  const prev = state.progressionDeadlines ?? [];
+  const next = prev.filter((d) => d.id !== deadlineId);
+  if (next.length === prev.length) return state;
+  return { ...state, progressionDeadlines: next };
 }
 
 export function resetSeenHistory(

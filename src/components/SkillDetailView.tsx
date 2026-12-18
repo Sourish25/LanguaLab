@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
+import { normalizeAccessId } from '../domain/accessIds';
 import { computeSkillDetailAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
+import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import { getQuestionTopic, topicKey } from '../domain/topics';
-import type { ActiveSkill, LanguaLabState, Question } from '../types/domain';
+import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline, Question } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
 
 function compactMatrixHeader(topic: string): string {
@@ -22,6 +24,7 @@ function compactCapsuleLabel(topic: string): string {
 export interface SkillDetailViewProps {
   state: LanguaLabState;
   skill: ActiveSkill;
+  studentTeacherId?: string;
   searchQuery?: string;
   onBackToHome: () => void;
   onStartProgressivePractice: (skill: ActiveSkill) => void;
@@ -32,6 +35,7 @@ export interface SkillDetailViewProps {
 export function SkillDetailView({
   state,
   skill,
+  studentTeacherId,
   searchQuery = '',
   onBackToHome,
   onStartProgressivePractice,
@@ -40,6 +44,28 @@ export function SkillDetailView({
 }: SkillDetailViewProps) {
   const detail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const skillDeadlines = useMemo(() => {
+    const all = state.progressionDeadlines ?? [];
+    const normTeacher = studentTeacherId ? normalizeAccessId(studentTeacherId) : '';
+    return all.filter(
+      (d) =>
+        d.skill === skill &&
+        (!normTeacher || !d.teacherId || normalizeAccessId(d.teacherId) === normTeacher),
+    );
+  }, [state.progressionDeadlines, skill, studentTeacherId]);
+
+  const overallDeadline = useMemo(
+    () => skillDeadlines.find((d) => !d.difficulty),
+    [skillDeadlines],
+  );
+  const tierDeadlineMap = useMemo(() => {
+    const map = new Map<Difficulty, ProgressionDeadline>();
+    for (const d of skillDeadlines) {
+      if (d.difficulty) map.set(d.difficulty, d);
+    }
+    return map;
+  }, [skillDeadlines]);
 
   const visibleTopics = useMemo(() => {
     if (!normalizedQuery) return detail.topicBreakdowns;
@@ -253,9 +279,22 @@ export function SkillDetailView({
                 : 'All questions across Foundation, Core, and Mastery tiers are 100% completed.'}
             </p>
           </div>
-          <span className="bento-total-readout">
-            <strong>{detail.completedCount}</strong> / {detail.totalCount} mastered ({detail.completionPercent}%)
-          </span>
+          <div className="row-wrap">
+            {overallDeadline && detail.completionPercent < 100 && (() => {
+              const label = formatDueDateLabel(overallDeadline.dueDate);
+              if (!label) return null;
+              const overdue = isDueDateOverdue(overallDeadline.dueDate);
+              return (
+                <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                  Due: {label}
+                  {overdue ? ' (Overdue)' : ''}
+                </span>
+              );
+            })()}
+            <span className="bento-total-readout">
+              <strong>{detail.completedCount}</strong> / {detail.totalCount} mastered ({detail.completionPercent}%)
+            </span>
+          </div>
         </div>
 
         <div className="continuous-meter-wrap">
@@ -275,6 +314,9 @@ export function SkillDetailView({
             {tickTiers.map((tier) => {
               const isDone = tier.total > 0 && tier.isComplete;
               const isActive = detail.activeTier?.stageNumber === tier.stageNumber;
+              const tierDue = !isDone ? tierDeadlineMap.get(tier.difficulty) : undefined;
+              const tierDueLabel = tierDue ? formatDueDateLabel(tierDue.dueDate) : null;
+              const tierOverdue = tierDue ? isDueDateOverdue(tierDue.dueDate) : false;
               return (
                 <div
                   key={tier.difficulty}
@@ -287,6 +329,18 @@ export function SkillDetailView({
                     {tier.completed}/{tier.total}
                     {isDone ? ' · Complete' : isActive ? ' · Active' : ''}
                   </span>
+                  {tierDueLabel && (
+                    <span
+                      className="continuous-tick-meta"
+                      style={{
+                        color: tierOverdue ? 'var(--accent-orange-text)' : 'var(--text-primary)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Due: {tierDueLabel}
+                      {tierOverdue ? ' (Overdue)' : ''}
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -415,8 +469,8 @@ export function SkillDetailView({
                 </div>
                 <div className="kpi-item">
                   <span className="kpi-triangle-down" aria-hidden="true">▼</span>
-                  <span className="kpi-value">{detail.blockedSectionsCount}</span>
-                  <span className="kpi-label">Blocked Sections</span>
+                  <span className="kpi-value">{detail.unresolvedMistakes}</span>
+                  <span className="kpi-label">Pending</span>
                 </div>
               </div>
 

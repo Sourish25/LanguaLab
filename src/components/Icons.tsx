@@ -352,3 +352,22 @@ export function KeyIcon({ size = 16 }: IconProps) {
     </svg>
   );
 }
+
+export function PracticeAgainIcon({ size = 17 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4.5 12A7.5 7.5 0 1 1 7.2 17.7"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+      <path
+        d="M4.5 7V12H9.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}

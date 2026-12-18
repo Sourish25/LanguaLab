@@ -8,15 +8,21 @@ export type SectionNumber = 1 | 2 | 3;
 
 export type AppRole = 'admin' | 'student' | 'teacher';
 
-export type StudentTab = 'home' | 'mistakes' | 'assessments' | 'skill' | 'writing' | 'speaking';
+export type StudentTab =
+  | 'home'
+  | 'mistakes'
+  | 'practice-again'
+  | 'assessments'
+  | 'skill'
+  | 'writing'
+  | 'speaking';
 
 export type TeacherTab =
+  | 'home'
   | 'distribute'
   | 'author'
   | 'upload'
   | 'bank'
-  | 'writing'
-  | 'speaking'
   | 'students';
 
 export type TeacherMessageKind = 'remark' | 'warning';
@@ -139,11 +145,24 @@ export interface Assignment {
   id: string;
   title: string;
   description: string;
+  topic?: string;
+  dueDate?: string;
   skills: ActiveSkill[];
   sections: [SectionPlan, SectionPlan, SectionPlan];
   createdBy: 'curriculum' | 'teacher';
+  teacherId?: string;
+  teacherName?: string;
   createdAt: string;
   preventRepeat: boolean;
+}
+
+export interface ProgressionDeadline {
+  id: string;
+  teacherId: string;
+  skill: AllSkill;
+  difficulty?: Difficulty;
+  dueDate: string;
+  updatedAt: string;
 }
 
 export interface MistakeRecord {
@@ -235,6 +254,7 @@ export interface WritingPrompt {
   id: string;
   topic: string;
   instructions: string;
+  difficulty?: Difficulty;
   minWords: number;
   maxWords: number;
   createdBy: 'curriculum' | 'teacher';
@@ -272,6 +292,7 @@ export interface SpeakingParagraph {
   title: string;
   topic: string;
   paragraph: string;
+  difficulty?: Difficulty;
   cueNote?: string;
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
@@ -330,6 +351,7 @@ export interface LanguaLabState {
   writingSubmissions: WritingSubmission[];
   speakingParagraphs: SpeakingParagraph[];
   speakingAttempts: SpeakingAttempt[];
+  progressionDeadlines?: ProgressionDeadline[];
 }
 
 export interface SkillLevelReport {

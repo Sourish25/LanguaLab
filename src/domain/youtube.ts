@@ -17,13 +17,29 @@ const ALLOWED_HOSTS = new Set([
   'www.youtube-nocookie.com',
 ]);
 
+export function getYouTubeEmbedUrl(
+  videoId: string,
+  mode: 'nocookie' | 'standard' = 'nocookie',
+): string {
+  const host = mode === 'standard' ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+  return `${host}/embed/${videoId}?rel=0`;
+}
+
 export function parseYouTubeUrl(rawUrl: string): ParsedYouTubeUrl | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
 
+  let normalizedInput = trimmed;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalizedInput)) {
+    const firstSegment = normalizedInput.split('/')[0]?.toLowerCase() ?? '';
+    if (ALLOWED_HOSTS.has(firstSegment)) {
+      normalizedInput = `https://${normalizedInput}`;
+    }
+  }
+
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(normalizedInput);
   } catch {
     return null;
   }
@@ -50,7 +66,10 @@ export function parseYouTubeUrl(rawUrl: string): ParsedYouTubeUrl | null {
       const segments = parsed.pathname.split('/').filter(Boolean);
       if (
         segments.length >= 2 &&
-        (segments[0] === 'embed' || segments[0] === 'shorts' || segments[0] === 'live')
+        (segments[0] === 'embed' ||
+          segments[0] === 'shorts' ||
+          segments[0] === 'live' ||
+          segments[0] === 'v')
       ) {
         candidateId = segments[1];
       }
@@ -64,6 +83,6 @@ export function parseYouTubeUrl(rawUrl: string): ParsedYouTubeUrl | null {
   return {
     videoId: candidateId,
     watchUrl: `https://www.youtube.com/watch?v=${candidateId}`,
-    embedUrl: `https://www.youtube-nocookie.com/embed/${candidateId}?rel=0`,
+    embedUrl: getYouTubeEmbedUrl(candidateId, 'nocookie'),
   };
 }

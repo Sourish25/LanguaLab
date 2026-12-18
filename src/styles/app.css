@@ -584,7 +584,7 @@ select option {
 
 .shell-workspace-body {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
   gap: 20px;
   align-items: stretch;
   flex: 1 1 auto;
@@ -599,7 +599,7 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 4px 2px 24px;
+  padding: 4px 0 24px;
   height: 100%;
   overflow: visible;
 }
@@ -1579,8 +1579,14 @@ dialog.modal-dialog::-webkit-scrollbar-corner {
 
 .skills-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+@container (max-width: 840px) {
+  .skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @container (max-width: 560px) {
@@ -2826,4 +2832,43 @@ dialog.modal-dialog::backdrop {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 16px;
+}
+
+.teacher-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.teacher-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 14px;
+}
+
+.teacher-skill-action-card {
+  padding: 14px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.student-skill-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 8px;
+}
+
+.student-skill-mini-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-pill);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }

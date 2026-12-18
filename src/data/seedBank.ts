@@ -150,5 +150,6 @@ export function createInitialState(): LanguaLabState {
     writingSubmissions: [],
     speakingParagraphs: SEED_SPEAKING_PARAGRAPHS.map((p) => ({ ...p })),
     speakingAttempts: [],
+    progressionDeadlines: [],
   };
 }

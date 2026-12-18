@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 const ANTI_AI_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet, noai, noimageai',
-  'Referrer-Policy': 'no-referrer',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
 };

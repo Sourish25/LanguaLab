@@ -6,6 +6,7 @@ import { HomeDashboard } from './components/HomeDashboard';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
 import { PasswordChangeDialog } from './components/PasswordChangeDialog';
+import { PracticeAgainView } from './components/PracticeAgainView';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
 import { StartupAdminConsole } from './components/StartupAdminConsole';
@@ -14,7 +15,6 @@ import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
 import { WritingView } from './components/WritingView';
 import {
-  addAccessCredential,
   addAssignment,
   addQuestionsToBank,
   addSpeakingParagraph,
@@ -30,23 +30,24 @@ import {
   registerInstituteInState,
   removeAccessCredential,
   removeAssignment,
+  removeProgressionDeadline,
   removeQuestionFromBank,
   removeSpeakingParagraph,
-  removeTeacherMessage,
   removeWritingPrompt,
   resetSeenHistory,
   reviewSpeakingAttempt,
   reviewWritingSubmission,
   scopeStateForStudent,
-  sendTeacherMessage,
-  type SendTeacherMessagePayload,
+  updateAssignmentDueDate,
   updateCredentialLabel,
   updateCredentialPassword,
   updateQuestionInBank,
-  updateReminderSettings,
+  upsertProgressionDeadline,
   upsertTopicMaterial,
 } from './domain/actions';
 import {
+  DEMO_TEACHER_ID,
+  getStudentsForTeacher,
   normalizeAccessId,
   resolveAccessCredential,
   type AllocateStudentsInput,
@@ -80,14 +81,13 @@ import {
 } from './domain/storage';
 import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
 import type {
-  AccessCredential,
   ActiveSkill,
   AllSkill,
   Assignment,
+  Difficulty,
   LanguaLabState,
   MistakeRecord,
   Question,
-  ReminderSettings,
   SectionNumber,
   SpeakingAttempt,
   SpeakingParagraph,
@@ -126,7 +126,8 @@ export function App() {
 
   const [studentTab, setStudentTab] = useState<StudentTab>('home');
   const [selectedSkill, setSelectedSkill] = useState<ActiveSkill>('grammar');
-  const [teacherTab, setTeacherTab] = useState<TeacherTab>('distribute');
+  const [isSkillPracticing, setIsSkillPracticing] = useState(false);
+  const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [remindersOpen, setRemindersOpen] = useState(false);
@@ -202,8 +203,7 @@ export function App() {
   const isTaskFocused =
     session?.role === 'student' &&
     ((runner?.kind === 'assessment' && !runner.submitted) ||
-      studentTab === 'writing' ||
-      studentTab === 'speaking');
+      ((studentTab === 'writing' || studentTab === 'speaking') && isSkillPracticing));
 
   const copyGuard = useCopyPasteGuard(session?.role ?? null, handleBlockedIntegrityAttempt, {
     activeSession: isTaskFocused,
@@ -244,7 +244,7 @@ export function App() {
     handleScroll();
     scroller.addEventListener('scroll', handleScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', handleScroll);
-  }, [session?.role, studentTab, selectedSkill, teacherTab, runner]);
+  }, [session?.role, studentTab, selectedSkill, isSkillPracticing, teacherTab, runner]);
 
   useEffect(() => {
     const scroller = mainContainerRef.current;
@@ -285,7 +285,7 @@ export function App() {
       observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [session?.role, studentTab, selectedSkill, teacherTab, runner]);
+  }, [session?.role, studentTab, selectedSkill, isSkillPracticing, teacherTab, runner]);
 
   useEffect(() => {
     return createSyncChannel(() => {
@@ -405,8 +405,10 @@ export function App() {
       document.title = 'Teacher Studio | LanguaLab';
     } else if (studentTab === 'mistakes') {
       document.title = `Mistakes (${unresolvedMistakes.length}) | LanguaLab`;
+    } else if (studentTab === 'practice-again') {
+      document.title = `Practice Again (${unresolvedMistakes.length}) | LanguaLab`;
     } else if (studentTab === 'assessments') {
-      document.title = 'Assessments | LanguaLab';
+      document.title = 'Assignments | LanguaLab';
     } else if (studentTab === 'skill') {
       document.title = `${SKILL_META[selectedSkill].label} | LanguaLab`;
     } else if (studentTab === 'writing') {
@@ -428,7 +430,8 @@ export function App() {
     setSearchQuery('');
     setRunner(null);
     setStudentTab('home');
-    setTeacherTab('distribute');
+    setIsSkillPracticing(false);
+    setTeacherTab('home');
     setRemindersOpen(false);
     setPasswordModalOpen(false);
     setActiveReminderToast(null);
@@ -443,7 +446,8 @@ export function App() {
     setSearchQuery('');
     setRunner(null);
     setStudentTab('home');
-    setTeacherTab('distribute');
+    setIsSkillPracticing(false);
+    setTeacherTab('home');
     setRemindersOpen(false);
     setPasswordModalOpen(false);
     setActiveReminderToast(null);
@@ -471,6 +475,7 @@ export function App() {
   const handleSelectStudentTab = (tab: StudentTab) => {
     setPendingClearancePrompt({ open: false });
     setRunner(null);
+    setIsSkillPracticing(false);
     setStudentTab(tab);
   };
 
@@ -505,6 +510,7 @@ export function App() {
   const handleOpenSkill = (skill: AllSkill) => {
     setPendingClearancePrompt({ open: false });
     setRunner(null);
+    setIsSkillPracticing(false);
     if (skill === 'writing') {
       setStudentTab('writing');
     } else if (skill === 'speaking') {
@@ -665,17 +671,26 @@ export function App() {
     updateState((prev) => removeAssignment(prev, assignmentId));
   };
 
+  const handleUpdateAssignmentDueDate = (assignmentId: string, dueDate?: string) => {
+    updateState((prev) => updateAssignmentDueDate(prev, assignmentId, dueDate));
+  };
+
+  const handleUpsertProgressionDeadline = (payload: {
+    teacherId: string;
+    skill: AllSkill;
+    difficulty?: Difficulty;
+    dueDate?: string;
+  }) => {
+    updateState((prev) => upsertProgressionDeadline(prev, payload));
+  };
+
+  const handleRemoveProgressionDeadline = (deadlineId: string) => {
+    updateState((prev) => removeProgressionDeadline(prev, deadlineId));
+  };
+
   const handleResetSeenCycle = (skills?: ActiveSkill[]) => {
     const studentId = sessionRef.current?.role === 'student' ? sessionRef.current.accessId : undefined;
     updateState((prev) => resetSeenHistory(prev, skills, studentId));
-  };
-
-  const handleUpdateReminderSettings = (patch: Partial<ReminderSettings>) => {
-    updateState((prev) => updateReminderSettings(prev, patch));
-  };
-
-  const handleAddAccessId = (credential: AccessCredential) => {
-    updateState((prev) => addAccessCredential(prev, credential));
   };
 
   const handleRemoveAccessId = (credentialId: string) => {
@@ -746,16 +761,8 @@ export function App() {
     updateState((prev) => addTopicQuestionSet(prev, payload));
   };
 
-  const handleSendTeacherMessage = (payload: SendTeacherMessagePayload) => {
-    updateState((prev) => sendTeacherMessage(prev, payload));
-  };
-
   const handleMarkMessageRead = (messageId: string) => {
     updateState((prev) => markTeacherMessageRead(prev, messageId));
-  };
-
-  const handleRemoveTeacherMessage = (messageId: string) => {
-    updateState((prev) => removeTeacherMessage(prev, messageId));
   };
 
   const handleAddWritingPrompt = (prompt: WritingPrompt) => {
@@ -843,6 +850,18 @@ export function App() {
     return resolveAccessCredential(state.accessIds, session.accessId);
   }, [session?.accessId, state.accessIds]);
 
+  const activeInstituteName = useMemo(() => {
+    if (!activeCredential?.instituteId) return undefined;
+    return (state.institutes ?? []).find(
+      (inst) => inst.id === activeCredential.instituteId,
+    )?.name;
+  }, [activeCredential?.instituteId, state.institutes]);
+
+  const teacherAssignedStudentCount = useMemo(() => {
+    if (session?.role !== 'teacher') return undefined;
+    return getStudentsForTeacher(state.accessIds, session.accessId || DEMO_TEACHER_ID).length;
+  }, [session?.role, session?.accessId, state.accessIds]);
+
   if (session === null) {
     return (
       <LoginScreen
@@ -862,9 +881,11 @@ export function App() {
       <HeaderNav
         session={session}
         studentTab={studentTab}
+        teacherTab={teacherTab}
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={reminders.length}
         teacherBankCount={state.bank.length}
+        teacherStudentCount={teacherAssignedStudentCount}
         adminInstituteCount={(state.institutes ?? []).length}
         isTesting={runner !== null}
         searchQuery={searchQuery}
@@ -874,7 +895,7 @@ export function App() {
         onSelectStudentTab={handleSelectStudentTab}
         onSelectTeacherTab={handleSelectTeacherTab}
         onOpenReminders={() => setRemindersOpen(true)}
-        onOpenPasswordChange={() => setPasswordModalOpen(true)}
+        onOpenProfile={() => setPasswordModalOpen(true)}
         onExitTest={handleRequestExitTest}
         onSignOut={handleRequestSignOut}
       />
@@ -970,12 +991,9 @@ export function App() {
               onAddTopicQuestionSet={handleAddTopicQuestionSet}
               onPublishAssignment={handlePublishAssignment}
               onDeleteAssignment={handleDeleteAssignment}
-              onAddAccessId={handleAddAccessId}
-              onRemoveAccessId={handleRemoveAccessId}
-              onResetCredentialPassword={handleResetCredentialPassword}
-              onUpdateCredentialLabel={handleUpdateCredentialLabel}
-              onSendTeacherMessage={handleSendTeacherMessage}
-              onRemoveTeacherMessage={handleRemoveTeacherMessage}
+              onUpdateAssignmentDueDate={handleUpdateAssignmentDueDate}
+              onUpsertProgressionDeadline={handleUpsertProgressionDeadline}
+              onRemoveProgressionDeadline={handleRemoveProgressionDeadline}
               onAddWritingPrompt={handleAddWritingPrompt}
               onRemoveWritingPrompt={handleRemoveWritingPrompt}
               onReviewWritingSubmission={handleReviewWritingSubmission}
@@ -1029,7 +1047,7 @@ export function App() {
                 onExit={() => {
                   setPendingExitAction(null);
                   setRunner(null);
-                  setStudentTab('mistakes');
+                  setStudentTab((prev) => (prev === 'practice-again' ? 'practice-again' : 'mistakes'));
                 }}
               />
             )
@@ -1037,15 +1055,16 @@ export function App() {
             <HomeDashboard
               state={studentScopedState}
               teacherMessages={studentTeacherMessages}
+              studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onOpenSkill={handleOpenSkill}
-              onStartMistakeClearance={handleStartMistakeClearance}
               onMarkMessageRead={handleMarkMessageRead}
             />
           ) : studentTab === 'skill' ? (
             <SkillDetailView
               state={studentScopedState}
               skill={selectedSkill}
+              studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
               onStartProgressivePractice={handleStartProgressiveSkillPractice}
@@ -1059,27 +1078,42 @@ export function App() {
               mistakes={studentScopedState.mistakes}
               bank={studentScopedState.bank}
               topicMaterials={studentScopedState.topicMaterials}
-              reminderSettings={studentScopedState.reminderSettings}
+              searchQuery={searchQuery}
+              onPracticeTopic={handlePracticeTopic}
+              onOpenPracticeAgain={() => handleSelectStudentTab('practice-again')}
+            />
+          ) : studentTab === 'practice-again' ? (
+            <PracticeAgainView
+              mistakes={studentScopedState.mistakes}
               searchQuery={searchQuery}
               onRetrySingleMistake={handleRetrySingleMistake}
-              onStartMistakeQuiz={(filtered) =>
+              onStartPracticeQuiz={(filtered) =>
                 setRunner({
                   kind: 'clearance',
                   sessionKey: ++runnerSeqRef.current,
                   mistakes: filtered,
                 })
               }
-              onPracticeTopic={handlePracticeTopic}
-              onUpdateReminderSettings={handleUpdateReminderSettings}
-              onTriggerReminderNow={emitReminderNudge}
             />
           ) : studentTab === 'writing' ? (
             <WritingView
               prompts={studentScopedState.writingPrompts ?? []}
               submissions={studentScopedState.writingSubmissions ?? []}
               classroomName={studentScopedState.classroomName}
+              deadlineDueDate={
+                (studentScopedState.progressionDeadlines ?? []).find(
+                  (d) =>
+                    d.skill === 'writing' &&
+                    !d.difficulty &&
+                    (!activeCredential?.assignedTeacherId ||
+                      !d.teacherId ||
+                      normalizeAccessId(d.teacherId) ===
+                        normalizeAccessId(activeCredential.assignedTeacherId)),
+                )?.dueDate
+              }
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
+              onPracticeModeChange={setIsSkillPracticing}
               onSubmitWriting={handleSubmitWriting}
             />
           ) : studentTab === 'speaking' ? (
@@ -1087,14 +1121,27 @@ export function App() {
               paragraphs={studentScopedState.speakingParagraphs ?? []}
               attempts={studentScopedState.speakingAttempts ?? []}
               classroomName={studentScopedState.classroomName}
+              deadlineDueDate={
+                (studentScopedState.progressionDeadlines ?? []).find(
+                  (d) =>
+                    d.skill === 'speaking' &&
+                    !d.difficulty &&
+                    (!activeCredential?.assignedTeacherId ||
+                      !d.teacherId ||
+                      normalizeAccessId(d.teacherId) ===
+                        normalizeAccessId(activeCredential.assignedTeacherId)),
+                )?.dueDate
+              }
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
+              onPracticeModeChange={setIsSkillPracticing}
               onSubmitSpeaking={handleSubmitSpeaking}
             />
           ) : (
             <AssessmentsView
               state={studentScopedState}
               assignmentStatuses={assignmentStatuses}
+              studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onStartAssignment={handleStartAssignment}
               onStartCustomProgressive={handleStartCustomProgressive}
@@ -1202,7 +1249,7 @@ export function App() {
           >
             {reminders.length === 0 ? (
               <p className="muted-copy">
-                No active section blockers. You have zero pending mistakes across all sections and tests.
+                No pending mistakes. You have zero unresolved mistakes across all tests.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1212,7 +1259,7 @@ export function App() {
                   </p>
                 )}
                 <p className="muted-copy">
-                  To earn a Passed status on blocked sections, clear each pending mistake in the Mistakes tab:
+                  Clear each pending mistake in the Mistakes tab to earn a Passed status:
                 </p>
                 <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {reminders.map((rem) => (
@@ -1247,7 +1294,10 @@ export function App() {
 
       <PasswordChangeDialog
         open={passwordModalOpen}
+        session={session}
         credential={activeCredential}
+        instituteName={activeInstituteName}
+        allowPasswordChange={!isAssessmentInProgress}
         onUpdatePassword={(newPw) =>
           activeCredential
             ? handleResetCredentialPassword(activeCredential.id, newPw)

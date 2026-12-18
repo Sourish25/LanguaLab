@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  buildAccessCredential,
   DEMO_TEACHER_ID,
-  generateNextStudentId,
   getStudentsForTeacher,
-  getTeacherSeatUsage,
   normalizeAccessId,
-  parseAccessId,
 } from '../domain/accessIds';
-import type { SendTeacherMessagePayload } from '../domain/actions';
 import {
   exportQuestionsToJson,
   parseTeacherUpload,
   SAMPLE_CSV_TEMPLATE,
   type ImportParseResult,
 } from '../domain/importer';
-import { ACTIVE_SKILLS, SKILL_META } from '../domain/levels';
+import { ACTIVE_SKILLS, ALL_SKILLS, SKILL_META } from '../domain/levels';
 import { countAvailableByDifficulty } from '../domain/picker';
 import { playSound } from '../domain/soundFx';
 import {
@@ -26,15 +21,20 @@ import {
   resolveTopicResources,
   validateStudyUrl,
 } from '../domain/topics';
-import { formatDurationLabel } from '../domain/time';
+import {
+  extendDueDateByDays,
+  formatDueDateLabel,
+  formatDurationLabel,
+  isDueDateOverdue,
+} from '../domain/time';
 import {
   countWords,
   validateWordLimitRange,
 } from '../domain/writingSpeaking';
 import { parseYouTubeUrl } from '../domain/youtube';
 import type {
-  AccessCredential,
   ActiveSkill,
+  AllSkill,
   Assignment,
   Difficulty,
   LanguaLabState,
@@ -47,7 +47,11 @@ import type {
   WritingPrompt,
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
-import { ResetFiltersIcon } from './Icons';
+import {
+  ArrowLeftIcon,
+  ResetFiltersIcon,
+  SkillIcon,
+} from './Icons';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 
 export interface TeacherStudioProps {
@@ -63,12 +67,14 @@ export interface TeacherStudioProps {
   onAddTopicQuestionSet: (payload: { material?: TopicMaterial; questions: Question[] }) => void;
   onPublishAssignment: (assignment: Assignment) => void;
   onDeleteAssignment: (assignmentId: string) => void;
-  onAddAccessId: (credential: AccessCredential) => void;
-  onRemoveAccessId: (credentialId: string) => void;
-  onResetCredentialPassword: (credentialId: string, newPassword: string) => { ok: boolean; error?: string };
-  onUpdateCredentialLabel: (credentialId: string, newLabel: string) => { ok: boolean; error?: string };
-  onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
-  onRemoveTeacherMessage: (messageId: string) => void;
+  onUpdateAssignmentDueDate: (assignmentId: string, dueDate?: string) => void;
+  onUpsertProgressionDeadline: (payload: {
+    teacherId: string;
+    skill: AllSkill;
+    difficulty?: Difficulty;
+    dueDate?: string;
+  }) => void;
+  onRemoveProgressionDeadline: (deadlineId: string) => void;
   onAddWritingPrompt: (prompt: WritingPrompt) => void;
   onRemoveWritingPrompt: (promptId: string) => void;
   onReviewWritingSubmission: (submissionId: string, feedback: string) => void;
@@ -110,14 +116,43 @@ function createEmptySetQuestion(): DraftSetQuestion {
 }
 
 const TEACHER_TABS: readonly TeacherTab[] = [
-  'distribute',
-  'author',
+  'home',
   'upload',
   'bank',
-  'writing',
-  'speaking',
-  'students',
 ];
+
+const STAGE_LEVEL_LABELS: Record<Difficulty, string> = {
+  easy: 'Foundation (Easy)',
+  medium: 'Core (Medium)',
+  hard: 'Mastery (Hard)',
+};
+
+const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> = {
+  grammar: {
+    label: 'Grammar',
+    desc: 'Add MCQ grammar questions with Easy, Medium, or Hard difficulty.',
+  },
+  vocabulary: {
+    label: 'Vocabulary',
+    desc: 'Add MCQ vocabulary questions with Easy, Medium, or Hard difficulty.',
+  },
+  listening: {
+    label: 'Listening',
+    desc: 'Attach YouTube audio-visual lessons and MCQs by difficulty.',
+  },
+  reading: {
+    label: 'Reading',
+    desc: 'Add multi-paragraph reading passages and MCQs by difficulty.',
+  },
+  writing: {
+    label: 'Writing',
+    desc: 'Set writing topics, word limits, and difficulty category.',
+  },
+  speaking: {
+    label: 'Speaking',
+    desc: 'Set read-aloud paragraphs, cues, and difficulty category.',
+  },
+};
 
 export function TeacherStudio({
   state,
@@ -132,12 +167,9 @@ export function TeacherStudio({
   onAddTopicQuestionSet,
   onPublishAssignment,
   onDeleteAssignment,
-  onAddAccessId,
-  onRemoveAccessId,
-  onResetCredentialPassword,
-  onUpdateCredentialLabel,
-  onSendTeacherMessage,
-  onRemoveTeacherMessage,
+  onUpdateAssignmentDueDate,
+  onUpsertProgressionDeadline,
+  onRemoveProgressionDeadline,
   onAddWritingPrompt,
   onRemoveWritingPrompt,
   onReviewWritingSubmission,
@@ -145,11 +177,13 @@ export function TeacherStudio({
   onRemoveSpeakingParagraph,
   onReviewSpeakingAttempt,
 }: TeacherStudioProps) {
-  const [skillFilter, setSkillFilter] = useState<'all' | ActiveSkill>('all');
+  const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'seed' | 'teacher'>('all');
 
   const [assignTitle, setAssignTitle] = useState('');
+  const [assignTopic, setAssignTopic] = useState('');
+  const [assignDueDate, setAssignDueDate] = useState('');
   const [assignDescription, setAssignDescription] = useState('');
   const [assignSkills, setAssignSkills] = useState<ActiveSkill[]>([...ACTIVE_SKILLS]);
   const [sec1Diff, setSec1Diff] = useState<Difficulty>('easy');
@@ -160,13 +194,24 @@ export function TeacherStudio({
   const [sec3Count, setSec3Count] = useState(4);
   const [preventRepeat, setPreventRepeat] = useState(true);
   const [assignFeedback, setAssignFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [assignmentDueDrafts, setAssignmentDueDrafts] = useState<Record<string, string>>({});
+  const [assignmentDueNotice, setAssignmentDueNotice] = useState<Record<string, string>>({});
+
+  const [progSkill, setProgSkill] = useState<AllSkill>('grammar');
+  const [progLevel, setProgLevel] = useState<'overall' | Difficulty>('overall');
+  const [progDueDate, setProgDueDate] = useState('');
+  const [progFeedback, setProgFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [progDraftDates, setProgDraftDates] = useState<Record<string, string>>({});
+
   const [deleteTarget, setDeleteTarget] = useState<Assignment | null>(null);
   const [deleteQuestionTarget, setDeleteQuestionTarget] = useState<Question | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [authorMode, setAuthorMode] = useState<'single' | 'topic-set'>('single');
-  const [qSkill, setQSkill] = useState<ActiveSkill>('grammar');
+  const [authorSkill, setAuthorSkill] = useState<AllSkill>('grammar');
+  const qSkill: ActiveSkill =
+    authorSkill === 'writing' || authorSkill === 'speaking' ? 'grammar' : authorSkill;
   const [qDifficulty, setQDifficulty] = useState<Difficulty>('easy');
   const [qTopic, setQTopic] = useState('');
   const [qStudyNote, setQStudyNote] = useState('');
@@ -211,18 +256,9 @@ export function TeacherStudio({
   const uploadRequestSeqRef = useRef(0);
   const prevTabRef = useRef<TeacherTab>(activeTab);
 
-  const [newIdLabel, setNewIdLabel] = useState('');
-  const [newIdCustom, setNewIdCustom] = useState('');
-  const [newIdPassword, setNewIdPassword] = useState('');
-  const [idFeedback, setIdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
-  const [resetPasswordInput, setResetPasswordInput] = useState('');
-  const [editNameTargetId, setEditNameTargetId] = useState<string | null>(null);
-  const [editNameInput, setEditNameInput] = useState('');
-
   const [writingTopic, setWritingTopic] = useState('');
   const [writingInstructions, setWritingInstructions] = useState('');
+  const [writingDifficulty, setWritingDifficulty] = useState<Difficulty>('medium');
   const [writingMinWords, setWritingMinWords] = useState('50');
   const [writingMaxWords, setWritingMaxWords] = useState('150');
   const [writingFeedbackMsg, setWritingFeedbackMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -232,6 +268,7 @@ export function TeacherStudio({
 
   const [speakingTitle, setSpeakingTitle] = useState('');
   const [speakingTopic, setSpeakingTopic] = useState('');
+  const [speakingDifficulty, setSpeakingDifficulty] = useState<Difficulty>('medium');
   const [speakingParagraphText, setSpeakingParagraphText] = useState('');
   const [speakingCueNote, setSpeakingCueNote] = useState('');
   const [speakingFeedbackMsg, setSpeakingFeedbackMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -240,7 +277,7 @@ export function TeacherStudio({
   const [deleteSpeakingTarget, setDeleteSpeakingTarget] = useState<SpeakingParagraph | null>(null);
 
   const resetAuthorForm = () => {
-    setQSkill('grammar');
+    setAuthorSkill('grammar');
     setQDifficulty('easy');
     setQTopic('');
     setQStudyNote('');
@@ -299,7 +336,6 @@ export function TeacherStudio({
   }, [session.role, session.accessId, session.signedInAt]);
 
   const currentTeacherId = session.accessId || DEMO_TEACHER_ID;
-  const parsedTeacher = useMemo(() => parseAccessId(currentTeacherId), [currentTeacherId]);
   const assignedStudents = useMemo(
     () => getStudentsForTeacher(state.accessIds, currentTeacherId),
     [state.accessIds, currentTeacherId],
@@ -308,19 +344,6 @@ export function TeacherStudio({
     () => new Set(assignedStudents.map((s) => normalizeAccessId(s.id))),
     [assignedStudents],
   );
-  const currentInstitute = useMemo(() => {
-    const instId = parsedTeacher?.instituteId;
-    if (!instId) return undefined;
-    return (state.institutes ?? []).find((inst) => inst.id === instId);
-  }, [state.institutes, parsedTeacher?.instituteId]);
-  const teacherSeatUsage = useMemo(
-    () => getTeacherSeatUsage(state.accessIds, currentTeacherId),
-    [state.accessIds, currentTeacherId],
-  );
-  const instituteTeachers = useMemo(() => {
-    const inst = parsedTeacher?.instituteId ?? '00001';
-    return state.accessIds.filter((c) => c.role === 'teacher' && c.instituteId === inst);
-  }, [state.accessIds, parsedTeacher?.instituteId]);
 
   const resetFilters = () => {
     setSkillFilter('all');
@@ -334,25 +357,6 @@ export function TeacherStudio({
   const bankCapacity = useMemo(
     () => countAvailableByDifficulty(state.bank, assignSkills, [], false),
     [state.bank, assignSkills],
-  );
-
-  const skillCounts = useMemo(
-    () => ({
-      grammar: state.bank.filter((q) => q.skill === 'grammar').length,
-      vocabulary: state.bank.filter((q) => q.skill === 'vocabulary').length,
-      listening: state.bank.filter((q) => q.skill === 'listening').length,
-      reading: state.bank.filter((q) => q.skill === 'reading').length,
-    }),
-    [state.bank],
-  );
-
-  const difficultyCounts = useMemo(
-    () => ({
-      easy: state.bank.filter((q) => q.difficulty === 'easy').length,
-      medium: state.bank.filter((q) => q.difficulty === 'medium').length,
-      hard: state.bank.filter((q) => q.difficulty === 'hard').length,
-    }),
-    [state.bank],
   );
 
   const requestedByDifficulty = useMemo(() => {
@@ -375,6 +379,7 @@ export function TeacherStudio({
   }, [setTopicName, state.topicMaterials]);
 
   const filteredBank = useMemo(() => {
+    if (skillFilter === 'writing' || skillFilter === 'speaking') return [];
     return state.bank.filter((q) => {
       if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
       if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
@@ -402,29 +407,47 @@ export function TeacherStudio({
   }, [state.bank, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredAssignments = useMemo(() => {
+    const normTeacher = normalizeAccessId(currentTeacherId);
     return state.assignments.filter((a) => {
-      if (skillFilter !== 'all' && !a.skills.includes(skillFilter)) return false;
+      if (a.createdBy !== 'teacher') return false;
+      if (a.teacherId && normalizeAccessId(a.teacherId) !== normTeacher) return false;
+      if (
+        skillFilter !== 'all' &&
+        skillFilter !== 'writing' &&
+        skillFilter !== 'speaking' &&
+        !a.skills.includes(skillFilter)
+      ) {
+        return false;
+      }
       if (
         difficultyFilter !== 'all' &&
         !a.sections.some((s) => s.difficulty === difficultyFilter && s.questionCount > 0)
       ) {
         return false;
       }
-      if (sourceFilter === 'teacher' && a.createdBy !== 'teacher') return false;
-      if (sourceFilter === 'seed' && a.createdBy !== 'curriculum') return false;
+      if (sourceFilter === 'seed') return false;
       if (normalizedQuery) {
-        const haystack = `${a.title} ${a.description} ${a.skills.join(' ')}`.toLowerCase();
+        const haystack = `${a.title} ${a.description} ${a.topic ?? ''} ${a.skills.join(' ')}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [state.assignments, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.assignments, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
-  const parsedPreviewYt = qSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
+  const teacherProgressionDeadlines = useMemo(() => {
+    const normTeacher = normalizeAccessId(currentTeacherId);
+    return (state.progressionDeadlines ?? []).filter(
+      (d) => !d.teacherId || normalizeAccessId(d.teacherId) === normTeacher,
+    );
+  }, [state.progressionDeadlines, currentTeacherId]);
 
-  const handleAuthorSkillChange = (nextSkill: ActiveSkill) => {
-    setQSkill(nextSkill);
+  const parsedPreviewYt = authorSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
+
+  const handleAuthorSkillChange = (nextSkill: AllSkill) => {
+    setAuthorSkill(nextSkill);
     setAuthorFeedback(null);
+    setWritingFeedbackMsg(null);
+    setSpeakingFeedbackMsg(null);
     if (nextSkill !== 'listening') {
       setYtUrl('');
       setYtTitle('');
@@ -441,7 +464,7 @@ export function TeacherStudio({
   const handleStartEditQuestion = (question: Question) => {
     setAuthorMode('single');
     setEditingQuestionId(question.id);
-    setQSkill(question.skill);
+    setAuthorSkill(question.skill);
     setQDifficulty(question.difficulty);
     setQTopic(question.topic ?? question.passage?.topic ?? '');
     setQStudyNote(question.studyNote ?? '');
@@ -510,12 +533,16 @@ export function TeacherStudio({
       return;
     }
 
+    const cleanTopic = normalizeTopicName(assignTopic);
+    const cleanDue = assignDueDate.trim();
     const newAssignment: Assignment = {
       id: `teacher-assign-${Date.now()}`,
       title: assignTitle.trim(),
       description:
         assignDescription.trim() ||
         `Teacher-published 3-section assignment (Section 1: ${sec1Count} Qs, Section 2: ${sec2Count} Qs, Section 3: ${sec3Count} Qs).`,
+      ...(cleanTopic ? { topic: cleanTopic } : {}),
+      ...(cleanDue ? { dueDate: cleanDue } : {}),
       skills: assignSkills,
       sections: [
         { sectionNumber: 1, label: 'Section 1', difficulty: sec1Diff, questionCount: sec1Count },
@@ -523,6 +550,8 @@ export function TeacherStudio({
         { sectionNumber: 3, label: 'Section 3', difficulty: sec3Diff, questionCount: sec3Count },
       ],
       createdBy: 'teacher',
+      teacherId: currentTeacherId,
+      teacherName: session.displayName,
       createdAt: new Date().toISOString(),
       preventRepeat,
     };
@@ -530,10 +559,50 @@ export function TeacherStudio({
     onPublishAssignment(newAssignment);
     playSound('success');
     setAssignTitle('');
+    setAssignTopic('');
+    setAssignDueDate('');
     setAssignDescription('');
     setAssignFeedback({
       ok: true,
-      text: `Published "${newAssignment.title}" to Student Classwork across 3 difficulty sections.`,
+      text: `Published "${newAssignment.title}" to Student Assignments across 3 difficulty sections.`,
+    });
+  };
+
+  const handleSaveProgressionDeadline = (event: React.FormEvent) => {
+    event.preventDefault();
+    setProgFeedback(null);
+    const difficultyArg =
+      progSkill === 'writing' || progSkill === 'speaking' || progLevel === 'overall'
+        ? undefined
+        : progLevel;
+    const cleanDate = progDueDate.trim();
+    if (!cleanDate) {
+      onUpsertProgressionDeadline({
+        teacherId: currentTeacherId,
+        skill: progSkill,
+        difficulty: difficultyArg,
+        dueDate: undefined,
+      });
+      setProgFeedback({
+        ok: true,
+        text: `Cleared deadline for ${ALL_SKILL_DESCRIPTIONS[progSkill].label}${
+          difficultyArg ? ` (${STAGE_LEVEL_LABELS[difficultyArg]})` : ''
+        }. Students will see no due date.`,
+      });
+      return;
+    }
+    onUpsertProgressionDeadline({
+      teacherId: currentTeacherId,
+      skill: progSkill,
+      difficulty: difficultyArg,
+      dueDate: cleanDate,
+    });
+    playSound('success');
+    setProgFeedback({
+      ok: true,
+      text: `Deadline set for ${ALL_SKILL_DESCRIPTIONS[progSkill].label}${
+        difficultyArg ? ` (${STAGE_LEVEL_LABELS[difficultyArg]})` : ''
+      }: ${formatDueDateLabel(cleanDate)}.`,
     });
   };
 
@@ -1052,67 +1121,12 @@ export function TeacherStudio({
     URL.revokeObjectURL(url);
   };
 
-  const handleIssueAccessId = (event: React.FormEvent) => {
-    event.preventDefault();
-    const result = buildAccessCredential(state.accessIds, 'student', {
-      teacherId: currentTeacherId,
-      instituteId: parsedTeacher?.instituteId,
-      customId: newIdCustom,
-      label: newIdLabel,
-      password: newIdPassword || undefined,
-    });
-    if ('error' in result) {
-      setIdFeedback({ ok: false, text: result.error });
-      return;
-    }
-    onAddAccessId(result.credential);
-    setNewIdLabel('');
-    setNewIdCustom('');
-    setNewIdPassword('');
-    setIdFeedback({
-      ok: true,
-      text: `Issued student ID "${result.credential.id}" (${result.credential.label}) with password "${result.plainPassword}". Share both with the student to sign in.`,
-    });
-  };
-
-  const handleSavePasswordReset = (credentialId: string) => {
-    const res = onResetCredentialPassword(credentialId, resetPasswordInput);
-    if (!res.ok) {
-      setIdFeedback({ ok: false, text: res.error ?? 'Could not update password.' });
-      return;
-    }
-    setIdFeedback({
-      ok: true,
-      text: `Password updated for ${credentialId}. New password: "${resetPasswordInput}"`,
-    });
-    setResetTargetId(null);
-    setResetPasswordInput('');
-  };
-
-  const handleSaveStudentName = (credentialId: string) => {
-    const res = onUpdateCredentialLabel(credentialId, editNameInput);
-    if (!res.ok) {
-      setIdFeedback({ ok: false, text: res.error ?? 'Could not update student name.' });
-      return;
-    }
-    setIdFeedback({
-      ok: true,
-      text: `Display name for ${credentialId} updated to "${editNameInput.trim()}".`,
-    });
-    setEditNameTargetId(null);
-    setEditNameInput('');
-  };
-
-  const handleCopyAccessId = async (id: string) => {
-    try {
-      await navigator.clipboard?.writeText(id);
-      setCopiedId(id);
-      window.setTimeout(() => {
-        setCopiedId((prev) => (prev === id ? null : prev));
-      }, 1500);
-    } catch {
-      setIdFeedback({ ok: true, text: `Share this ID with the user: ${id}` });
-    }
+  const handleOpenSkillAuthor = (skill: AllSkill) => {
+    playSound('click');
+    setEditingQuestionId(null);
+    setAuthorMode('single');
+    handleAuthorSkillChange(skill);
+    onChangeTab('author');
   };
 
   const handlePublishWritingPrompt = (event: React.FormEvent) => {
@@ -1155,6 +1169,7 @@ export function TeacherStudio({
       id: `write-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       topic: cleanTopic,
       instructions: cleanInstructions,
+      difficulty: writingDifficulty,
       minWords: minVal,
       maxWords: maxVal,
       createdBy: 'teacher',
@@ -1195,6 +1210,7 @@ export function TeacherStudio({
       title: cleanTitle,
       topic: cleanTopic,
       paragraph: cleanParagraph,
+      difficulty: speakingDifficulty,
       ...(speakingCueNote.trim() ? { cueNote: speakingCueNote.trim() } : {}),
       createdBy: 'teacher',
       teacherId: session.accessId ?? DEMO_TEACHER_ID,
@@ -1214,20 +1230,19 @@ export function TeacherStudio({
   };
 
   const filteredWritingPrompts = useMemo(() => {
-    const list = state.writingPrompts ?? [];
-    if (!normalizedQuery) return list;
-    return list.filter((p) =>
-      `${p.topic} ${p.instructions} ${p.teacherName ?? ''}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [state.writingPrompts, normalizedQuery]);
-
-  const teacherScopedAttempts = useMemo(
-    () =>
-      state.attempts.filter(
-        (a) => !a.studentId || assignedStudentIdSet.has(normalizeAccessId(a.studentId)),
-      ),
-    [state.attempts, assignedStudentIdSet],
-  );
+    if (skillFilter !== 'all' && skillFilter !== 'writing') return [];
+    return (state.writingPrompts ?? []).filter((p) => {
+      const effDiff: Difficulty = p.difficulty ?? 'medium';
+      const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
+      if (difficultyFilter !== 'all' && effDiff !== difficultyFilter) return false;
+      if (sourceFilter !== 'all' && effSrc !== sourceFilter) return false;
+      if (normalizedQuery) {
+        const haystack = `${p.topic} ${p.instructions} ${p.teacherName ?? ''} writing ${effDiff}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [state.writingPrompts, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredWritingSubmissions = useMemo(() => {
     const list = (state.writingSubmissions ?? []).filter(
@@ -1240,12 +1255,19 @@ export function TeacherStudio({
   }, [state.writingSubmissions, assignedStudentIdSet, normalizedQuery]);
 
   const filteredSpeakingParagraphs = useMemo(() => {
-    const list = state.speakingParagraphs ?? [];
-    if (!normalizedQuery) return list;
-    return list.filter((p) =>
-      `${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [state.speakingParagraphs, normalizedQuery]);
+    if (skillFilter !== 'all' && skillFilter !== 'speaking') return [];
+    return (state.speakingParagraphs ?? []).filter((p) => {
+      const effDiff: Difficulty = p.difficulty ?? 'medium';
+      const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
+      if (difficultyFilter !== 'all' && effDiff !== difficultyFilter) return false;
+      if (sourceFilter !== 'all' && effSrc !== sourceFilter) return false;
+      if (normalizedQuery) {
+        const haystack = `${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''} speaking ${effDiff}`.toLowerCase();
+        if (!haystack.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [state.speakingParagraphs, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredSpeakingAttempts = useMemo(() => {
     const list = (state.speakingAttempts ?? []).filter(
@@ -1257,6 +1279,11 @@ export function TeacherStudio({
     );
   }, [state.speakingAttempts, assignedStudentIdSet, normalizedQuery]);
 
+  const totalBankCount =
+    state.bank.length +
+    (state.writingPrompts ?? []).length +
+    (state.speakingParagraphs ?? []).length;
+
   const isEditing = editingQuestionId !== null;
 
   return (
@@ -1264,28 +1291,25 @@ export function TeacherStudio({
       <div className="page-header-row">
         <div className="page-title-block">
           <h1>Teacher Studio</h1>
-          <p className="page-subtitle">
-            {currentInstitute
-              ? `${currentInstitute.name} (${currentInstitute.id})`
-              : state.classroomName}{' '}
-            · {state.bank.length} bank questions
-          </p>
         </div>
 
-        <div className="page-filters" role="group" aria-label="Filter teacher studio">
+        {(activeTab === 'bank' || activeTab === 'distribute') && (
+          <div className="page-filters" role="group" aria-label="Filter teacher studio">
           <label className="filter-pill-wrap" htmlFor="teacher-filter-skill">
             <span className="filter-pill-prefix">Skill:</span>
             <select
               id="teacher-filter-skill"
               className="filter-pill-select"
               value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value as 'all' | ActiveSkill)}
+              onChange={(e) => setSkillFilter(e.target.value as 'all' | AllSkill)}
             >
               <option value="all">All</option>
               <option value="grammar">Grammar</option>
               <option value="vocabulary">Vocabulary</option>
               <option value="listening">Listening</option>
               <option value="reading">Reading</option>
+              <option value="writing">Writing</option>
+              <option value="speaking">Speaking</option>
             </select>
           </label>
 
@@ -1327,55 +1351,8 @@ export function TeacherStudio({
           >
             <ResetFiltersIcon size={17} />
           </button>
-        </div>
-      </div>
-
-      <div className="bento-top-pair" aria-label="Classroom question bank summary">
-        <article className="bento-card scroll-reveal">
-          <div className="bento-card-head">
-            <h2 className="bento-card-title">Bank Skill Distribution</h2>
-            <span className="status-tag status-tag-neutral">{state.bank.length} Qs</span>
           </div>
-          <div className="responsive-two-col">
-            <div className="section-pill-row">
-              <span>Grammar</span>
-              <strong>{skillCounts.grammar}</strong>
-            </div>
-            <div className="section-pill-row">
-              <span>Vocabulary</span>
-              <strong>{skillCounts.vocabulary}</strong>
-            </div>
-            <div className="section-pill-row">
-              <span>Listening</span>
-              <strong>{skillCounts.listening}</strong>
-            </div>
-            <div className="section-pill-row">
-              <span>Reading</span>
-              <strong>{skillCounts.reading}</strong>
-            </div>
-          </div>
-        </article>
-
-        <article className="bento-card scroll-reveal">
-          <div className="bento-card-head">
-            <h2 className="bento-card-title">3-Section Pool Capacity</h2>
-            <span className="status-tag status-tag-passed">{state.assignments.length} Tests</span>
-          </div>
-          <ul className="section-breakdown-list">
-            <li className="section-pill-row">
-              <span>Section 1 (Easy)</span>
-              <strong>{difficultyCounts.easy} Qs</strong>
-            </li>
-            <li className="section-pill-row">
-              <span>Section 2 (Medium)</span>
-              <strong>{difficultyCounts.medium} Qs</strong>
-            </li>
-            <li className="section-pill-row">
-              <span>Section 3 (Hard)</span>
-              <strong>{difficultyCounts.hard} Qs</strong>
-            </li>
-          </ul>
-        </article>
+        )}
       </div>
 
       <section className="panel-card scroll-reveal" aria-label="Teacher Classroom Studio Workspace">
@@ -1383,34 +1360,18 @@ export function TeacherStudio({
           <button
             type="button"
             role="tab"
-            id="t-tab-distribute"
-            aria-controls="t-panel-distribute"
+            id="t-tab-home"
+            aria-controls="t-panel-home"
             className="tab-btn"
-            aria-selected={activeTab === 'distribute'}
-            tabIndex={activeTab === 'distribute' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'distribute')}
+            aria-selected={activeTab === 'home'}
+            tabIndex={activeTab === 'home' || !TEACHER_TABS.includes(activeTab) ? 0 : -1}
+            onKeyDown={(e) => handleTabKeyDown(e, 'home')}
             onClick={() => {
               playSound('click');
-              onChangeTab('distribute');
+              onChangeTab('home');
             }}
           >
-            3-Section Distribution
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-author"
-            aria-controls="t-panel-author"
-            className="tab-btn"
-            aria-selected={activeTab === 'author'}
-            tabIndex={activeTab === 'author' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'author')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('author');
-            }}
-          >
-            {isEditing ? 'Edit Question' : 'Set Question'}
+            Home
           </button>
           <button
             type="button"
@@ -1442,543 +1403,691 @@ export function TeacherStudio({
               onChangeTab('bank');
             }}
           >
-            Question Bank ({state.bank.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-writing"
-            aria-controls="t-panel-writing"
-            className="tab-btn"
-            aria-selected={activeTab === 'writing'}
-            tabIndex={activeTab === 'writing' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'writing')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('writing');
-            }}
-          >
-            Writing ({(state.writingPrompts ?? []).length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-speaking"
-            aria-controls="t-panel-speaking"
-            className="tab-btn"
-            aria-selected={activeTab === 'speaking'}
-            tabIndex={activeTab === 'speaking' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'speaking')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('speaking');
-            }}
-          >
-            Speaking ({(state.speakingParagraphs ?? []).length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="t-tab-students"
-            aria-controls="t-panel-students"
-            className="tab-btn"
-            aria-selected={activeTab === 'students'}
-            tabIndex={activeTab === 'students' ? 0 : -1}
-            onKeyDown={(e) => handleTabKeyDown(e, 'students')}
-            onClick={() => {
-              playSound('click');
-              onChangeTab('students');
-            }}
-          >
-            Student Reports &amp; Remarks ({teacherScopedAttempts.length})
+            Question Bank ({totalBankCount})
           </button>
         </div>
 
-        {activeTab === 'distribute' && (
-          <div id="t-panel-distribute" role="tabpanel" aria-labelledby="t-tab-distribute" className="teacher-grid">
-            <form
-              onSubmit={handlePublishAssignment}
-              data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        {activeTab === 'home' && (
+          <div
+            id="t-panel-home"
+            role="tabpanel"
+            aria-labelledby="t-tab-home"
+            className="stack-lg"
+          >
+            <section
+              className="stack-md"
+              aria-label="Add questions separately for all 6 skills"
+              style={{
+                padding: '18px',
+                borderRadius: 'var(--radius-tile)',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-card-hover)',
+              }}
             >
-              <h2>Distribute Questions Across 3 Sections</h2>
-              <p className="muted-copy">
-                Allocate question counts across 3 difficulty sections and publish directly to your students.
-              </p>
-
-              <div className="field-group">
-                <label htmlFor="teacher-assign-title">Assignment Title</label>
-                <input
-                  id="teacher-assign-title"
-                  type="text"
-                  className="field-control"
-                  value={assignTitle}
-                  onChange={(e) => setAssignTitle(e.target.value)}
-                  placeholder="e.g., Week 4 Grammar & Reading Check"
-                  required
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="teacher-assign-desc">Instructions for Students</label>
-                <textarea
-                  id="teacher-assign-desc"
-                  className="field-control"
-                  style={{ minBlockSize: '80px' }}
-                  value={assignDescription}
-                  onChange={(e) => setAssignDescription(e.target.value)}
-                  placeholder="Optional guidance or grading expectations"
-                />
-              </div>
-
-              <fieldset
-                style={{
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-control)',
-                  padding: '14px',
-                }}
-              >
-                <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included</legend>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
-                  {ACTIVE_SKILLS.map((skill) => (
-                    <label
-                      key={skill}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        minBlockSize: '44px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={assignSkills.includes(skill)}
-                        onChange={() =>
-                          setAssignSkills((prev) =>
-                            prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
-                          )
-                        }
-                        style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
-                      />
-                      <span>{SKILL_META[skill].label}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              {[
-                {
-                  num: 1,
-                  diff: sec1Diff,
-                  setDiff: setSec1Diff,
-                  count: sec1Count,
-                  setCount: setSec1Count,
-                },
-                {
-                  num: 2,
-                  diff: sec2Diff,
-                  setDiff: setSec2Diff,
-                  count: sec2Count,
-                  setCount: setSec2Count,
-                },
-                {
-                  num: 3,
-                  diff: sec3Diff,
-                  setDiff: setSec3Diff,
-                  count: sec3Count,
-                  setCount: setSec3Count,
-                },
-              ].map((sec) => {
-                const maxAvail = bankCapacity[sec.diff].total;
-                const combinedRequested = requestedByDifficulty[sec.diff];
-                const overCap = combinedRequested > maxAvail;
-                return (
-                  <div
-                    key={sec.num}
-                    className="responsive-two-col"
-                    style={{
-                      padding: '14px',
-                      borderRadius: 'var(--radius-control)',
-                      background: 'var(--bg-card-hover)',
-                      border: `1px solid ${overCap ? 'var(--accent-orange)' : 'var(--border-subtle)'}`,
-                    }}
-                  >
-                    <div className="field-group">
-                      <label htmlFor={`t-sec-${sec.num}-diff`}>Section {sec.num} Difficulty</label>
-                      <select
-                        id={`t-sec-${sec.num}-diff`}
-                        className="field-control"
-                        value={sec.diff}
-                        onChange={(e) => sec.setDiff(e.target.value as Difficulty)}
-                      >
-                        <option value="easy">Easy (Bank: {bankCapacity.easy.total})</option>
-                        <option value="medium">Medium (Bank: {bankCapacity.medium.total})</option>
-                        <option value="hard">Hard (Bank: {bankCapacity.hard.total})</option>
-                      </select>
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor={`t-sec-${sec.num}-count`}>Section {sec.num} Questions</label>
-                      <input
-                        id={`t-sec-${sec.num}-count`}
-                        type="number"
-                        min={0}
-                        max={200}
-                        className="field-control"
-                        value={sec.count}
-                        onChange={(e) => sec.setCount(Math.max(0, Number(e.target.value) || 0))}
-                      />
-                    </div>
-                    {overCap && (
-                      <p
-                        style={{
-                          gridColumn: '1 / -1',
-                          color: 'var(--accent-orange-text)',
-                          fontSize: '0.84rem',
-                          fontWeight: 600,
-                        }}
-                      >
-                        Total {sec.diff} questions requested across sections ({combinedRequested}) exceeds the{' '}
-                        {maxAvail} matching {sec.diff} question(s) currently in the bank. Upload more questions later
-                        or lower the count.
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  minBlockSize: '44px',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={preventRepeat}
-                  onChange={(e) => setPreventRepeat(e.target.checked)}
-                  style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
-                />
-                <span>Enforce zero repetition across student attempts</span>
-              </label>
-
-              {assignFeedback && (
-                <p
-                  role="status"
-                  className={assignFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}
-                >
-                  {assignFeedback.text}
-                </p>
-              )}
-
-              <div>
-                <button type="submit" className="btn btn-primary">
-                  Publish 3-Section Assignment ({sec1Count + sec2Count + sec3Count} Total Qs)
-                </button>
-              </div>
-            </form>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <h2>Active Classroom Assignments ({filteredAssignments.length})</h2>
-              <p className="muted-copy">
-                Students see published assignments immediately on their Home screen.
-              </p>
-
-              {filteredAssignments.length === 0 ? (
-                <div className="empty-state-box">
-                  <h3>No Assignments Match Current Filters</h3>
-                  <p className="muted-copy">
-                    Adjust your search query or header filter pills to view distributed assignments.
-                  </p>
-                  {hasActiveFilters && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
-                      Reset Filters
-                    </button>
-                  )}
-                </div>
-              ) : (
-                filteredAssignments.map((a) => (
-                  <article
-                    key={a.id}
-                    style={{
-                      padding: '16px',
-                      borderRadius: 'var(--radius-tile)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-card-hover)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                      }}
-                    >
-                      <strong>{a.title}</strong>
-                      <span className="meta-label">
-                        {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
-                      </span>
-                    </div>
+                <div className="section-header-row" style={{ marginBottom: 0 }}>
+                  <div>
+                    <h2>Add Questions by Skill &amp; Difficulty</h2>
                     <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                      {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+                      Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
                     </p>
-                    {a.createdBy === 'teacher' && (
-                      <div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      onChangeTab('upload');
+                    }}
+                  >
+                    Bulk Upload (CSV / JSON)
+                  </button>
+                </div>
+
+                <div className="teacher-skill-grid">
+                  {ALL_SKILLS.map((sk) => (
+                    <article key={sk} className="teacher-skill-action-card">
+                      <div className="row-wrap">
+                        <div className="skill-icon-box">
+                          <SkillIcon skill={sk} size={18} />
+                        </div>
+                        <div>
+                          <h3 style={{ fontSize: '1.02rem' }}>{ALL_SKILL_DESCRIPTIONS[sk].label}</h3>
+                        </div>
+                      </div>
+                      <p className="muted-copy" style={{ fontSize: '0.83rem' }}>
+                        {ALL_SKILL_DESCRIPTIONS[sk].desc}
+                      </p>
+                      <div style={{ marginTop: 'auto' }}>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => setDeleteTarget(a)}
+                          onClick={() => handleOpenSkillAuthor(sk)}
                         >
-                          Remove Assignment
+                          Add {ALL_SKILL_DESCRIPTIONS[sk].label} Question
                         </button>
                       </div>
-                    )}
-                  </article>
-                ))
-              )}
+                    </article>
+                  ))}
+                </div>
+              </section>
+          </div>
+        )}
 
-              <div
-                style={{
-                  marginTop: '10px',
-                  padding: '16px',
-                  borderRadius: 'var(--radius-tile)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-card-hover)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
+        {activeTab === 'distribute' && (
+          <div id="t-panel-distribute" role="region" aria-label="Set Assignment" className="stack-lg">
+            <div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  onChangeTab('home');
                 }}
               >
-                <div className="bento-card-head">
-                  <h2 className="bento-card-title">Assigned Student IDs</h2>
-                  <span className="status-tag status-tag-neutral">
-                    {teacherSeatUsage.used} / {teacherSeatUsage.limit} Seats
-                  </span>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                  Startup Admin assigns student seats to Teacher <strong>{currentTeacherId}</strong> (Institute{' '}
-                  {parsedTeacher?.instituteId ?? '00001'}, {teacherSeatUsage.limit} seat quota). Update names, reset
-                  passwords, or allocate remaining{' '}
-                  <code>
-                    STU-{parsedTeacher?.instituteId ?? '00001'}-{parsedTeacher?.teacherCode ?? '1'}-&lt;NUM&gt;
-                  </code>{' '}
-                  seats below.
+                <ArrowLeftIcon size={16} />
+                <span>Back to Teacher Home</span>
+              </button>
+            </div>
+
+            <div className="teacher-grid">
+              <form
+                onSubmit={handlePublishAssignment}
+                data-teacher-editor="true"
+                style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+              >
+                <h2>Distribute Questions Across 3 Sections</h2>
+                <p className="muted-copy">
+                  Allocate question counts across 3 difficulty sections, optionally set a topic and due date, and publish directly to your students.
                 </p>
 
-                {teacherSeatUsage.remaining === 0 && (
-                  <p role="status" className="alert-inline-warn" style={{ fontSize: '0.84rem' }}>
-                    All {teacherSeatUsage.limit} purchased student seats for {currentTeacherId} are active. Contact
-                    Startup Admin ({'ADM-LANGUALAB-1'}) to increase seat quota or allocate more students.
+                <div className="field-group">
+                  <label htmlFor="teacher-assign-title">Assignment Title</label>
+                  <input
+                    id="teacher-assign-title"
+                    type="text"
+                    className="field-control"
+                    value={assignTitle}
+                    onChange={(e) => setAssignTitle(e.target.value)}
+                    placeholder="e.g., Week 4 Grammar & Reading Check"
+                    required
+                  />
+                </div>
+
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="teacher-assign-topic">Topic (Optional)</label>
+                    <input
+                      id="teacher-assign-topic"
+                      type="text"
+                      list="teacher-topic-datalist"
+                      className="field-control"
+                      value={assignTopic}
+                      onChange={(e) => setAssignTopic(e.target.value)}
+                      placeholder="e.g., Verb Tenses & Aspect"
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-assign-due-date">Due Date (Optional)</label>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        id="teacher-assign-due-date"
+                        type="date"
+                        className="field-control"
+                        style={{ flex: 1 }}
+                        value={assignDueDate}
+                        onChange={(e) => setAssignDueDate(e.target.value)}
+                      />
+                      {assignDueDate && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setAssignDueDate('')}
+                        >
+                          No Due Date
+                        </button>
+                      )}
+                    </div>
+                    <span className="field-hint">
+                      Leave blank to keep no due date (nothing will be shown to students).
+                    </span>
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="teacher-assign-desc">Instructions for Students</label>
+                  <textarea
+                    id="teacher-assign-desc"
+                    className="field-control"
+                    style={{ minBlockSize: '80px' }}
+                    value={assignDescription}
+                    onChange={(e) => setAssignDescription(e.target.value)}
+                    placeholder="Optional guidance or grading expectations"
+                  />
+                </div>
+
+                <fieldset
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-control)',
+                    padding: '14px',
+                  }}
+                >
+                  <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included</legend>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                    {ACTIVE_SKILLS.map((skill) => (
+                      <label
+                        key={skill}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          minBlockSize: '44px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={assignSkills.includes(skill)}
+                          onChange={() =>
+                            setAssignSkills((prev) =>
+                              prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill],
+                            )
+                          }
+                          style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
+                        />
+                        <span>{SKILL_META[skill].label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {[
+                  {
+                    num: 1,
+                    diff: sec1Diff,
+                    setDiff: setSec1Diff,
+                    count: sec1Count,
+                    setCount: setSec1Count,
+                  },
+                  {
+                    num: 2,
+                    diff: sec2Diff,
+                    setDiff: setSec2Diff,
+                    count: sec2Count,
+                    setCount: setSec2Count,
+                  },
+                  {
+                    num: 3,
+                    diff: sec3Diff,
+                    setDiff: setSec3Diff,
+                    count: sec3Count,
+                    setCount: setSec3Count,
+                  },
+                ].map((sec) => {
+                  const maxAvail = bankCapacity[sec.diff].total;
+                  const combinedRequested = requestedByDifficulty[sec.diff];
+                  const overCap = combinedRequested > maxAvail;
+                  return (
+                    <div
+                      key={sec.num}
+                      className="responsive-two-col"
+                      style={{
+                        padding: '14px',
+                        borderRadius: 'var(--radius-control)',
+                        background: 'var(--bg-card-hover)',
+                        border: `1px solid ${overCap ? 'var(--accent-orange)' : 'var(--border-subtle)'}`,
+                      }}
+                    >
+                      <div className="field-group">
+                        <label htmlFor={`t-sec-${sec.num}-diff`}>Section {sec.num} Difficulty</label>
+                        <select
+                          id={`t-sec-${sec.num}-diff`}
+                          className="field-control"
+                          value={sec.diff}
+                          onChange={(e) => sec.setDiff(e.target.value as Difficulty)}
+                        >
+                          <option value="easy">Easy (Bank: {bankCapacity.easy.total})</option>
+                          <option value="medium">Medium (Bank: {bankCapacity.medium.total})</option>
+                          <option value="hard">Hard (Bank: {bankCapacity.hard.total})</option>
+                        </select>
+                      </div>
+                      <div className="field-group">
+                        <label htmlFor={`t-sec-${sec.num}-count`}>Section {sec.num} Questions</label>
+                        <input
+                          id={`t-sec-${sec.num}-count`}
+                          type="number"
+                          min={0}
+                          max={200}
+                          className="field-control"
+                          value={sec.count}
+                          onChange={(e) => sec.setCount(Math.max(0, Number(e.target.value) || 0))}
+                        />
+                      </div>
+                      {overCap && (
+                        <p
+                          style={{
+                            gridColumn: '1 / -1',
+                            color: 'var(--accent-orange-text)',
+                            fontSize: '0.84rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          Total {sec.diff} questions requested across sections ({combinedRequested}) exceeds the{' '}
+                          {maxAvail} matching {sec.diff} question(s) currently in the bank. Upload more questions later
+                          or lower the count.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    minBlockSize: '44px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={preventRepeat}
+                    onChange={(e) => setPreventRepeat(e.target.checked)}
+                    style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
+                  />
+                  <span>Enforce zero repetition across student attempts</span>
+                </label>
+
+                {assignFeedback && (
+                  <p
+                    role="status"
+                    className={assignFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                  >
+                    {assignFeedback.text}
                   </p>
                 )}
 
-                <form onSubmit={handleIssueAccessId} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="responsive-two-col">
-                    <div className="field-group">
-                      <label htmlFor="issue-id-label">Assigned Name (Optional)</label>
-                      <input
-                        id="issue-id-label"
-                        type="text"
-                        className="field-control"
-                        value={newIdLabel}
-                        onChange={(e) => setNewIdLabel(e.target.value)}
-                        placeholder="e.g., Maya Patel"
-                        disabled={teacherSeatUsage.remaining === 0}
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="issue-id-custom">Custom Student ID (Optional)</label>
-                      <input
-                        id="issue-id-custom"
-                        type="text"
-                        className="field-control"
-                        value={newIdCustom}
-                        onChange={(e) => setNewIdCustom(e.target.value)}
-                        placeholder={`Auto-generates ${generateNextStudentId(state.accessIds, currentTeacherId)} if blank`}
-                        disabled={teacherSeatUsage.remaining === 0}
-                      />
-                    </div>
-                  </div>
-                  <div className="field-group">
-                    <label htmlFor="issue-id-password">Initial Password (Optional)</label>
-                    <input
-                      id="issue-id-password"
-                      type="password"
-                      className="field-control"
-                      value={newIdPassword}
-                      onChange={(e) => setNewIdPassword(e.target.value)}
-                      placeholder="Auto-generates secure password if blank (min 6 chars)"
-                      autoComplete="new-password"
-                      disabled={teacherSeatUsage.remaining === 0}
-                    />
-                  </div>
-                  {idFeedback && (
-                    <p role="status" className={idFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
-                      {idFeedback.text}
+                <div>
+                  <button type="submit" className="btn btn-primary">
+                    Publish 3-Section Assignment ({sec1Count + sec2Count + sec3Count} Total Qs)
+                  </button>
+                </div>
+              </form>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <h2>Active Classroom Assignments ({filteredAssignments.length})</h2>
+                <p className="muted-copy">
+                  Assigned students see your published assignments immediately in their Assignments tab.
+                </p>
+
+                {filteredAssignments.length === 0 ? (
+                  <div className="empty-state-box">
+                    <h3>No Assignments Published Yet</h3>
+                    <p className="muted-copy">
+                      {hasActiveFilters || normalizedQuery
+                        ? 'Adjust your search query or header filter pills to view distributed assignments.'
+                        : 'Use the form on the left to publish your first 3-section assignment.'}
                     </p>
-                  )}
-                  <div>
-                    <button
-                      type="submit"
-                      className="btn btn-secondary btn-sm"
-                      disabled={teacherSeatUsage.remaining === 0}
-                    >
-                      {teacherSeatUsage.remaining > 0
-                        ? `Issue Remaining Seat (${teacherSeatUsage.remaining} left)`
-                        : 'Seat Quota Full'}
-                    </button>
+                    {hasActiveFilters && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
+                        Reset Filters
+                      </button>
+                    )}
                   </div>
-                </form>
-
-                <ul className="section-breakdown-list" aria-label="Assigned student access IDs">
-                  {assignedStudents.map((cred) => (
-                    <li
-                      key={cred.id}
-                      className="section-pill-row"
-                      style={{ flexWrap: 'wrap', gap: '8px', flexDirection: 'column', alignItems: 'stretch' }}
-                    >
-                      <div className="row-between">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <strong style={{ fontFamily: 'var(--font-mono)' }}>{cred.id}</strong>
-                          <span className="status-tag status-tag-neutral">Student</span>
-                          <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                            {cred.label}
-                            {cred.isDemo ? ' (Seeded)' : ''}
+                ) : (
+                  filteredAssignments.map((a) => {
+                    const dueDraft = assignmentDueDrafts[a.id] ?? a.dueDate ?? '';
+                    const dueLabel = formatDueDateLabel(a.dueDate);
+                    const overdue = Boolean(dueLabel) && isDueDateOverdue(a.dueDate);
+                    return (
+                      <article
+                        key={a.id}
+                        style={{
+                          padding: '16px',
+                          borderRadius: 'var(--radius-tile)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-card-hover)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            flexWrap: 'wrap',
+                            gap: '8px',
+                          }}
+                        >
+                          <strong>{a.title}</strong>
+                          <div className="row-wrap">
+                            {dueLabel ? (
+                              <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
+                                Due: {dueLabel}
+                                {overdue ? ' (Overdue)' : ''}
+                              </span>
+                            ) : (
+                              <span className="status-tag status-tag-neutral">No due date</span>
+                            )}
+                            <span className="meta-label">
+                              {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mistake-meta-strip">
+                          <span className="meta-label">
+                            Skills: {a.skills.map((s) => SKILL_META[s].label).join(', ')}
                           </span>
+                          {a.topic && <span className="meta-label">Topic: {a.topic}</span>}
                         </div>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => handleCopyAccessId(cred.id)}
-                          >
-                            {copiedId === cred.id ? 'Copied' : 'Copy ID'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              setResetTargetId(null);
-                              setEditNameTargetId((prev) => (prev === cred.id ? null : cred.id));
-                              setEditNameInput(cred.label);
-                            }}
-                          >
-                            Edit Name
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              setEditNameTargetId(null);
-                              setResetTargetId((prev) => (prev === cred.id ? null : cred.id));
-                              setResetPasswordInput('');
-                            }}
-                          >
-                            Reset Password
-                          </button>
-                          {!cred.isDemo && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => {
-                                if (resetTargetId === cred.id) {
-                                  setResetTargetId(null);
-                                  setResetPasswordInput('');
+                        <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                          {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+                        </p>
+                        {a.createdBy === 'teacher' && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <label className="visually-hidden" htmlFor={`assign-due-edit-${a.id}`}>
+                                Due date for {a.title}
+                              </label>
+                              <input
+                                id={`assign-due-edit-${a.id}`}
+                                type="date"
+                                className="field-control"
+                                style={{ flex: '1 1 150px' }}
+                                value={dueDraft}
+                                onChange={(e) =>
+                                  setAssignmentDueDrafts((prev) => ({
+                                    ...prev,
+                                    [a.id]: e.target.value,
+                                  }))
                                 }
-                                if (editNameTargetId === cred.id) {
-                                  setEditNameTargetId(null);
-                                  setEditNameInput('');
-                                }
-                                onRemoveAccessId(cred.id);
-                              }}
-                            >
-                              Revoke
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {editNameTargetId === cred.id && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                          <label className="visually-hidden" htmlFor={`edit-name-${cred.id}`}>
-                            Display name for {cred.id}
-                          </label>
-                          <input
-                            id={`edit-name-${cred.id}`}
-                            type="text"
-                            className="field-control"
-                            style={{ flex: '1 1 180px' }}
-                            value={editNameInput}
-                            onChange={(e) => setEditNameInput(e.target.value)}
-                            placeholder="Student full name"
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={() => handleSaveStudentName(cred.id)}
-                          >
-                            Save Name
-                          </button>
-                        </div>
-                      )}
-
-                      {resetTargetId === cred.id && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                          <label className="visually-hidden" htmlFor={`reset-pw-${cred.id}`}>
-                            New password for {cred.id}
-                          </label>
-                          <input
-                            id={`reset-pw-${cred.id}`}
-                            type="password"
-                            className="field-control"
-                            style={{ flex: '1 1 180px' }}
-                            value={resetPasswordInput}
-                            onChange={(e) => setResetPasswordInput(e.target.value)}
-                            placeholder="New password (min 6 chars)"
-                            autoComplete="new-password"
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={() => handleSavePasswordReset(cred.id)}
-                          >
-                            Save Password
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-
-                {instituteTeachers.length > 0 && (
-                  <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
-                    <span className="muted-copy" style={{ fontSize: '0.8rem', display: 'block', marginBottom: '6px' }}>
-                      Teachers in Institute {parsedTeacher?.instituteId ?? '00001'}:
-                    </span>
-                    <div className="row-wrap">
-                      {instituteTeachers.map((t) => (
-                        <span key={t.id} className="meta-label" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}>
-                          {t.id} ({t.label})
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => {
+                                  const nextDue = dueDraft.trim();
+                                  onUpdateAssignmentDueDate(a.id, nextDue || undefined);
+                                  playSound('success');
+                                  setAssignmentDueNotice((prev) => ({
+                                    ...prev,
+                                    [a.id]: nextDue
+                                      ? `Due date updated to ${formatDueDateLabel(nextDue)}.`
+                                      : 'Cleared due date (no due date shown to students).',
+                                  }));
+                                }}
+                              >
+                                {a.dueDate ? 'Extend / Update Due Date' : 'Set Due Date'}
+                              </button>
+                              {a.dueDate && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    onUpdateAssignmentDueDate(a.id, undefined);
+                                    setAssignmentDueDrafts((prev) => ({ ...prev, [a.id]: '' }));
+                                    setAssignmentDueNotice((prev) => ({
+                                      ...prev,
+                                      [a.id]: 'Removed due date (no due date shown to students).',
+                                    }));
+                                  }}
+                                >
+                                  Remove Due Date
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setDeleteTarget(a)}
+                              >
+                                Remove Assignment
+                              </button>
+                            </div>
+                            {assignmentDueNotice[a.id] && (
+                              <span role="status" className="muted-copy" style={{ fontSize: '0.8rem', color: 'var(--accent-lime-text)' }}>
+                                {assignmentDueNotice[a.id]}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })
                 )}
               </div>
             </div>
+
+            <section
+              aria-labelledby="progression-deadlines-heading"
+              style={{
+                padding: '18px',
+                borderRadius: 'var(--radius-tile)',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-card-hover)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+              }}
+            >
+              <div>
+                <h2 id="progression-deadlines-heading">Normal Progression Level Deadlines</h2>
+                <p className="muted-copy">
+                  Optionally set or extend deadlines for normal skill progression levels. Leave unset or remove a deadline to keep no due date (nothing is shown to students).
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleSaveProgressionDeadline}
+                data-teacher-editor="true"
+                className="responsive-split-col"
+                style={{ alignItems: 'end' }}
+              >
+                <div className="field-group">
+                  <label htmlFor="prog-deadline-skill">Progression Skill</label>
+                  <select
+                    id="prog-deadline-skill"
+                    className="field-control"
+                    value={progSkill}
+                    onChange={(e) => {
+                      const next = e.target.value as AllSkill;
+                      setProgSkill(next);
+                      if (next === 'writing' || next === 'speaking') {
+                        setProgLevel('overall');
+                      }
+                      setProgFeedback(null);
+                    }}
+                  >
+                    {ALL_SKILLS.map((sk) => (
+                      <option key={sk} value={sk}>
+                        {ALL_SKILL_DESCRIPTIONS[sk].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="prog-deadline-level">Progression Level</label>
+                  <select
+                    id="prog-deadline-level"
+                    className="field-control"
+                    value={progSkill === 'writing' || progSkill === 'speaking' ? 'overall' : progLevel}
+                    onChange={(e) => setProgLevel(e.target.value as 'overall' | Difficulty)}
+                    disabled={progSkill === 'writing' || progSkill === 'speaking'}
+                  >
+                    <option value="overall">Overall Skill</option>
+                    {progSkill !== 'writing' && progSkill !== 'speaking' && (
+                      <>
+                        <option value="easy">Foundation (Easy)</option>
+                        <option value="medium">Core (Medium)</option>
+                        <option value="hard">Mastery (Hard)</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="prog-deadline-date">Deadline Date (Optional)</label>
+                  <input
+                    id="prog-deadline-date"
+                    type="date"
+                    className="field-control"
+                    value={progDueDate}
+                    onChange={(e) => setProgDueDate(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Set / Extend Level Deadline
+                  </button>
+                  {progDueDate && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setProgDueDate('')}
+                    >
+                      Clear Date
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {progFeedback && (
+                <p role="status" className={progFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                  {progFeedback.text}
+                </p>
+              )}
+
+              {teacherProgressionDeadlines.length === 0 ? (
+                <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                  No progression level deadlines set. Students currently have no due dates on normal progression levels.
+                </p>
+              ) : (
+                <ul className="section-breakdown-list" aria-label="Active progression level deadlines">
+                  {teacherProgressionDeadlines.map((dl) => {
+                    const draftDate = progDraftDates[dl.id] ?? dl.dueDate;
+                    const label = formatDueDateLabel(dl.dueDate) ?? dl.dueDate;
+                    const overdue = isDueDateOverdue(dl.dueDate);
+                    const levelLabel = dl.difficulty ? STAGE_LEVEL_LABELS[dl.difficulty] : 'Overall Skill';
+                    return (
+                      <li
+                        key={dl.id}
+                        className="section-pill-row"
+                        style={{ padding: '12px', gap: '10px' }}
+                      >
+                        <div className="row-wrap">
+                          <strong>
+                            {ALL_SKILL_DESCRIPTIONS[dl.skill].label} · {levelLabel}
+                          </strong>
+                          <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
+                            Due: {label}
+                            {overdue ? ' (Overdue)' : ''}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <label className="visually-hidden" htmlFor={`prog-edit-${dl.id}`}>
+                            Extend deadline for {ALL_SKILL_DESCRIPTIONS[dl.skill].label} {levelLabel}
+                          </label>
+                          <input
+                            id={`prog-edit-${dl.id}`}
+                            type="date"
+                            className="field-control"
+                            style={{ minInlineSize: '150px' }}
+                            value={draftDate}
+                            onChange={(e) =>
+                              setProgDraftDates((prev) => ({
+                                ...prev,
+                                [dl.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              const nextDate = draftDate.trim();
+                              if (!nextDate) {
+                                onRemoveProgressionDeadline(dl.id);
+                                return;
+                              }
+                              onUpsertProgressionDeadline({
+                                teacherId: currentTeacherId,
+                                skill: dl.skill,
+                                difficulty: dl.difficulty,
+                                dueDate: nextDate,
+                              });
+                              playSound('success');
+                              setProgFeedback({
+                                ok: true,
+                                text: `Updated deadline for ${ALL_SKILL_DESCRIPTIONS[dl.skill].label} (${levelLabel}) to ${formatDueDateLabel(nextDate)}.`,
+                              });
+                            }}
+                          >
+                            Extend / Save
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              const extended = extendDueDateByDays(dl.dueDate, 7);
+                              setProgDraftDates((prev) => ({ ...prev, [dl.id]: extended }));
+                              onUpsertProgressionDeadline({
+                                teacherId: currentTeacherId,
+                                skill: dl.skill,
+                                difficulty: dl.difficulty,
+                                dueDate: extended,
+                              });
+                              playSound('success');
+                              setProgFeedback({
+                                ok: true,
+                                text: `Extended deadline for ${ALL_SKILL_DESCRIPTIONS[dl.skill].label} (${levelLabel}) by 7 days to ${formatDueDateLabel(extended)}.`,
+                              });
+                            }}
+                          >
+                            +7 Days
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              onRemoveProgressionDeadline(dl.id);
+                              setProgFeedback({
+                                ok: true,
+                                text: `Removed deadline for ${ALL_SKILL_DESCRIPTIONS[dl.skill].label} (${levelLabel}).`,
+                              });
+                            }}
+                          >
+                            Remove Due Date
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           </div>
         )}
 
         {activeTab === 'author' && (
-          <div id="t-panel-author" role="tabpanel" aria-labelledby="t-tab-author">
+          <div id="t-panel-author" role="region" aria-label="Set Question" className="stack-md">
+            <div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  onChangeTab('home');
+                }}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>Back to Teacher Home</span>
+              </button>
+            </div>
+
             <datalist id="teacher-topic-datalist">
               {knownTopics.map((topicItem) => (
                 <option key={topicItem} value={topicItem} />
@@ -1986,7 +2095,27 @@ export function TeacherStudio({
             </datalist>
 
             {!isEditing && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {ALL_SKILLS.map((sk) => {
+                  const isCurrent =
+                    (authorSkill === 'writing' || authorSkill === 'speaking' || authorMode === 'single') &&
+                    authorSkill === sk;
+                  return (
+                    <button
+                      key={sk}
+                      type="button"
+                      className={`btn btn-sm ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => handleOpenSkillAuthor(sk)}
+                    >
+                      {ALL_SKILL_DESCRIPTIONS[sk].label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {!isEditing && authorSkill !== 'writing' && authorSkill !== 'speaking' && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className={`btn btn-sm ${authorMode === 'single' ? 'btn-primary' : 'btn-secondary'}`}
@@ -2004,7 +2133,231 @@ export function TeacherStudio({
               </div>
             )}
 
-            {(isEditing || authorMode === 'single') ? (
+            {!isEditing && authorSkill === 'writing' ? (
+              <form
+                onSubmit={handlePublishWritingPrompt}
+                data-teacher-editor="true"
+                style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
+              >
+                <h2>Set Writing Topic &amp; Word Limit</h2>
+                <p className="muted-copy">
+                  Create writing practice topics with clear minimum and maximum word limits for students.
+                </p>
+
+                <div className="responsive-split-col">
+                  <div className="field-group">
+                    <label htmlFor="author-skill">Skill Module</label>
+                    <select
+                      id="author-skill"
+                      className="field-control"
+                      value={authorSkill}
+                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
+                    >
+                      <option value="grammar">Grammar (MCQ)</option>
+                      <option value="vocabulary">Vocabulary (MCQ)</option>
+                      <option value="listening">Listening (YouTube Video + MCQ)</option>
+                      <option value="reading">Reading (Paragraphs + MCQ)</option>
+                      <option value="writing">Writing (Topic &amp; Word Limit)</option>
+                      <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-writing-topic">Writing Topic</label>
+                    <input
+                      id="teacher-writing-topic"
+                      type="text"
+                      className="field-control"
+                      value={writingTopic}
+                      onChange={(e) => setWritingTopic(e.target.value)}
+                      placeholder="e.g., Remote Learning vs Classroom Study"
+                      required
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-writing-difficulty">Difficulty Category</label>
+                    <select
+                      id="teacher-writing-difficulty"
+                      className="field-control"
+                      value={writingDifficulty}
+                      onChange={(e) => setWritingDifficulty(e.target.value as Difficulty)}
+                    >
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="teacher-writing-instructions">Writing Instructions / Prompt</label>
+                  <textarea
+                    id="teacher-writing-instructions"
+                    className="field-control"
+                    style={{ minBlockSize: '96px' }}
+                    value={writingInstructions}
+                    onChange={(e) => setWritingInstructions(e.target.value)}
+                    placeholder="Explain what students should argue, compare, or describe..."
+                    required
+                  />
+                </div>
+
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="teacher-writing-min">Minimum Words</label>
+                    <input
+                      id="teacher-writing-min"
+                      type="number"
+                      min={0}
+                      max={2000}
+                      className="field-control"
+                      value={writingMinWords}
+                      onChange={(e) => setWritingMinWords(e.target.value)}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-writing-max">Maximum Words</label>
+                    <input
+                      id="teacher-writing-max"
+                      type="number"
+                      min={1}
+                      max={2000}
+                      className="field-control"
+                      value={writingMaxWords}
+                      onChange={(e) => setWritingMaxWords(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {writingFeedbackMsg && (
+                  <p
+                    role="status"
+                    className={writingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                  >
+                    {writingFeedbackMsg.text}
+                  </p>
+                )}
+
+                <div>
+                  <button type="submit" className="btn btn-primary">
+                    Publish Writing Topic
+                  </button>
+                </div>
+              </form>
+            ) : !isEditing && authorSkill === 'speaking' ? (
+              <form
+                onSubmit={handlePublishSpeakingParagraph}
+                data-teacher-editor="true"
+                style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
+              >
+                <h2>Set Speaking Read-Aloud Paragraph</h2>
+                <p className="muted-copy">
+                  Provide a paragraph for students to practice reading out loud with word accuracy and pace feedback.
+                </p>
+
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="author-skill">Skill Module</label>
+                    <select
+                      id="author-skill"
+                      className="field-control"
+                      value={authorSkill}
+                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
+                    >
+                      <option value="grammar">Grammar (MCQ)</option>
+                      <option value="vocabulary">Vocabulary (MCQ)</option>
+                      <option value="listening">Listening (YouTube Video + MCQ)</option>
+                      <option value="reading">Reading (Paragraphs + MCQ)</option>
+                      <option value="writing">Writing (Topic &amp; Word Limit)</option>
+                      <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-speaking-difficulty">Difficulty Category</label>
+                    <select
+                      id="teacher-speaking-difficulty"
+                      className="field-control"
+                      value={speakingDifficulty}
+                      onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
+                    >
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="teacher-speaking-title">Paragraph Title</label>
+                    <input
+                      id="teacher-speaking-title"
+                      type="text"
+                      className="field-control"
+                      value={speakingTitle}
+                      onChange={(e) => setSpeakingTitle(e.target.value)}
+                      placeholder="e.g., Pronunciation: Renewable Energy"
+                      required
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-speaking-topic">Topic</label>
+                    <input
+                      id="teacher-speaking-topic"
+                      type="text"
+                      className="field-control"
+                      value={speakingTopic}
+                      onChange={(e) => setSpeakingTopic(e.target.value)}
+                      placeholder="e.g., Environment & Science"
+                    />
+                  </div>
+                </div>
+
+                <div className="field-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <label htmlFor="teacher-speaking-paragraph">Paragraph to Read Out Loud</label>
+                    <span className="meta-label" style={{ fontSize: '0.74rem' }}>
+                      {countWords(speakingParagraphText)} words
+                    </span>
+                  </div>
+                  <textarea
+                    id="teacher-speaking-paragraph"
+                    className="field-control"
+                    style={{ minBlockSize: '120px' }}
+                    value={speakingParagraphText}
+                    onChange={(e) => setSpeakingParagraphText(e.target.value)}
+                    placeholder="Enter the paragraph students will read out loud..."
+                    required
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="teacher-speaking-cue">Pronunciation / Delivery Cue (Optional)</label>
+                  <input
+                    id="teacher-speaking-cue"
+                    type="text"
+                    className="field-control"
+                    value={speakingCueNote}
+                    onChange={(e) => setSpeakingCueNote(e.target.value)}
+                    placeholder="e.g., Pause at commas and stress multi-syllable nouns."
+                  />
+                </div>
+
+                {speakingFeedbackMsg && (
+                  <p
+                    role="status"
+                    className={speakingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+                  >
+                    {speakingFeedbackMsg.text}
+                  </p>
+                )}
+
+                <div>
+                  <button type="submit" className="btn btn-primary">
+                    Publish Speaking Paragraph
+                  </button>
+                </div>
+              </form>
+            ) : (isEditing || authorMode === 'single') ? (
               <form
                 onSubmit={handleSaveQuestion}
                 data-teacher-editor="true"
@@ -2041,12 +2394,18 @@ export function TeacherStudio({
                       id="author-skill"
                       className="field-control"
                       value={qSkill}
-                      onChange={(e) => handleAuthorSkillChange(e.target.value as ActiveSkill)}
+                      onChange={(e) => handleAuthorSkillChange(e.target.value as AllSkill)}
                     >
                       <option value="grammar">Grammar (MCQ)</option>
                       <option value="vocabulary">Vocabulary (MCQ)</option>
                       <option value="listening">Listening (YouTube Video + MCQ)</option>
                       <option value="reading">Reading (Paragraphs + MCQ)</option>
+                      {!isEditing && (
+                        <>
+                          <option value="writing">Writing (Topic &amp; Word Limit)</option>
+                          <option value="speaking">Speaking (Read-Aloud Paragraph)</option>
+                        </>
+                      )}
                     </select>
                   </div>
 
@@ -2093,10 +2452,11 @@ export function TeacherStudio({
                   <h3>YouTube Video Source</h3>
                   <div className="field-group">
                     <label htmlFor="author-yt-url">YouTube Video URL</label>
-                    <span className="field-hint">Example: https://www.youtube.com/watch?v=XakoA2D0Okw</span>
+                    <span className="field-hint">Example: https://www.youtube.com/watch?v=XakoA2D0Okw or youtu.be/XakoA2D0Okw</span>
                     <input
                       id="author-yt-url"
-                      type="url"
+                      type="text"
+                      inputMode="url"
                       className="field-control"
                       value={ytUrl}
                       onChange={(e) => setYtUrl(e.target.value)}
@@ -2128,10 +2488,27 @@ export function TeacherStudio({
                       />
                     </div>
                   </div>
-                  {parsedPreviewYt && (
-                    <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
-                      Verified YouTube ID: {parsedPreviewYt.videoId}
+                  {ytUrl.trim() && !parsedPreviewYt && (
+                    <p role="status" className="alert-inline-error" style={{ fontSize: '0.84rem' }}>
+                      Enter a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).
                     </p>
+                  )}
+                  {parsedPreviewYt && (
+                    <div className="stack-sm">
+                      <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
+                        Verified YouTube ID: {parsedPreviewYt.videoId}
+                      </p>
+                      <div className="youtube-frame-wrap">
+                        <iframe
+                          key={parsedPreviewYt.videoId}
+                          src={parsedPreviewYt.embedUrl}
+                          title={`Preview: ${ytTitle || parsedPreviewYt.videoId}`}
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -3043,13 +3420,13 @@ export function TeacherStudio({
             id="t-panel-bank"
             role="tabpanel"
             aria-labelledby="t-tab-bank"
-            style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
-            {filteredBank.length === 0 ? (
+            {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 0 ? (
               <div className="empty-state-box">
                 <h3>No Questions Match Current Filters</h3>
                 <p className="muted-copy">
-                  Switch the search or header filters above, or add new questions in Set Question or Bulk Upload.
+                  Switch the search or header filters above, or add new questions from Home or Bulk Upload.
                 </p>
                 {hasActiveFilters && (
                   <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>
@@ -3066,7 +3443,7 @@ export function TeacherStudio({
               >
                 <table className="data-table">
                   <caption>
-                    Showing {filteredBank.length} question(s) in the classroom bank
+                    Showing {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length} question(s) in the classroom bank
                   </caption>
                   <thead>
                     <tr>
@@ -3128,597 +3505,396 @@ export function TeacherStudio({
                         </td>
                       </tr>
                     ))}
+
+                    {filteredWritingPrompts.map((prompt) => {
+                      const effDiff: Difficulty = prompt.difficulty ?? 'medium';
+                      return (
+                        <tr key={prompt.id}>
+                          <td>Writing</td>
+                          <td>{prompt.topic}</td>
+                          <td>{effDiff}</td>
+                          <td>
+                            <div>{prompt.instructions}</div>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
+                              Word Limit: {prompt.minWords}-{prompt.maxWords} words
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span className="meta-label">
+                                {prompt.createdBy === 'teacher' ? 'Teacher' : 'Core Seed'}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setDeleteWritingTarget(prompt)}
+                              >
+                                Remove Topic
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {filteredSpeakingParagraphs.map((item) => {
+                      const effDiff: Difficulty = item.difficulty ?? 'medium';
+                      return (
+                        <tr key={item.id}>
+                          <td>Speaking</td>
+                          <td>{item.topic}</td>
+                          <td>{effDiff}</td>
+                          <td>
+                            <div>
+                              <strong>{item.title}</strong>
+                            </div>
+                            <div className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '2px' }}>
+                              {item.paragraph}
+                            </div>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
+                              {countWords(item.paragraph)} words
+                              {item.cueNote ? ` · Cue: ${item.cueNote}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span className="meta-label">
+                                {item.createdBy === 'teacher' ? 'Teacher' : 'Core Seed'}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setDeleteSpeakingTarget(item)}
+                              >
+                                Remove Paragraph
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
-          </div>
-        )}
 
-        {activeTab === 'writing' && (
-          <div id="t-panel-writing" role="tabpanel" aria-labelledby="t-tab-writing" className="teacher-grid">
-            <form
-              onSubmit={handlePublishWritingPrompt}
-              data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
-            >
-              <h2>Set Writing Topic &amp; Word Limit</h2>
-              <p className="muted-copy">
-                Create writing practice topics with clear minimum and maximum word limits for students.
-              </p>
-
-              <div className="field-group">
-                <label htmlFor="teacher-writing-topic">Writing Topic</label>
-                <input
-                  id="teacher-writing-topic"
-                  type="text"
-                  className="field-control"
-                  value={writingTopic}
-                  onChange={(e) => setWritingTopic(e.target.value)}
-                  placeholder="e.g., Remote Learning vs Classroom Study"
-                  required
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="teacher-writing-instructions">Writing Instructions / Prompt</label>
-                <textarea
-                  id="teacher-writing-instructions"
-                  className="field-control"
-                  style={{ minBlockSize: '96px' }}
-                  value={writingInstructions}
-                  onChange={(e) => setWritingInstructions(e.target.value)}
-                  placeholder="Explain what students should argue, compare, or describe..."
-                  required
-                />
-              </div>
-
-              <div className="responsive-two-col">
-                <div className="field-group">
-                  <label htmlFor="teacher-writing-min">Minimum Words</label>
-                  <input
-                    id="teacher-writing-min"
-                    type="number"
-                    min={0}
-                    max={2000}
-                    className="field-control"
-                    value={writingMinWords}
-                    onChange={(e) => setWritingMinWords(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="teacher-writing-max">Maximum Words</label>
-                  <input
-                    id="teacher-writing-max"
-                    type="number"
-                    min={1}
-                    max={2000}
-                    className="field-control"
-                    value={writingMaxWords}
-                    onChange={(e) => setWritingMaxWords(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {writingFeedbackMsg && (
-                <p
-                  role="status"
-                  className={writingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
-                >
-                  {writingFeedbackMsg.text}
-                </p>
-              )}
-
-              <div>
-                <button type="submit" className="btn btn-primary">
-                  Publish Writing Topic
-                </button>
-              </div>
-            </form>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h2>Published Writing Topics ({filteredWritingPrompts.length})</h2>
-              {filteredWritingPrompts.length === 0 ? (
-                <div className="empty-state-box">
-                  <h3>No Writing Topics Published</h3>
-                  <p className="muted-copy">
-                    Use the form on the left to add a writing topic and word limit.
-                  </p>
-                </div>
-              ) : (
-                filteredWritingPrompts.map((prompt) => (
-                  <article
-                    key={prompt.id}
-                    style={{
-                      padding: '16px',
-                      borderRadius: 'var(--radius-tile)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-card-hover)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <strong>{prompt.topic}</strong>
-                      <span className="status-tag status-tag-neutral">
-                        {prompt.minWords}-{prompt.maxWords} words
-                      </span>
-                    </div>
-                    <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                      {prompt.instructions}
+            {(skillFilter === 'all' || skillFilter === 'writing') &&
+              (filteredWritingSubmissions.length > 0 || skillFilter === 'writing') && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <h3>Student Writing Submissions ({filteredWritingSubmissions.length})</h3>
+                {filteredWritingSubmissions.length === 0 ? (
+                  <div className="empty-state-box">
+                    <h4>No Student Writing Submissions Yet</h4>
+                    <p className="muted-copy">
+                      Student responses and word counts will appear here once submitted.
                     </p>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span className="meta-label" style={{ fontSize: '0.74rem' }}>
-                        {prompt.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setDeleteWritingTarget(prompt)}
-                      >
-                        Remove Topic
-                      </button>
-                    </div>
-                  </article>
-                ))
-              )}
-
-              <h3 style={{ marginTop: '8px' }}>
-                Student Writing Submissions ({filteredWritingSubmissions.length})
-              </h3>
-              {filteredWritingSubmissions.length === 0 ? (
-                <div className="empty-state-box">
-                  <h4>No Student Writing Submissions Yet</h4>
-                  <p className="muted-copy">
-                    Student responses and word counts will appear here once submitted.
-                  </p>
-                </div>
-              ) : (
-                filteredWritingSubmissions.map((sub) => {
-                  const draftFb = writingReviewDrafts[sub.id] ?? sub.teacherFeedback ?? '';
-                  return (
-                    <article
-                      key={sub.id}
-                      style={{
-                        padding: '16px',
-                        borderRadius: 'var(--radius-tile)',
-                        border: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-card-hover)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px',
-                      }}
-                    >
-                      <div
+                  </div>
+                ) : (
+                  filteredWritingSubmissions.map((sub) => {
+                    const draftFb = writingReviewDrafts[sub.id] ?? sub.teacherFeedback ?? '';
+                    return (
+                      <article
+                        key={sub.id}
                         style={{
+                          padding: '16px',
+                          borderRadius: 'var(--radius-tile)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-card-hover)',
                           display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'flex-start',
-                          gap: '8px',
-                          flexWrap: 'wrap',
+                          flexDirection: 'column',
+                          gap: '10px',
                         }}
                       >
-                        <div>
-                          <strong>{sub.topic}</strong>
-                          <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                            {sub.studentName} ({sub.studentId || 'Student'}) ·{' '}
-                            {formatDurationLabel(sub.timeSpentMs)} ·{' '}
-                            {new Date(sub.submittedAt).toLocaleString()}
-                          </div>
-                        </div>
-                        <span className="status-tag status-tag-passed">
-                          {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
-                        </span>
-                      </div>
-                      {sub.authorship && (
-                        <div className="row-wrap">
-                          <span
-                            className={`status-tag ${sub.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                          >
-                            {sub.authorship.flagged ? 'Integrity Flagged' : 'Original Typing Verified'}
-                          </span>
-                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                            {sub.authorship.summary}
-                          </span>
-                        </div>
-                      )}
-                      <p
-                        style={{
-                          fontSize: '0.88rem',
-                          color: 'var(--text-primary)',
-                          whiteSpace: 'pre-wrap',
-                          background: 'var(--bg-pill)',
-                          padding: '10px 12px',
-                          borderRadius: 'var(--radius-control)',
-                        }}
-                      >
-                        {sub.responseText}
-                      </p>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <label className="visually-hidden" htmlFor={`writing-fb-${sub.id}`}>
-                          Feedback for {sub.studentName} on {sub.topic}
-                        </label>
-                        <input
-                          id={`writing-fb-${sub.id}`}
-                          type="text"
-                          className="field-control"
-                          style={{ flex: '1 1 220px' }}
-                          value={draftFb}
-                          onChange={(e) => {
-                            const nextVal = e.target.value;
-                            setWritingReviewDrafts((prev) => ({ ...prev, [sub.id]: nextVal }));
-                            if (writingReviewNotice[sub.id]) {
-                              setWritingReviewNotice((prev) => {
-                                const copy = { ...prev };
-                                delete copy[sub.id];
-                                return copy;
-                              });
-                            }
-                          }}
-                          placeholder="Add teacher feedback on structure, grammar, or vocabulary..."
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            const trimmed = draftFb.trim();
-                            if (!trimmed) {
-                              setWritingReviewNotice((prev) => ({
-                                ...prev,
-                                [sub.id]: { ok: false, text: 'Enter feedback before saving.' },
-                              }));
-                              return;
-                            }
-                            onReviewWritingSubmission(sub.id, trimmed);
-                            setWritingReviewNotice((prev) => ({
-                              ...prev,
-                              [sub.id]: { ok: true, text: 'Feedback saved for student.' },
-                            }));
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '8px',
+                            flexWrap: 'wrap',
                           }}
                         >
-                          Save Feedback
-                        </button>
-                      </div>
-                      {writingReviewNotice[sub.id] ? (
-                        <p
-                          role="status"
-                          className={
-                            writingReviewNotice[sub.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
-                          }
-                          style={{ fontSize: '0.82rem' }}
-                        >
-                          {writingReviewNotice[sub.id].text}
-                        </p>
-                      ) : (
-                        sub.reviewedAt && (
-                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                            Reviewed {new Date(sub.reviewedAt).toLocaleString()}
-                          </span>
-                        )
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'speaking' && (
-          <div id="t-panel-speaking" role="tabpanel" aria-labelledby="t-tab-speaking" className="teacher-grid">
-            <form
-              onSubmit={handlePublishSpeakingParagraph}
-              data-teacher-editor="true"
-              style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
-            >
-              <h2>Set Speaking Read-Aloud Paragraph</h2>
-              <p className="muted-copy">
-                Provide a paragraph for students to practice reading out loud with word accuracy and pace feedback.
-              </p>
-
-              <div className="responsive-two-col">
-                <div className="field-group">
-                  <label htmlFor="teacher-speaking-title">Paragraph Title</label>
-                  <input
-                    id="teacher-speaking-title"
-                    type="text"
-                    className="field-control"
-                    value={speakingTitle}
-                    onChange={(e) => setSpeakingTitle(e.target.value)}
-                    placeholder="e.g., Pronunciation: Renewable Energy"
-                    required
-                  />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="teacher-speaking-topic">Topic</label>
-                  <input
-                    id="teacher-speaking-topic"
-                    type="text"
-                    className="field-control"
-                    value={speakingTopic}
-                    onChange={(e) => setSpeakingTopic(e.target.value)}
-                    placeholder="e.g., Environment & Science"
-                  />
-                </div>
-              </div>
-
-              <div className="field-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                  <label htmlFor="teacher-speaking-paragraph">Paragraph to Read Out Loud</label>
-                  <span className="meta-label" style={{ fontSize: '0.74rem' }}>
-                    {countWords(speakingParagraphText)} words
-                  </span>
-                </div>
-                <textarea
-                  id="teacher-speaking-paragraph"
-                  className="field-control"
-                  style={{ minBlockSize: '120px' }}
-                  value={speakingParagraphText}
-                  onChange={(e) => setSpeakingParagraphText(e.target.value)}
-                  placeholder="Enter the paragraph students will read out loud..."
-                  required
-                />
-              </div>
-
-              <div className="field-group">
-                <label htmlFor="teacher-speaking-cue">Pronunciation / Delivery Cue (Optional)</label>
-                <input
-                  id="teacher-speaking-cue"
-                  type="text"
-                  className="field-control"
-                  value={speakingCueNote}
-                  onChange={(e) => setSpeakingCueNote(e.target.value)}
-                  placeholder="e.g., Pause at commas and stress multi-syllable nouns."
-                />
-              </div>
-
-              {speakingFeedbackMsg && (
-                <p
-                  role="status"
-                  className={speakingFeedbackMsg.ok ? 'alert-inline-pass' : 'alert-inline-error'}
-                >
-                  {speakingFeedbackMsg.text}
-                </p>
-              )}
-
-              <div>
-                <button type="submit" className="btn btn-primary">
-                  Publish Speaking Paragraph
-                </button>
-              </div>
-            </form>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h2>Published Speaking Paragraphs ({filteredSpeakingParagraphs.length})</h2>
-              {filteredSpeakingParagraphs.length === 0 ? (
-                <div className="empty-state-box">
-                  <h3>No Speaking Paragraphs Published</h3>
-                  <p className="muted-copy">
-                    Add a paragraph on the left for students to read out loud.
-                  </p>
-                </div>
-              ) : (
-                filteredSpeakingParagraphs.map((item) => (
-                  <article
-                    key={item.id}
-                    style={{
-                      padding: '16px',
-                      borderRadius: 'var(--radius-tile)',
-                      border: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-card-hover)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '8px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <strong>{item.title}</strong>
-                      <span className="status-tag status-tag-neutral">
-                        {item.topic} · {countWords(item.paragraph)} words
-                      </span>
-                    </div>
-                    <p style={{ fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                      {item.paragraph}
-                    </p>
-                    {item.cueNote && (
-                      <p className="muted-copy" style={{ fontSize: '0.82rem' }}>
-                        Cue: {item.cueNote}
-                      </p>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span className="meta-label" style={{ fontSize: '0.74rem' }}>
-                        {item.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setDeleteSpeakingTarget(item)}
-                      >
-                        Remove Paragraph
-                      </button>
-                    </div>
-                  </article>
-                ))
-              )}
-
-              <h3 style={{ marginTop: '8px' }}>
-                Student Speaking Practice Logs ({filteredSpeakingAttempts.length})
-              </h3>
-              {filteredSpeakingAttempts.length === 0 ? (
-                <div className="empty-state-box">
-                  <h4>No Speaking Sessions Recorded Yet</h4>
-                  <p className="muted-copy">
-                    Student read-aloud logs, pace, and spoken transcripts appear here.
-                  </p>
-                </div>
-              ) : (
-                filteredSpeakingAttempts.map((att) => {
-                  const draftFb = speakingReviewDrafts[att.id] ?? att.teacherFeedback ?? '';
-                  return (
-                    <article
-                      key={att.id}
-                      style={{
-                        padding: '16px',
-                        borderRadius: 'var(--radius-tile)',
-                        border: '1px solid var(--border-subtle)',
-                        background: 'var(--bg-card-hover)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '10px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'flex-start',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div>
-                          <strong>{att.title}</strong>
-                          <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                            {att.studentName} ({att.studentId || 'Student'}) ·{' '}
-                            {formatDurationLabel(att.durationMs)}
-                            {att.wordsPerMinute !== null ? ` · ${att.wordsPerMinute} WPM` : ''} ·{' '}
-                            {new Date(att.submittedAt).toLocaleString()}
+                          <div>
+                            <strong>{sub.topic}</strong>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                              {sub.studentName} ({sub.studentId || 'Student'}) ·{' '}
+                              {formatDurationLabel(sub.timeSpentMs)} ·{' '}
+                              {new Date(sub.submittedAt).toLocaleString()}
+                            </div>
                           </div>
-                        </div>
-                        <span
-                          className={`status-tag ${
-                            att.accuracyPercent === null
-                              ? 'status-tag-neutral'
-                              : att.accuracyPercent >= 60
-                                ? 'status-tag-passed'
-                                : 'status-tag-blocked'
-                          }`}
-                        >
-                          {att.accuracyPercent !== null
-                            ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
-                            : 'Timed Read-Aloud'}
-                        </span>
-                      </div>
-                      {att.authorship && (
-                        <div className="row-wrap">
-                          <span
-                            className={`status-tag ${att.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                          >
-                            {att.authorship.flagged ? 'Integrity Flagged' : 'Transcript Verified'}
-                          </span>
-                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                            {att.authorship.summary}
+                          <span className="status-tag status-tag-passed">
+                            {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
                           </span>
                         </div>
-                      )}
-                      {att.spokenTranscript && (
+                        {sub.authorship && (
+                          <div className="row-wrap">
+                            <span
+                              className={`status-tag ${sub.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                            >
+                              {sub.authorship.flagged ? 'Integrity Flagged' : 'Original Typing Verified'}
+                            </span>
+                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                              {sub.authorship.summary}
+                            </span>
+                          </div>
+                        )}
                         <p
                           style={{
-                            fontSize: '0.86rem',
+                            fontSize: '0.88rem',
                             color: 'var(--text-primary)',
+                            whiteSpace: 'pre-wrap',
                             background: 'var(--bg-pill)',
                             padding: '10px 12px',
                             borderRadius: 'var(--radius-control)',
                           }}
                         >
-                          <strong>Spoken transcript:</strong> {att.spokenTranscript}
+                          {sub.responseText}
                         </p>
-                      )}
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <label className="visually-hidden" htmlFor={`speaking-fb-${att.id}`}>
-                          Feedback for {att.studentName} on {att.title}
-                        </label>
-                        <input
-                          id={`speaking-fb-${att.id}`}
-                          type="text"
-                          className="field-control"
-                          style={{ flex: '1 1 220px' }}
-                          value={draftFb}
-                          onChange={(e) => {
-                            const nextVal = e.target.value;
-                            setSpeakingReviewDrafts((prev) => ({ ...prev, [att.id]: nextVal }));
-                            if (speakingReviewNotice[att.id]) {
-                              setSpeakingReviewNotice((prev) => {
-                                const copy = { ...prev };
-                                delete copy[att.id];
-                                return copy;
-                              });
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <label className="visually-hidden" htmlFor={`writing-fb-${sub.id}`}>
+                            Feedback for {sub.studentName} on {sub.topic}
+                          </label>
+                          <input
+                            id={`writing-fb-${sub.id}`}
+                            type="text"
+                            className="field-control"
+                            style={{ flex: '1 1 220px' }}
+                            value={draftFb}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setWritingReviewDrafts((prev) => ({ ...prev, [sub.id]: nextVal }));
+                              if (writingReviewNotice[sub.id]) {
+                                setWritingReviewNotice((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[sub.id];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            placeholder="Add teacher feedback on structure, grammar, or vocabulary..."
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              const trimmed = draftFb.trim();
+                              if (!trimmed) {
+                                setWritingReviewNotice((prev) => ({
+                                  ...prev,
+                                  [sub.id]: { ok: false, text: 'Enter feedback before saving.' },
+                                }));
+                                return;
+                              }
+                              onReviewWritingSubmission(sub.id, trimmed);
+                              setWritingReviewNotice((prev) => ({
+                                ...prev,
+                                [sub.id]: { ok: true, text: 'Feedback saved for student.' },
+                              }));
+                            }}
+                          >
+                            Save Feedback
+                          </button>
+                        </div>
+                        {writingReviewNotice[sub.id] ? (
+                          <p
+                            role="status"
+                            className={
+                              writingReviewNotice[sub.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
                             }
+                            style={{ fontSize: '0.82rem' }}
+                          >
+                            {writingReviewNotice[sub.id].text}
+                          </p>
+                        ) : (
+                          sub.reviewedAt && (
+                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                              Reviewed {new Date(sub.reviewedAt).toLocaleString()}
+                            </span>
+                          )
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </section>
+            )}
+
+            {(skillFilter === 'all' || skillFilter === 'speaking') &&
+              (filteredSpeakingAttempts.length > 0 || skillFilter === 'speaking') && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <h3>Student Speaking Practice Logs ({filteredSpeakingAttempts.length})</h3>
+                {filteredSpeakingAttempts.length === 0 ? (
+                  <div className="empty-state-box">
+                    <h4>No Speaking Sessions Recorded Yet</h4>
+                    <p className="muted-copy">
+                      Student read-aloud logs, pace, and spoken transcripts appear here.
+                    </p>
+                  </div>
+                ) : (
+                  filteredSpeakingAttempts.map((att) => {
+                    const draftFb = speakingReviewDrafts[att.id] ?? att.teacherFeedback ?? '';
+                    return (
+                      <article
+                        key={att.id}
+                        style={{
+                          padding: '16px',
+                          borderRadius: 'var(--radius-tile)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-card-hover)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '8px',
+                            flexWrap: 'wrap',
                           }}
-                          placeholder="Add teacher feedback on pronunciation, pacing, or clarity..."
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            const trimmed = draftFb.trim();
-                            if (!trimmed) {
+                        >
+                          <div>
+                            <strong>{att.title}</strong>
+                            <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                              {att.studentName} ({att.studentId || 'Student'}) ·{' '}
+                              {formatDurationLabel(att.durationMs)}
+                              {att.wordsPerMinute !== null ? ` · ${att.wordsPerMinute} WPM` : ''} ·{' '}
+                              {new Date(att.submittedAt).toLocaleString()}
+                            </div>
+                          </div>
+                          <span
+                            className={`status-tag ${
+                              att.accuracyPercent === null
+                                ? 'status-tag-neutral'
+                                : att.accuracyPercent >= 60
+                                  ? 'status-tag-passed'
+                                  : 'status-tag-blocked'
+                            }`}
+                          >
+                            {att.accuracyPercent !== null
+                              ? `${att.accuracyPercent}% Match (${att.matchedWordCount}/${att.targetWordCount})`
+                              : 'Timed Read-Aloud'}
+                          </span>
+                        </div>
+                        {att.authorship && (
+                          <div className="row-wrap">
+                            <span
+                              className={`status-tag ${att.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
+                            >
+                              {att.authorship.flagged ? 'Integrity Flagged' : 'Transcript Verified'}
+                            </span>
+                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                              {att.authorship.summary}
+                            </span>
+                          </div>
+                        )}
+                        {att.spokenTranscript && (
+                          <p
+                            style={{
+                              fontSize: '0.86rem',
+                              color: 'var(--text-primary)',
+                              background: 'var(--bg-pill)',
+                              padding: '10px 12px',
+                              borderRadius: 'var(--radius-control)',
+                            }}
+                          >
+                            <strong>Spoken transcript:</strong> {att.spokenTranscript}
+                          </p>
+                        )}
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <label className="visually-hidden" htmlFor={`speaking-fb-${att.id}`}>
+                            Feedback for {att.studentName} on {att.title}
+                          </label>
+                          <input
+                            id={`speaking-fb-${att.id}`}
+                            type="text"
+                            className="field-control"
+                            style={{ flex: '1 1 220px' }}
+                            value={draftFb}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setSpeakingReviewDrafts((prev) => ({ ...prev, [att.id]: nextVal }));
+                              if (speakingReviewNotice[att.id]) {
+                                setSpeakingReviewNotice((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[att.id];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            placeholder="Add teacher feedback on pronunciation, pacing, or clarity..."
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              const trimmed = draftFb.trim();
+                              if (!trimmed) {
+                                setSpeakingReviewNotice((prev) => ({
+                                  ...prev,
+                                  [att.id]: { ok: false, text: 'Enter feedback before saving.' },
+                                }));
+                                return;
+                              }
+                              onReviewSpeakingAttempt(att.id, trimmed);
                               setSpeakingReviewNotice((prev) => ({
                                 ...prev,
-                                [att.id]: { ok: false, text: 'Enter feedback before saving.' },
+                                [att.id]: { ok: true, text: 'Feedback saved for student.' },
                               }));
-                              return;
+                            }}
+                          >
+                            Save Feedback
+                          </button>
+                        </div>
+                        {speakingReviewNotice[att.id] ? (
+                          <p
+                            role="status"
+                            className={
+                              speakingReviewNotice[att.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
                             }
-                            onReviewSpeakingAttempt(att.id, trimmed);
-                            setSpeakingReviewNotice((prev) => ({
-                              ...prev,
-                              [att.id]: { ok: true, text: 'Feedback saved for student.' },
-                            }));
-                          }}
-                        >
-                          Save Feedback
-                        </button>
-                      </div>
-                      {speakingReviewNotice[att.id] ? (
-                        <p
-                          role="status"
-                          className={
-                            speakingReviewNotice[att.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
-                          }
-                          style={{ fontSize: '0.82rem' }}
-                        >
-                          {speakingReviewNotice[att.id].text}
-                        </p>
-                      ) : (
-                        att.reviewedAt && (
-                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                            Reviewed {new Date(att.reviewedAt).toLocaleString()}
-                          </span>
-                        )
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </div>
+                            style={{ fontSize: '0.82rem' }}
+                          >
+                            {speakingReviewNotice[att.id].text}
+                          </p>
+                        ) : (
+                          att.reviewedAt && (
+                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                              Reviewed {new Date(att.reviewedAt).toLocaleString()}
+                            </span>
+                          )
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </section>
+            )}
           </div>
         )}
 
         {activeTab === 'students' && (
-          <TeacherStudentReportsPanel
-            state={state}
-            session={session}
-            searchQuery={searchQuery}
-            onSendTeacherMessage={onSendTeacherMessage}
-            onRemoveTeacherMessage={onRemoveTeacherMessage}
-          />
+          <div className="stack-md">
+            <div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  onChangeTab('home');
+                }}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>Back to Teacher Home</span>
+              </button>
+            </div>
+            <TeacherStudentReportsPanel
+              state={state}
+              session={session}
+              searchQuery={searchQuery}
+            />
+          </div>
         )}
       </section>
 
