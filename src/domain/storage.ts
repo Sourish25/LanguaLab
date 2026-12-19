@@ -50,6 +50,10 @@ export function loadSession(): UserSession | null {
       typeof parsed.handle === 'string' && parsed.handle.trim().length > 0
         ? parsed.handle.trim()
         : undefined;
+    const avatarUrl =
+      typeof parsed.avatarUrl === 'string' && parsed.avatarUrl.trim().length > 0
+        ? parsed.avatarUrl.trim()
+        : undefined;
     const instituteId =
       typeof parsed.instituteId === 'string' && parsed.instituteId.trim().length > 0
         ? parsed.instituteId.trim().toUpperCase()
@@ -66,6 +70,7 @@ export function loadSession(): UserSession | null {
       ...(teacherCode ? { teacherCode } : {}),
       displayName: parsed.displayName.trim(),
       ...(handle ? { handle } : {}),
+      ...(avatarUrl ? { avatarUrl } : {}),
       signedInAt,
     };
   } catch {

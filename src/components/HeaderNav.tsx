@@ -456,7 +456,15 @@ export function HeaderNav({
                   <RankCrown rank={studentLeaderboardRank} size="sm" />
                 </span>
               )}
-              <span aria-hidden="true">{initials}</span>
+              {session.avatarUrl ? (
+                <img
+                  src={session.avatarUrl}
+                  alt=""
+                  className="header-avatar-img"
+                />
+              ) : (
+                <span aria-hidden="true">{initials}</span>
+              )}
             </button>
           </div>
 

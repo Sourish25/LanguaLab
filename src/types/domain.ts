@@ -120,6 +120,7 @@ export interface UserSession {
   teacherCode?: string;
   displayName: string;
   handle?: string;
+  avatarUrl?: string;
   signedInAt: string;
 }
 
@@ -316,6 +317,26 @@ export interface WritingPrompt {
   createdAt: string;
 }
 
+export interface WritingAiCorrection {
+  original: string;
+  suggestion: string;
+  reason: string;
+}
+
+export interface WritingAiFeedback {
+  overallScore: number;
+  grammarScore: number;
+  vocabularyScore: number;
+  coherenceScore: number;
+  relevanceScore: number;
+  summary: string;
+  strengths: string[];
+  improvements: string[];
+  corrections: WritingAiCorrection[];
+  model?: string;
+  checkedAt: string;
+}
+
 export interface WritingSubmission {
   id: string;
   promptId: string;
@@ -336,6 +357,8 @@ export interface WritingSubmission {
     flagged: boolean;
     summary: string;
   };
+  aiScore?: number;
+  aiFeedback?: WritingAiFeedback;
   teacherFeedback?: string;
   reviewedAt?: string;
 }

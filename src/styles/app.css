@@ -7959,3 +7959,176 @@ body.is-dragging-letter * {
   user-select: none !important;
   -webkit-user-select: none !important;
 }
+
+/* ===== Profile Avatar Upload & Gemini Writing Rubric (Flat Obsidian) ===== */
+
+.header-avatar-img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  display: block;
+}
+
+.profile-avatar-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 999px;
+  flex-shrink: 0;
+  transition: transform 140ms ease;
+}
+
+.profile-avatar-btn:hover:not(:disabled) {
+  transform: scale(1.04);
+}
+
+.profile-avatar-btn:focus-visible {
+  outline: 2px solid var(--accent-lime);
+  outline-offset: 2px;
+}
+
+.profile-avatar-img {
+  inline-size: 54px;
+  block-size: 54px;
+  object-fit: cover;
+  border-radius: 999px;
+  border: 2px solid var(--accent-lime);
+  display: block;
+}
+
+.ai-rubric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 3px solid var(--accent-lime);
+}
+
+.ai-rubric-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-rubric-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.ai-rubric-overall {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #000000;
+  background: var(--accent-lime);
+  padding: 4px 12px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.ai-rubric-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ai-rubric-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #161616;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-rubric-metric strong {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-rubric-metric span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ai-rubric-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ai-rubric-lists ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.ai-rubric-subhead {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.ai-rubric-subhead.is-lime {
+  color: var(--accent-lime);
+}
+
+.ai-rubric-subhead.is-orange {
+  color: var(--accent-orange-text);
+}
+
+.ai-rubric-corrections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-correction-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #161616;
+  font-size: 0.82rem;
+}
+
+.ai-correction-pair del {
+  color: var(--accent-orange-text);
+}
+
+.ai-correction-pair strong {
+  color: var(--accent-lime);
+}
+
+@media (max-width: 720px) {
+  .ai-rubric-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-rubric-lists {
+    grid-template-columns: 1fr;
+  }
+}

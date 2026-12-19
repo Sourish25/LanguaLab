@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { verifyPassword } from '../domain/accessIds';
 import { playSound } from '../domain/soundFx';
+import { uploadProfileAvatar } from '../lib/supabaseData';
 import type { AccessCredential, UserSession } from '../types/domain';
 
 export interface PasswordChangeDialogProps {
@@ -10,6 +11,7 @@ export interface PasswordChangeDialogProps {
   instituteName?: string;
   allowPasswordChange?: boolean;
   onUpdatePassword: (newPassword: string) => { ok: boolean; error?: string };
+  onUpdateAvatar?: (avatarUrl: string) => void;
   onClose: () => void;
 }
 
@@ -27,15 +29,19 @@ export function PasswordChangeDialog({
   instituteName,
   allowPasswordChange = true,
   onUpdatePassword,
+  onUpdateAvatar,
   onClose,
 }: PasswordChangeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarStatus, setAvatarStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -50,6 +56,7 @@ export function PasswordChangeDialog({
       setConfirmPassword('');
       setErrorMsg(null);
       setSuccessMsg(null);
+      setAvatarStatus(null);
       if (!dialog.open) {
         if (typeof dialog.showModal === 'function') {
           dialog.showModal();
@@ -149,6 +156,24 @@ export function PasswordChangeDialog({
     setSuccessMsg(`Password updated for ${credential.id}.`);
   };
 
+  const handleAvatarSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    setAvatarStatus(null);
+    const { url, error } = await uploadProfileAvatar(file);
+    setAvatarBusy(false);
+    if (error || !url) {
+      playSound('error');
+      setAvatarStatus({ ok: false, text: error ?? 'Could not upload avatar.' });
+      return;
+    }
+    playSound('success');
+    onUpdateAvatar?.(url);
+    setAvatarStatus({ ok: true, text: 'Profile photo updated.' });
+  };
+
   const roleLabel =
     session?.role === 'teacher'
       ? 'Teacher'
@@ -178,9 +203,29 @@ export function PasswordChangeDialog({
     >
       <div className="profile-hero">
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
-          <span className="profile-avatar" aria-hidden="true">
-            {initials}
-          </span>
+          <button
+            type="button"
+            className="profile-avatar-btn"
+            disabled={avatarBusy}
+            title="Upload profile picture (PNG, JPG, WebP, max 2 MB)"
+            aria-label="Upload profile picture"
+            onClick={() => avatarInputRef.current?.click()}
+          >
+            {session?.avatarUrl ? (
+              <img src={session.avatarUrl} alt="" className="profile-avatar-img" />
+            ) : (
+              <span className="profile-avatar" aria-hidden="true">
+                {initials}
+              </span>
+            )}
+          </button>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+            onChange={(e) => void handleAvatarSelected(e)}
+          />
           <div style={{ minWidth: 0 }}>
             <h2 id={titleId} className="profile-title">
               {profileHeading}
@@ -188,6 +233,18 @@ export function PasswordChangeDialog({
             <p className="profile-subtitle">
               {displayName} · <span style={{ fontFamily: 'var(--font-mono)' }}>{accessId}</span>
             </p>
+            {avatarStatus && (
+              <p
+                role="status"
+                style={{
+                  fontSize: '0.74rem',
+                  marginTop: '4px',
+                  color: avatarStatus.ok ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
+                }}
+              >
+                {avatarStatus.text}
+              </p>
+            )}
           </div>
         </div>
         <span className="status-tag status-tag-passed">{roleLabel}</span>

@@ -4,7 +4,8 @@ import { computeWritingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
 import { checkWritingWordLimit, countWords, validateWritingSubmission } from '../domain/writingSpeaking';
-import type { WritingPrompt, WritingSubmission } from '../types/domain';
+import { checkWritingWithAi } from '../lib/supabaseData';
+import type { WritingAiFeedback, WritingPrompt, WritingSubmission } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, TimerIcon, WritingIcon } from './Icons';
 
 function shortBucketHeader(label: string, fallbackIndex: number): string {
@@ -58,6 +59,9 @@ export function WritingView({
   const [draftText, setDraftText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<WritingSubmission | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiFeedback, setAiFeedback] = useState<WritingAiFeedback | null>(null);
 
   const sessionStartRef = useRef<number>(Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -942,6 +946,46 @@ export function WritingView({
                   <button type="submit" className="btn btn-primary" disabled={liveExpired}>
                     Submit Writing Response
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={liveExpired || aiBusy || draftText.trim().length === 0}
+                    onClick={async () => {
+                      if (!selectedPrompt) return;
+                      setAiError(null);
+                      const check = validateWritingSubmission(
+                        draftText,
+                        selectedPrompt.minWords,
+                        selectedPrompt.maxWords,
+                      );
+                      if (!check.valid) {
+                        playSound('error');
+                        setSubmitError(check.message);
+                        return;
+                      }
+                      setSubmitError(null);
+                      setAiBusy(true);
+                      const { feedback, error } = await checkWritingWithAi({
+                        topic: selectedPrompt.topic,
+                        instructions: selectedPrompt.instructions,
+                        responseText: draftText,
+                        minWords: selectedPrompt.minWords,
+                        maxWords: selectedPrompt.maxWords,
+                        submissionId:
+                          lastSubmitted?.promptId === selectedPrompt.id ? lastSubmitted.id : undefined,
+                      });
+                      setAiBusy(false);
+                      if (error || !feedback) {
+                        playSound('error');
+                        setAiError(error ?? 'AI check unavailable.');
+                        return;
+                      }
+                      playSound('success');
+                      setAiFeedback(feedback);
+                    }}
+                  >
+                    {aiBusy ? 'Checking Essay...' : 'Check with AI'}
+                  </button>
                   {draftText.length > 0 && (
                     <button
                       type="button"
@@ -949,12 +993,94 @@ export function WritingView({
                       onClick={() => {
                         setDraftText('');
                         setSubmitError(null);
+                        setAiError(null);
+                        setAiFeedback(null);
                       }}
                     >
                       Clear Draft
                     </button>
                   )}
                 </div>
+
+                {aiError && (
+                  <p role="status" className="alert-inline-error">
+                    {aiError}
+                  </p>
+                )}
+
+                {aiFeedback && (
+                  <section className="ai-rubric-card" aria-label="AI writing feedback">
+                    <div className="ai-rubric-head">
+                      <div>
+                        <h3 className="ai-rubric-title">AI Writing Rubric</h3>
+                        <p className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                          {aiFeedback.summary}
+                        </p>
+                      </div>
+                      <span className="ai-rubric-overall">{aiFeedback.overallScore}/100</span>
+                    </div>
+
+                    <div className="ai-rubric-metrics">
+                      <div className="ai-rubric-metric">
+                        <strong>{aiFeedback.grammarScore}</strong>
+                        <span>Grammar</span>
+                      </div>
+                      <div className="ai-rubric-metric">
+                        <strong>{aiFeedback.vocabularyScore}</strong>
+                        <span>Vocabulary</span>
+                      </div>
+                      <div className="ai-rubric-metric">
+                        <strong>{aiFeedback.coherenceScore}</strong>
+                        <span>Coherence</span>
+                      </div>
+                      <div className="ai-rubric-metric">
+                        <strong>{aiFeedback.relevanceScore}</strong>
+                        <span>Relevance</span>
+                      </div>
+                    </div>
+
+                    {(aiFeedback.strengths.length > 0 || aiFeedback.improvements.length > 0) && (
+                      <div className="ai-rubric-lists">
+                        {aiFeedback.strengths.length > 0 && (
+                          <div>
+                            <h4 className="ai-rubric-subhead is-lime">Strengths</h4>
+                            <ul>
+                              {aiFeedback.strengths.map((item, idx) => (
+                                <li key={`s-${idx}`}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {aiFeedback.improvements.length > 0 && (
+                          <div>
+                            <h4 className="ai-rubric-subhead is-orange">Next Improvements</h4>
+                            <ul>
+                              {aiFeedback.improvements.map((item, idx) => (
+                                <li key={`i-${idx}`}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {aiFeedback.corrections.length > 0 && (
+                      <div className="ai-rubric-corrections">
+                        <h4 className="ai-rubric-subhead">Suggested Edits</h4>
+                        {aiFeedback.corrections.map((c, idx) => (
+                          <div key={`c-${idx}`} className="ai-correction-row">
+                            <span className="ai-correction-pair">
+                              <del>{c.original}</del>
+                              {' -> '}
+                              <strong>{c.suggestion}</strong>
+                            </span>
+                            {c.reason && <span className="muted-copy">{c.reason}</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
               </form>
             ) : (
               <div className="empty-state-box">

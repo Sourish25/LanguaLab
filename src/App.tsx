@@ -1558,6 +1558,14 @@ export function App() {
             ? handleResetCredentialPassword(activeCredential.id, newPw)
             : { ok: false, error: 'Account not found.' }
         }
+        onUpdateAvatar={(avatarUrl) => {
+          setSession((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, avatarUrl };
+            saveSession(updated);
+            return updated;
+          });
+        }}
         onClose={() => setPasswordModalOpen(false)}
       />
 
