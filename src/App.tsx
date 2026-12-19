@@ -1049,7 +1049,10 @@ export function App() {
         ? { translate: 'no' as const, 'data-nosnippet': '' }
         : {})}
     >
-      <LoginLettersBackdrop variant="workspace" />
+      <LoginLettersBackdrop
+        variant="workspace"
+        resetKey={`${session.role}:${studentTab}:${teacherTab}:${selectedSkill}:${runner ? runner.kind : 'idle'}`}
+      />
       <HeaderNav
         session={session}
         studentTab={studentTab}

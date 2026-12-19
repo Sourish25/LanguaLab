@@ -7952,3 +7952,10 @@ dialog.modal-dialog.profile-dialog:not([open]) {
 .syllable-dot {
   color: var(--text-muted);
 }
+
+/* Disable accidental text selection while holding/dragging 3D background letters */
+body.is-dragging-letter,
+body.is-dragging-letter * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}

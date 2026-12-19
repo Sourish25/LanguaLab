@@ -166,9 +166,13 @@ function smoothstep(t: number): number {
 
 export interface LoginLettersBackdropProps {
   variant?: 'login' | 'workspace';
+  resetKey?: string;
 }
 
-export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdropProps = {}) {
+export function LoginLettersBackdrop({
+  variant = 'login',
+  resetKey,
+}: LoginLettersBackdropProps = {}) {
   const isWorkspace = variant === 'workspace';
   const specs = isWorkspace ? WORKSPACE_LETTER_SPECS : LETTER_SPECS;
   const layerRef = useRef<HTMLDivElement>(null);
@@ -177,6 +181,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
   const positionsRef = useRef<Array<{ x: number; y: number }>>(
     specs.map((s) => ({ x: s.x, y: s.y })),
   );
+  const rotationsRef = useRef<number[]>(specs.map((s) => s.rotZ));
   const rafRef = useRef<number | null>(null);
   const holdRef = useRef<{
     index: number;
@@ -289,6 +294,20 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       rafRef.current = window.requestAnimationFrame(applyFrame);
     };
 
+    const clearTextSelection = () => {
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        // ignore
+      }
+    };
+
+    const setBodyDragging = (active: boolean) => {
+      if (typeof document !== 'undefined') {
+        document.body.classList.toggle('is-dragging-letter', active);
+      }
+    };
+
     const clearHold = () => {
       const hold = holdRef.current;
       if (!hold) return;
@@ -296,6 +315,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       slotRefs.current[hold.index]?.removeAttribute('data-holding');
       holdRef.current = null;
       setHoldingVisual(null);
+      if (!pickedRef.current) setBodyDragging(false);
     };
 
     const releasePicked = () => {
@@ -304,6 +324,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       slotRefs.current[picked.index]?.removeAttribute('data-picked');
       pickedRef.current = null;
       setCarried(null);
+      if (!holdRef.current) setBodyDragging(false);
       scheduleFrame();
     };
 
@@ -323,6 +344,8 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       const startY = Number.isFinite(rawY) ? rawY : initCy;
 
       slotRefs.current[idx]?.setAttribute('data-holding', 'true');
+      setBodyDragging(true);
+      clearTextSelection();
       setHoldingVisual({
         index: idx,
         tone: spec.tone,
@@ -345,6 +368,8 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
 
         slotRefs.current[idx]?.removeAttribute('data-holding');
         slotRefs.current[idx]?.setAttribute('data-picked', 'true');
+        setBodyDragging(true);
+        clearTextSelection();
         pickedRef.current = {
           index: idx,
           offsetX: letterCx - currentHold.lastX,
@@ -447,6 +472,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       }
 
       if (pickedRef.current) {
+        clearTextSelection();
         movePickedTo(event.clientX, event.clientY);
         return;
       }
@@ -466,36 +492,101 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       scheduleFrame();
     };
 
+    const handleWheel = (event: WheelEvent) => {
+      const picked = pickedRef.current;
+      if (!picked) return;
+      event.preventDefault();
+      const rawDelta = Math.abs(event.deltaY) > 0 ? event.deltaY : event.deltaX;
+      // Smooth continuous 360° rotation (~12-15° per wheel notch, any angle in between)
+      const stepDeg = Math.max(-15, Math.min(15, rawDelta * 0.15));
+      const rawNext = (rotationsRef.current[picked.index] ?? specs[picked.index].rotZ) + stepDeg;
+      const nextRot = ((rawNext % 360) + 360) % 360;
+      rotationsRef.current[picked.index] = nextRot;
+
+      const slot = slotRefs.current[picked.index];
+      if (slot) {
+        slot.style.setProperty('--base-rz', `${nextRot.toFixed(1)}deg`);
+      }
+      if (carriedGhostRef.current) {
+        carriedGhostRef.current.style.transform = `translate(-50%, -50%) rotate(${nextRot.toFixed(1)}deg) scale(1.12)`;
+      }
+    };
+
+    const handleSelectStart = (event: Event) => {
+      if (holdRef.current || pickedRef.current) {
+        event.preventDefault();
+      }
+    };
+
     window.addEventListener('pointerdown', handleBackgroundPointerDown);
     window.addEventListener('mousedown', handleBackgroundPointerDown);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
+    window.addEventListener('wheel', handleWheel, { passive: false });
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('mouseup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
     window.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('blur', handlePointerUp);
     document.addEventListener('mouseleave', handlePointerLeave);
+    document.addEventListener('selectstart', handleSelectStart);
 
     return () => {
       clearHold();
       releasePicked();
+      setBodyDragging(false);
       window.removeEventListener('pointerdown', handleBackgroundPointerDown);
       window.removeEventListener('mousedown', handleBackgroundPointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('mousemove', handlePointerMove);
+      window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('mouseup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
       window.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('blur', handlePointerUp);
       document.removeEventListener('mouseleave', handlePointerLeave);
+      document.removeEventListener('selectstart', handleSelectStart);
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
     };
   }, [isWorkspace, specs]);
+
+  // Reset all moved/rotated background letters back to default whenever switching pages
+  useEffect(() => {
+    positionsRef.current = specs.map((s) => ({ x: s.x, y: s.y }));
+    rotationsRef.current = specs.map((s) => s.rotZ);
+    if (holdRef.current) {
+      window.clearTimeout(holdRef.current.timerId);
+      slotRefs.current[holdRef.current.index]?.removeAttribute('data-holding');
+      holdRef.current = null;
+      setHoldingVisual(null);
+    }
+    if (pickedRef.current) {
+      slotRefs.current[pickedRef.current.index]?.removeAttribute('data-picked');
+      pickedRef.current = null;
+      setCarried(null);
+    }
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('is-dragging-letter');
+    }
+    for (let i = 0; i < specs.length; i += 1) {
+      const slot = slotRefs.current[i];
+      if (!slot) continue;
+      slot.style.left = `${specs[i].x}%`;
+      slot.style.top = `${specs[i].y}%`;
+      slot.style.setProperty('--base-rz', `${specs[i].rotZ}deg`);
+      slot.style.setProperty('--lift-y', '0px');
+      slot.style.setProperty('--lift-z', '0px');
+      slot.style.setProperty('--lift-scale', '1');
+      slot.style.setProperty('--tilt-x', '0deg');
+      slot.style.setProperty('--tilt-y', '0deg');
+      slot.style.setProperty('--glow', '0');
+      slot.removeAttribute('data-near');
+    }
+  }, [resetKey, specs]);
 
   const handleLetterPointerDown = (
     idx: number,
