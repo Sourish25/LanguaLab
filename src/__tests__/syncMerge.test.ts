@@ -237,8 +237,8 @@ describe('syncMerge and Supabase test-env guard', () => {
     expect(merged.skillStatsByStudent?.['STU-00001-1-1'].grammar).toEqual({
       answeredIds: ['q1', 'q2', 'q3'],
       correctIds: ['q1', 'q2', 'q3'],
-      weightedPointsEarned: 2,
-      weightedPointsPossible: 2,
+      weightedPointsEarned: 3,
+      weightedPointsPossible: 3,
     });
     expect(merged.skillStatsByStudent?.['STU-00001-1-2'].reading.correctIds).toEqual(['r1']);
   });
@@ -745,5 +745,107 @@ describe('syncMerge and Supabase test-env guard', () => {
     expect(merged.liveBattleHistory?.map((b) => b.id)).toEqual(['lb-2', 'lb-1']);
     expect(merged.liveArenaSessions?.map((s) => s.id)).toEqual(['la-2', 'la-1']);
     expect(merged.rewardedLeaderboardCycles).toEqual(['2026-W48', '2026-W49']);
+  });
+
+  it('recomputes weightedPointsEarned and weightedPointsPossible accurately on concurrent answers', () => {
+    const base = createInitialState();
+    const easyQ: Question = {
+      id: 'q-wt-easy',
+      skill: 'grammar',
+      difficulty: 'easy',
+      topic: 'Tenses',
+      prompt: 'Easy question',
+      options: ['A', 'B', 'C', 'D'],
+      correctIndex: 0,
+      explanation: 'Exp',
+      source: 'teacher',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    const hardQ: Question = {
+      id: 'q-wt-hard',
+      skill: 'grammar',
+      difficulty: 'hard',
+      topic: 'Clauses',
+      prompt: 'Hard question',
+      options: ['A', 'B', 'C', 'D'],
+      correctIndex: 2,
+      explanation: 'Exp',
+      source: 'teacher',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    const emptyStats = {
+      grammar: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+      vocabulary: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+      listening: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+      reading: { answeredIds: [], correctIds: [], weightedPointsEarned: 0, weightedPointsPossible: 0 },
+    };
+    const local: LanguaLabState = {
+      ...base,
+      bank: [easyQ, hardQ],
+      skillStatsByStudent: {
+        'STU-00001-1-1': {
+          ...emptyStats,
+          grammar: {
+            answeredIds: ['q-wt-easy'],
+            correctIds: ['q-wt-easy'],
+            weightedPointsEarned: 1,
+            weightedPointsPossible: 1,
+          },
+        },
+      },
+    };
+    const remote: LanguaLabState = {
+      ...base,
+      bank: [easyQ, hardQ],
+      skillStatsByStudent: {
+        'STU-00001-1-1': {
+          ...emptyStats,
+          grammar: {
+            answeredIds: ['q-wt-hard'],
+            correctIds: ['q-wt-hard'],
+            weightedPointsEarned: 3,
+            weightedPointsPossible: 3,
+          },
+        },
+      },
+    };
+
+    const merged = mergeWorkspaceStates(local, remote);
+    const grammar = merged.skillStatsByStudent?.['STU-00001-1-1']?.grammar;
+    expect(grammar?.answeredIds).toEqual(['q-wt-easy', 'q-wt-hard']);
+    expect(grammar?.correctIds).toEqual(['q-wt-easy', 'q-wt-hard']);
+    expect(grammar?.weightedPointsPossible).toBe(4);
+    expect(grammar?.weightedPointsEarned).toBe(4);
+  });
+
+  it('honors resetSeenHistory via 3-way merge without losing concurrent new seen questions', () => {
+    const base = createInitialState();
+    const baseWithSeen: LanguaLabState = {
+      ...base,
+      seenQuestionIds: ['q-old-1', 'q-old-2'],
+      seenQuestionIdsByStudent: {
+        'STU-00001-1-1': ['q-old-1', 'q-old-2'],
+      },
+    };
+    // Device A reset seen history (dropped q-old-1, q-old-2).
+    const localAfterReset: LanguaLabState = {
+      ...baseWithSeen,
+      seenQuestionIds: [],
+      seenQuestionIdsByStudent: {
+        'STU-00001-1-1': [],
+      },
+    };
+    // Device B concurrently answered a brand new question q-new-3.
+    const remoteWithNew: LanguaLabState = {
+      ...baseWithSeen,
+      seenQuestionIds: ['q-old-1', 'q-old-2', 'q-new-3'],
+      seenQuestionIdsByStudent: {
+        'STU-00001-1-1': ['q-old-1', 'q-old-2', 'q-new-3'],
+      },
+    };
+
+    const merged = mergeWorkspaceStates(localAfterReset, remoteWithNew, { base: baseWithSeen });
+    expect(merged.seenQuestionIds).toEqual(['q-new-3']);
+    expect(merged.seenQuestionIdsByStudent?.['STU-00001-1-1']).toEqual(['q-new-3']);
   });
 });

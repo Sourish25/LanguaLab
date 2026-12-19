@@ -1,4 +1,5 @@
 import { normalizeAccessId } from '../domain/accessIds';
+import { DIFFICULTY_WEIGHT } from '../domain/levels';
 import type {
   AccessCredential,
   ActiveSkill,
@@ -968,38 +969,86 @@ function mergeByCompletedAt<T extends { id: string; completedAt: string }>(
   );
 }
 
+function buildQuestionWeightMap(
+  bank: readonly Question[],
+  attempts: readonly TestAttempt[],
+  mistakes: readonly MistakeRecord[],
+): Map<string, number> {
+  const weights = new Map<string, number>();
+  for (const m of mistakes) {
+    if (m.questionId && m.difficulty) {
+      weights.set(m.questionId, DIFFICULTY_WEIGHT[m.difficulty] ?? 1);
+    }
+  }
+  for (const a of attempts) {
+    for (const d of a.questionDetails ?? []) {
+      if (d.questionId && d.difficulty) {
+        weights.set(d.questionId, DIFFICULTY_WEIGHT[d.difficulty] ?? 1);
+      }
+    }
+  }
+  // Bank is authoritative for active questions.
+  for (const q of bank) {
+    if (q.id && q.difficulty) {
+      weights.set(q.id, DIFFICULTY_WEIGHT[q.difficulty] ?? 1);
+    }
+  }
+  return weights;
+}
+
+function sumQuestionWeights(ids: readonly string[], weightById: Map<string, number>): number {
+  let total = 0;
+  for (const id of ids) {
+    total += weightById.get(id) ?? 1;
+  }
+  return total;
+}
+
 function mergeSkillProgressRecord(
-  a?: SkillProgressRecord,
-  b?: SkillProgressRecord,
+  a: SkillProgressRecord | undefined,
+  b: SkillProgressRecord | undefined,
+  weightById: Map<string, number>,
 ): SkillProgressRecord {
   const answeredIds = uniqueStrings([a?.answeredIds, b?.answeredIds]);
   const correctIds = uniqueStrings([a?.correctIds, b?.correctIds]);
+  const aAnsweredLen = a?.answeredIds?.length ?? 0;
+  const bAnsweredLen = b?.answeredIds?.length ?? 0;
+  const aCorrectLen = a?.correctIds?.length ?? 0;
+  const bCorrectLen = b?.correctIds?.length ?? 0;
+  const maxPossible = Math.max(a?.weightedPointsPossible ?? 0, b?.weightedPointsPossible ?? 0);
+  const maxEarned = Math.max(a?.weightedPointsEarned ?? 0, b?.weightedPointsEarned ?? 0);
+  const answeredGrew = answeredIds.length > aAnsweredLen && answeredIds.length > bAnsweredLen;
+  const correctGrew = correctIds.length > aCorrectLen && correctIds.length > bCorrectLen;
+
   return {
     answeredIds,
     correctIds,
-    weightedPointsEarned: Math.max(a?.weightedPointsEarned ?? 0, b?.weightedPointsEarned ?? 0),
-    weightedPointsPossible: Math.max(
-      a?.weightedPointsPossible ?? 0,
-      b?.weightedPointsPossible ?? 0,
-    ),
+    weightedPointsEarned: correctGrew
+      ? Math.max(maxEarned, sumQuestionWeights(correctIds, weightById))
+      : maxEarned,
+    weightedPointsPossible: answeredGrew
+      ? Math.max(maxPossible, sumQuestionWeights(answeredIds, weightById))
+      : maxPossible,
   };
 }
 
 function mergeSkillStats(
-  a?: Partial<Record<ActiveSkill, SkillProgressRecord>>,
-  b?: Partial<Record<ActiveSkill, SkillProgressRecord>>,
+  a: Partial<Record<ActiveSkill, SkillProgressRecord>> | undefined,
+  b: Partial<Record<ActiveSkill, SkillProgressRecord>> | undefined,
+  weightById: Map<string, number>,
 ): Record<ActiveSkill, SkillProgressRecord> {
   return {
-    grammar: mergeSkillProgressRecord(a?.grammar, b?.grammar),
-    vocabulary: mergeSkillProgressRecord(a?.vocabulary, b?.vocabulary),
-    listening: mergeSkillProgressRecord(a?.listening, b?.listening),
-    reading: mergeSkillProgressRecord(a?.reading, b?.reading),
+    grammar: mergeSkillProgressRecord(a?.grammar, b?.grammar, weightById),
+    vocabulary: mergeSkillProgressRecord(a?.vocabulary, b?.vocabulary, weightById),
+    listening: mergeSkillProgressRecord(a?.listening, b?.listening, weightById),
+    reading: mergeSkillProgressRecord(a?.reading, b?.reading, weightById),
   };
 }
 
 function mergeSkillStatsByStudent(
-  a?: Record<string, Record<ActiveSkill, SkillProgressRecord>>,
-  b?: Record<string, Record<ActiveSkill, SkillProgressRecord>>,
+  a: Record<string, Record<ActiveSkill, SkillProgressRecord>> | undefined,
+  b: Record<string, Record<ActiveSkill, SkillProgressRecord>> | undefined,
+  weightById: Map<string, number>,
 ): Record<string, Record<ActiveSkill, SkillProgressRecord>> {
   const keys = new Set<string>();
   const out: Record<string, Record<ActiveSkill, SkillProgressRecord>> = {};
@@ -1020,26 +1069,59 @@ function mergeSkillStatsByStudent(
 
   for (const key of keys) {
     if (!key) continue;
-    out[key] = mergeSkillStats(findEntry(a, key), findEntry(b, key));
+    out[key] = mergeSkillStats(findEntry(a, key), findEntry(b, key), weightById);
   }
   return out;
 }
 
+function mergeSeenList(
+  local: readonly string[] | undefined,
+  remote: readonly string[] | undefined,
+  base?: readonly string[],
+): string[] {
+  if (!base) return uniqueStrings([local, remote]);
+  const localArr = local ?? [];
+  const remoteArr = remote ?? [];
+  const localSet = new Set(localArr);
+  const remoteSet = new Set(remoteArr);
+  const baseSet = new Set(base);
+  // 3-way set merge: preserves concurrent seen additions while honoring cycle resets.
+  const keptByBoth = base.filter((id) => localSet.has(id) && remoteSet.has(id));
+  const addedByLocal = localArr.filter((id) => !baseSet.has(id));
+  const addedByRemote = remoteArr.filter((id) => !baseSet.has(id));
+  return uniqueStrings([keptByBoth, addedByLocal, addedByRemote]);
+}
+
 function mergeSeenByStudent(
-  a?: Record<string, string[]>,
-  b?: Record<string, string[]>,
+  localMap?: Record<string, string[]>,
+  remoteMap?: Record<string, string[]>,
+  baseMap?: Record<string, string[]>,
 ): Record<string, string[]> {
+  const keys = new Set<string>();
   const out: Record<string, string[]> = {};
-  const addFrom = (map?: Record<string, string[]>) => {
-    if (!map) return;
-    for (const [rawKey, list] of Object.entries(map)) {
-      const key = normalizeAccessId(rawKey);
-      if (!key) continue;
-      out[key] = uniqueStrings([out[key], list]);
+  for (const k of Object.keys(localMap ?? {})) keys.add(normalizeAccessId(k));
+  for (const k of Object.keys(remoteMap ?? {})) keys.add(normalizeAccessId(k));
+
+  const findList = (
+    map: Record<string, string[]> | undefined,
+    normKey: string,
+  ): string[] | undefined => {
+    if (!map) return undefined;
+    if (map[normKey]) return map[normKey];
+    for (const [rawKey, val] of Object.entries(map)) {
+      if (normalizeAccessId(rawKey) === normKey) return val;
     }
+    return undefined;
   };
-  addFrom(a);
-  addFrom(b);
+
+  for (const key of keys) {
+    if (!key) continue;
+    out[key] = mergeSeenList(
+      findList(localMap, key),
+      findList(remoteMap, key),
+      findList(baseMap, key),
+    );
+  }
   return out;
 }
 
@@ -1091,13 +1173,20 @@ export function mergeWorkspaceStates(
   const delTeacherMessages = makeTombstoneSet(tombstones, 'teacherMessages');
   const delProgressionDeadlines = makeTombstoneSet(tombstones, 'progressionDeadlines');
 
+  const mergedBank = mergeQuestions(local.bank, remote.bank, delBank, base?.bank);
+  const mergedMistakes = mergeMistakes(local.mistakes, remote.mistakes);
+  const mergedAttempts = mergeAttempts(local.attempts, remote.attempts);
+  const questionWeightById = buildQuestionWeightMap(mergedBank, mergedAttempts, mergedMistakes);
+
   const mergedSkillStatsByStudent = mergeSkillStatsByStudent(
     local.skillStatsByStudent,
     remote.skillStatsByStudent,
+    questionWeightById,
   );
   const mergedSeenByStudent = mergeSeenByStudent(
     local.seenQuestionIdsByStudent,
     remote.seenQuestionIdsByStudent,
+    base?.seenQuestionIdsByStudent,
   );
   const mergedIntegrityByStudent = mergeNumericByStudent(
     local.integrityBlockedByStudent,
@@ -1118,7 +1207,7 @@ export function mergeWorkspaceStates(
     classroomName,
     institutes: mergeInstitutes(local.institutes, remote.institutes),
     accessIds: mergeAccessIds(local.accessIds, remote.accessIds, delAccessIds, base?.accessIds),
-    bank: mergeQuestions(local.bank, remote.bank, delBank, base?.bank),
+    bank: mergedBank,
     topicMaterials: mergeTopicMaterials(local.topicMaterials, remote.topicMaterials),
     assignments: mergeAssignments(
       local.assignments,
@@ -1126,10 +1215,14 @@ export function mergeWorkspaceStates(
       delAssignments,
       base?.assignments,
     ),
-    mistakes: mergeMistakes(local.mistakes, remote.mistakes),
-    attempts: mergeAttempts(local.attempts, remote.attempts),
-    seenQuestionIds: uniqueStrings([local.seenQuestionIds, remote.seenQuestionIds]),
-    skillStats: mergeSkillStats(local.skillStats, remote.skillStats),
+    mistakes: mergedMistakes,
+    attempts: mergedAttempts,
+    seenQuestionIds: mergeSeenList(
+      local.seenQuestionIds,
+      remote.seenQuestionIds,
+      base?.seenQuestionIds,
+    ),
+    skillStats: mergeSkillStats(local.skillStats, remote.skillStats, questionWeightById),
     skillStatsByStudent: mergedSkillStatsByStudent,
     seenQuestionIdsByStudent: mergedSeenByStudent,
     reminderSettings: mergeReminderSettings(local.reminderSettings, remote.reminderSettings),

@@ -930,7 +930,7 @@ export function App() {
     const checkWeeklyAwards = () => {
       const res = awardCompletedWeeklyLeaderboardCycle(stateRef.current);
       if (res.awardedCount > 0) {
-        commitState(res.nextState);
+        commitState(res.nextState, { immediate: true });
       }
     };
     checkWeeklyAwards();
@@ -1288,7 +1288,7 @@ export function App() {
 
   const handleResetSeenCycle = (skills?: ActiveSkill[]) => {
     const studentId = sessionRef.current?.role === 'student' ? sessionRef.current.accessId : undefined;
-    updateState((prev) => resetSeenHistory(prev, skills, studentId));
+    updateState((prev) => resetSeenHistory(prev, skills, studentId), { immediate: true });
   };
 
   const handleRemoveAccessId = async (
@@ -1547,13 +1547,13 @@ export function App() {
   };
 
   const handleMarkMessageRead = (messageId: string) => {
-    updateState((prev) => markTeacherMessageRead(prev, messageId));
+    updateState((prev) => markTeacherMessageRead(prev, messageId), { immediate: true });
   };
 
   const handleMarkAllMessagesRead = () => {
     if (!sessionRef.current?.accessId) return;
     const targetId = sessionRef.current.accessId;
-    updateState((prev) => markAllTeacherMessagesRead(prev, targetId));
+    updateState((prev) => markAllTeacherMessagesRead(prev, targetId), { immediate: true });
   };
 
   const handleSendTeacherMessage = (payload: SendTeacherMessagePayload) => {
