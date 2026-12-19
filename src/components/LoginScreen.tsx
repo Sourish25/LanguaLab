@@ -9,6 +9,8 @@ import {
   isUntrustedBrowserEvent,
 } from '../domain/antiAi';
 import { playSound } from '../domain/soundFx';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { signInSupabaseAccessIdWithBootstrap } from '../lib/supabaseData';
 import type { LanguaLabState, UserSession } from '../types/domain';
 import { BrandSealIcon, EyeIcon, EyeOffIcon, ShieldIcon } from './Icons';
 import { LoginLettersBackdrop } from './LoginLettersBackdrop';
@@ -40,6 +42,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
   const [humanVerified, setHumanVerified] = useState(() => !automationReport.detected);
   const gateClearedInSessionRef = useRef<boolean>(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
+  const [isSigningIn, setIsSigningIn] = useState(false);
   const [holdProgress, setHoldProgress] = useState(0);
   const holdTimerRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
@@ -85,8 +88,9 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
     }, 40);
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSigningIn) return;
 
     if (trapField.trim().length > 0) {
       playSound('error');
@@ -173,6 +177,33 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
         message:
           'Automated or zero-keystroke form fill detected. Complete the human hold verification above before signing in.',
       });
+      return;
+    }
+
+    if (isSupabaseConfigured) {
+      setIsSigningIn(true);
+      const cloudRes = await signInSupabaseAccessIdWithBootstrap(normalizedId, passwordInput);
+      setIsSigningIn(false);
+      if (!cloudRes.ok) {
+        const nextFailures = failedAttempts + 1;
+        setFailedAttempts(nextFailures);
+        if (nextFailures >= 3) {
+          setGateActive(true);
+          setGateReason('Repeated invalid sign-in attempts detected');
+          setHumanVerified(false);
+          setHoldProgress(0);
+        }
+        playSound('error');
+        setErrorState({
+          field: 'password',
+          message: cloudRes.error,
+        });
+        return;
+      }
+
+      setErrorState(null);
+      playSound('signin');
+      onSignIn(cloudRes.session);
       return;
     }
 
@@ -431,8 +462,8 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary">
-              Sign In
+            <button type="submit" className="btn btn-primary" disabled={isSigningIn}>
+              {isSigningIn ? 'Signing In...' : 'Sign In'}
             </button>
 
             <details className="forgot-password-note">

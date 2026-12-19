@@ -65,6 +65,7 @@ import {
   DEMO_TEACHER_ID,
   getStudentsForTeacher,
   normalizeAccessId,
+  parseAccessId,
   resolveAccessCredential,
   type AllocateStudentsInput,
   type IssueTeacherInput,
@@ -103,6 +104,15 @@ import {
   saveWorkspaceState,
 } from './domain/storage';
 import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  fetchCurrentSupabaseProfile,
+  provisionUserViaSupabase,
+  pullWorkspaceSnapshotFromSupabase,
+  pushWorkspaceSnapshotToSupabase,
+  signOutSupabase,
+  updatePasswordViaSupabase,
+} from './lib/supabaseData';
 import type {
   ActiveSkill,
   AllSkill,
@@ -179,14 +189,94 @@ export function App() {
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const mainContainerRef = useRef<HTMLElement | null>(null);
+  const cloudHydratedRef = useRef<boolean>(false);
+  const cloudPushTimerRef = useRef<number | null>(null);
 
-  const commitState = useCallback((nextState: LanguaLabState) => {
-    stateRef.current = nextState;
-    const err = saveWorkspaceState(nextState);
-    setSaveError(err);
-    broadcastWorkspaceUpdate();
-    setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
+  const scheduleCloudPush = useCallback((nextState: LanguaLabState) => {
+    if (!isSupabaseConfigured || !sessionRef.current || !cloudHydratedRef.current) return;
+    if (cloudPushTimerRef.current !== null) {
+      window.clearTimeout(cloudPushTimerRef.current);
+    }
+    cloudPushTimerRef.current = window.setTimeout(() => {
+      cloudPushTimerRef.current = null;
+      void pushWorkspaceSnapshotToSupabase(nextState);
+    }, 500);
   }, []);
+
+  const hydrateFromCloud = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    cloudHydratedRef.current = false;
+    const { data: authData } = await supabase.auth.getSession();
+    if (!authData.session) {
+      return;
+    }
+    const [snapRes, profile] = await Promise.all([
+      pullWorkspaceSnapshotFromSupabase(),
+      fetchCurrentSupabaseProfile(),
+    ]);
+
+    if (snapRes.state) {
+      stateRef.current = snapRes.state;
+      saveWorkspaceState(snapRes.state);
+      setWorkspace((prevWrap) => ({ ...prevWrap, state: snapRes.state! }));
+    } else if (!snapRes.hasSnapshot && !snapRes.error) {
+      await pushWorkspaceSnapshotToSupabase(stateRef.current);
+    }
+
+    if (profile && sessionRef.current) {
+      const updatedSession: UserSession = {
+        ...sessionRef.current,
+        displayName: profile.display_name || sessionRef.current.displayName,
+        ...(profile.avatar_url ? { avatarUrl: profile.avatar_url } : {}),
+        ...(profile.institute_id ? { instituteId: profile.institute_id } : {}),
+        ...(profile.teacher_code ? { teacherCode: profile.teacher_code } : {}),
+      };
+      saveSession(updatedSession);
+      setSession(updatedSession);
+    }
+
+    cloudHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return undefined;
+    if (!sessionRef.current) return undefined;
+    let cancelled = false;
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (!data.session) {
+        saveSession(null);
+        setSession(null);
+        return;
+      }
+      await hydrateFromCloud();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateFromCloud]);
+
+  useEffect(() => {
+    return () => {
+      if (cloudPushTimerRef.current !== null) {
+        window.clearTimeout(cloudPushTimerRef.current);
+        cloudPushTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const commitState = useCallback(
+    (nextState: LanguaLabState) => {
+      stateRef.current = nextState;
+      const err = saveWorkspaceState(nextState);
+      setSaveError(err);
+      broadcastWorkspaceUpdate();
+      setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
+      scheduleCloudPush(nextState);
+    },
+    [scheduleCloudPush],
+  );
 
   const updateState = useCallback(
     (updater: (prev: LanguaLabState) => LanguaLabState) => {
@@ -196,8 +286,9 @@ export function App() {
       setSaveError(err);
       broadcastWorkspaceUpdate();
       setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
+      scheduleCloudPush(nextState);
     },
-    [],
+    [scheduleCloudPush],
   );
 
   const handleBlockedIntegrityAttempt = useCallback(() => {
@@ -439,9 +530,17 @@ export function App() {
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
+    sessionRef.current = nextSession;
+    void hydrateFromCloud();
   };
 
   const performSignOut = useCallback(() => {
+    cloudHydratedRef.current = false;
+    if (cloudPushTimerRef.current !== null) {
+      window.clearTimeout(cloudPushTimerRef.current);
+      cloudPushTimerRef.current = null;
+    }
+    void signOutSupabase();
     const err = saveSession(null);
     setSaveError(err);
     setSession(null);
@@ -784,13 +883,19 @@ export function App() {
     updateState((prev) => removeAccessCredential(prev, credentialId));
   };
 
-  const handleResetCredentialPassword = (
+  const handleResetCredentialPassword = async (
     credentialId: string,
     newPassword: string,
-  ): { ok: boolean; error?: string } => {
+  ): Promise<{ ok: boolean; error?: string }> => {
     const res = updateCredentialPassword(stateRef.current, credentialId, newPassword);
     if ('error' in res) {
       return { ok: false, error: res.error };
+    }
+    if (isSupabaseConfigured) {
+      const cloudRes = await updatePasswordViaSupabase(credentialId, newPassword);
+      if (!cloudRes.ok) {
+        return { ok: false, error: cloudRes.error ?? 'Could not update password in Supabase.' };
+      }
     }
     commitState(res.nextState);
     return { ok: true };
@@ -819,19 +924,58 @@ export function App() {
     return { ok: true };
   };
 
-  const handleIssueTeacher = (input: IssueTeacherInput) => {
+  const handleIssueTeacher = async (input: IssueTeacherInput) => {
     const res = issueTeacherInState(stateRef.current, input);
     if ('error' in res) {
       return { ok: false as const, error: res.error };
+    }
+    if (isSupabaseConfigured) {
+      const parsed = parseAccessId(res.receipt.id);
+      const cloudRes = await provisionUserViaSupabase({
+        accessId: res.receipt.id,
+        password: res.receipt.password,
+        displayName: res.receipt.label,
+        role: 'teacher',
+        instituteId: parsed?.instituteId ?? input.instituteId,
+        teacherCode: parsed?.teacherCode ?? '1',
+        studentSeatLimit: input.studentSeatLimit,
+      });
+      if (!cloudRes.ok) {
+        return {
+          ok: false as const,
+          error: cloudRes.error ?? 'Could not provision teacher in Supabase.',
+        };
+      }
     }
     commitState(res.nextState);
     return { ok: true as const, receipt: res.receipt };
   };
 
-  const handleAllocateStudents = (input: AllocateStudentsInput) => {
+  const handleAllocateStudents = async (input: AllocateStudentsInput) => {
     const res = allocateStudentsInState(stateRef.current, input);
     if ('error' in res) {
       return { ok: false as const, error: res.error };
+    }
+    if (isSupabaseConfigured) {
+      for (const receipt of res.receipts) {
+        const parsed = parseAccessId(receipt.id);
+        const cloudRes = await provisionUserViaSupabase({
+          accessId: receipt.id,
+          password: receipt.password,
+          displayName: receipt.label,
+          role: 'student',
+          instituteId: parsed?.instituteId ?? '00001',
+          teacherCode: parsed?.teacherCode ?? '1',
+          studentCode: parsed?.studentCode,
+          assignedTeacherId: receipt.assignedTeacherId ?? input.teacherId,
+        });
+        if (!cloudRes.ok) {
+          return {
+            ok: false as const,
+            error: cloudRes.error ?? `Could not provision ${receipt.id} in Supabase.`,
+          };
+        }
+      }
     }
     commitState(res.nextState);
     return { ok: true as const, receipts: res.receipts };

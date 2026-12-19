@@ -20,11 +20,20 @@ export interface StartupAdminConsoleProps {
   onRegisterInstitute: (input: RegisterInstituteInput) => { ok: boolean; error?: string };
   onIssueTeacher: (
     input: IssueTeacherInput,
-  ) => { ok: true; receipt: ProvisionedAccountReceipt } | { ok: false; error: string };
+  ) =>
+    | { ok: true; receipt: ProvisionedAccountReceipt }
+    | { ok: false; error: string }
+    | Promise<{ ok: true; receipt: ProvisionedAccountReceipt } | { ok: false; error: string }>;
   onAllocateStudents: (
     input: AllocateStudentsInput,
-  ) => { ok: true; receipts: ProvisionedAccountReceipt[] } | { ok: false; error: string };
-  onResetPassword: (credentialId: string, newPassword: string) => { ok: boolean; error?: string };
+  ) =>
+    | { ok: true; receipts: ProvisionedAccountReceipt[] }
+    | { ok: false; error: string }
+    | Promise<{ ok: true; receipts: ProvisionedAccountReceipt[] } | { ok: false; error: string }>;
+  onResetPassword: (
+    credentialId: string,
+    newPassword: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
   onUpdateLabel: (credentialId: string, newLabel: string) => { ok: boolean; error?: string };
   onRevokeCredential: (credentialId: string) => void;
 }
@@ -76,6 +85,7 @@ export function StartupAdminConsole({
   const [directoryInstFilter, setDirectoryInstFilter] = useState<string>('all');
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPwDraft, setResetPwDraft] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [directoryNotice, setDirectoryNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -123,7 +133,7 @@ export function StartupAdminConsole({
     setInstName('');
   };
 
-  const handleIssueTeacherSubmit = (event: React.FormEvent) => {
+  const handleIssueTeacherSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setTeacherFeedback(null);
 
@@ -134,7 +144,7 @@ export function StartupAdminConsole({
       return;
     }
 
-    const res = onIssueTeacher({
+    const res = await onIssueTeacher({
       instituteId: effectiveTeacherInst,
       customId: teacherCustomId || undefined,
       label: teacherLabel || undefined,
@@ -160,7 +170,7 @@ export function StartupAdminConsole({
     });
   };
 
-  const handleAllocateStudentsSubmit = (event: React.FormEvent) => {
+  const handleAllocateStudentsSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setAllocFeedback(null);
 
@@ -171,7 +181,7 @@ export function StartupAdminConsole({
       return;
     }
 
-    const res = onAllocateStudents({
+    const res = await onAllocateStudents({
       teacherId: effectiveAllocTeacher,
       count,
       studentPassword: allocPassword || undefined,
@@ -752,18 +762,24 @@ export function StartupAdminConsole({
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
-                                  onClick={() => {
-                                    const res = onResetPassword(teacher.id, resetPwDraft);
-                                    if (!res.ok) {
-                                      setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
-                                      return;
+                                  disabled={resetBusy}
+                                  onClick={async () => {
+                                    setResetBusy(true);
+                                    try {
+                                      const res = await onResetPassword(teacher.id, resetPwDraft);
+                                      if (!res.ok) {
+                                        setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
+                                        return;
+                                      }
+                                      setDirectoryNotice({
+                                        ok: true,
+                                        text: `Password updated for ${teacher.id} ("${resetPwDraft}").`,
+                                      });
+                                      setResetTargetId(null);
+                                      setResetPwDraft('');
+                                    } finally {
+                                      setResetBusy(false);
                                     }
-                                    setDirectoryNotice({
-                                      ok: true,
-                                      text: `Password updated for ${teacher.id} ("${resetPwDraft}").`,
-                                    });
-                                    setResetTargetId(null);
-                                    setResetPwDraft('');
                                   }}
                                 >
                                   Save Password
@@ -884,18 +900,24 @@ export function StartupAdminConsole({
                                         <button
                                           type="button"
                                           className="btn btn-primary btn-sm"
-                                          onClick={() => {
-                                            const res = onResetPassword(stu.id, resetPwDraft);
-                                            if (!res.ok) {
-                                              setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
-                                              return;
+                                          disabled={resetBusy}
+                                          onClick={async () => {
+                                            setResetBusy(true);
+                                            try {
+                                              const res = await onResetPassword(stu.id, resetPwDraft);
+                                              if (!res.ok) {
+                                                setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
+                                                return;
+                                              }
+                                              setDirectoryNotice({
+                                                ok: true,
+                                                text: `Password updated for ${stu.id} ("${resetPwDraft}").`,
+                                              });
+                                              setResetTargetId(null);
+                                              setResetPwDraft('');
+                                            } finally {
+                                              setResetBusy(false);
                                             }
-                                            setDirectoryNotice({
-                                              ok: true,
-                                              text: `Password updated for ${stu.id} ("${resetPwDraft}").`,
-                                            });
-                                            setResetTargetId(null);
-                                            setResetPwDraft('');
                                           }}
                                         >
                                           Save Password

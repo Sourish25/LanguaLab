@@ -78,9 +78,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ? Math.max(0, Math.floor(Number(body.studentSeatLimit)))
     : null;
 
-  if (!accessId || !password || password.length < 8 || !displayName || !role || !instituteId) {
+  if (!accessId || !password || password.length < 6 || !displayName || !role || !instituteId) {
     return res.status(400).json({
-      error: 'Provide accessId, displayName, role (teacher|student), instituteId, and password (8+ chars).',
+      error: 'Provide accessId, displayName, role (teacher|student), instituteId, and password (6+ chars).',
     });
   }
 
@@ -90,6 +90,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (callerProfile.role === 'teacher' && assignedTeacherId !== callerProfile.access_id) {
     return res.status(403).json({ error: 'Teachers can only provision students under their own ID.' });
   }
+
+  await adminClient.from('institutes').upsert(
+    {
+      id: instituteId,
+      name: `Institute ${instituteId}`,
+      purchased_teacher_seats: 5,
+      purchased_student_seats: 100,
+    },
+    { onConflict: 'id', ignoreDuplicates: true },
+  );
 
   const email = accessIdToAuthEmail(accessId);
   const { data: created, error: createErr } = await adminClient.auth.admin.createUser({

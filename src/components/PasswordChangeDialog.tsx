@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { verifyPassword } from '../domain/accessIds';
 import { playSound } from '../domain/soundFx';
-import { uploadProfileAvatar } from '../lib/supabaseData';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { uploadProfileAvatar, verifyCurrentPasswordViaSupabase } from '../lib/supabaseData';
 import type { AccessCredential, UserSession } from '../types/domain';
 
 export interface PasswordChangeDialogProps {
@@ -10,7 +11,9 @@ export interface PasswordChangeDialogProps {
   credential: AccessCredential | null;
   instituteName?: string;
   allowPasswordChange?: boolean;
-  onUpdatePassword: (newPassword: string) => { ok: boolean; error?: string };
+  onUpdatePassword: (
+    newPassword: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
   onUpdateAvatar?: (avatarUrl: string) => void;
   onClose: () => void;
 }
@@ -40,6 +43,7 @@ export function PasswordChangeDialog({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [pwBusy, setPwBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarStatus, setAvatarStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -120,19 +124,14 @@ export function PasswordChangeDialog({
     onClose();
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (pwBusy) return;
     setErrorMsg(null);
     setSuccessMsg(null);
 
     if (!credential) {
       setErrorMsg('Active credential could not be located.');
-      return;
-    }
-
-    if (!verifyPassword(currentPassword, credential.passwordHash)) {
-      playSound('error');
-      setErrorMsg('Current password does not match.');
       return;
     }
 
@@ -142,18 +141,33 @@ export function PasswordChangeDialog({
       return;
     }
 
-    const res = onUpdatePassword(newPassword);
-    if (!res.ok) {
-      playSound('error');
-      setErrorMsg(res.error ?? 'Could not update password.');
-      return;
-    }
+    setPwBusy(true);
+    try {
+      const currentValid = isSupabaseConfigured
+        ? await verifyCurrentPasswordViaSupabase(credential.id, currentPassword)
+        : verifyPassword(currentPassword, credential.passwordHash);
 
-    playSound('success');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setSuccessMsg(`Password updated for ${credential.id}.`);
+      if (!currentValid) {
+        playSound('error');
+        setErrorMsg('Current password does not match.');
+        return;
+      }
+
+      const res = await onUpdatePassword(newPassword);
+      if (!res.ok) {
+        playSound('error');
+        setErrorMsg(res.error ?? 'Could not update password.');
+        return;
+      }
+
+      playSound('success');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setSuccessMsg(`Password updated for ${credential.id}.`);
+    } finally {
+      setPwBusy(false);
+    }
   };
 
   const handleAvatarSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -354,8 +368,8 @@ export function PasswordChangeDialog({
               <button type="button" className="btn btn-secondary" onClick={handleClose}>
                 Close
               </button>
-              <button type="submit" className="btn btn-primary">
-                Update Password
+              <button type="submit" className="btn btn-primary" disabled={pwBusy}>
+                {pwBusy ? 'Updating...' : 'Update Password'}
               </button>
             </div>
           </form>
