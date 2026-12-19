@@ -187,6 +187,8 @@ export function SpeakingView({
   const [localAsr, setLocalAsr] = useState<LocalAsrProgressState>({ status: 'idle', percent: 0 });
   const [isTranscribingLocal, setIsTranscribingLocal] = useState(false);
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
+  const [modelWordIdx, setModelWordIdx] = useState<number | null>(null);
+  const [voiceCursorIdx, setVoiceCursorIdx] = useState<number | null>(null);
   const [hasLiveMeter, setHasLiveMeter] = useState(false);
   const [lastSaved, setLastSaved] = useState<SpeakingAttempt | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -212,6 +214,9 @@ export function SpeakingView({
   const silenceStartRef = useRef<number | null>(null);
   const pauseCountRef = useRef(0);
   const longestPauseRef = useRef(0);
+  const activeVoiceMsRef = useRef(0);
+  const lastFrameMsRef = useRef(0);
+  const totalWordsInParagraphRef = useRef(0);
   const isMountedRef = useRef(true);
   const isReadingRef = useRef(false);
   const sessionSeqRef = useRef(0);
@@ -386,6 +391,7 @@ export function SpeakingView({
     }
     setIsSpeakingModel(false);
     setSpeakingWordKey(null);
+    setModelWordIdx(null);
   }, []);
 
   const stopSpeakingHold = (reset = true) => {
@@ -436,6 +442,8 @@ export function SpeakingView({
     silenceStartRef.current = null;
     pauseCountRef.current = 0;
     longestPauseRef.current = 0;
+    activeVoiceMsRef.current = 0;
+    lastFrameMsRef.current = 0;
     fatalRecognitionErrorRef.current = false;
     recognitionRestartCountRef.current = 0;
     keystrokesRef.current = 0;
@@ -454,6 +462,8 @@ export function SpeakingView({
     setPauseCount(0);
     setLongestPauseMs(0);
     setSelectedWordIdx(null);
+    setModelWordIdx(null);
+    setVoiceCursorIdx(null);
     setElapsedMs(0);
     setRecognitionUsed(false);
     setIsTranscribingLocal(false);
@@ -520,8 +530,13 @@ export function SpeakingView({
         }
         const rms = Math.sqrt(sumSq / timeData.length);
         const now = Date.now();
+        const frameDelta =
+          lastFrameMsRef.current > 0 ? Math.min(200, now - lastFrameMsRef.current) : 0;
+        lastFrameMsRef.current = now;
+
         if (rms >= SILENCE_THRESHOLD) {
           hasHeardVoiceRef.current = true;
+          activeVoiceMsRef.current += frameDelta;
           if (silenceStartRef.current !== null) {
             const gap = now - silenceStartRef.current;
             if (gap >= PAUSE_MIN_MS) {
@@ -541,6 +556,13 @@ export function SpeakingView({
         // Throttle React bar updates to ~24fps and mirror active voice bands symmetrically from center.
         if (ts - lastUiUpdate >= 42) {
           lastUiUpdate = ts;
+          if (hasHeardVoiceRef.current && totalWordsInParagraphRef.current > 0) {
+            const estWord = Math.min(
+              totalWordsInParagraphRef.current - 1,
+              Math.floor((activeVoiceMsRef.current / 1000) * 2.3),
+            );
+            setVoiceCursorIdx((prev) => (prev === estWord ? prev : estWord));
+          }
           const half = WAVE_BAR_COUNT / 2;
           const voiceBins = Math.max(half, Math.floor(freqData.length * 0.58));
           const mirrored: number[] = new Array<number>(WAVE_BAR_COUNT);
@@ -840,19 +862,41 @@ export function SpeakingView({
         );
       }
       utterance.rate = options?.rate ?? 0.92;
+      if (!options?.wordKey) {
+        const wordOffsets: Array<{ start: number; end: number }> = [];
+        const wordRe = /\S+/g;
+        let match: RegExpExecArray | null = wordRe.exec(text);
+        while (match) {
+          wordOffsets.push({ start: match.index, end: match.index + match[0].length });
+          match = wordRe.exec(text);
+        }
+        utterance.onboundary = (evt) => {
+          if (typeof evt.charIndex !== 'number') return;
+          const idx = wordOffsets.findIndex(
+            (w) => evt.charIndex >= w.start && evt.charIndex < w.end,
+          );
+          if (idx >= 0) {
+            setModelWordIdx(idx);
+          }
+        };
+      }
       utterance.onend = () => {
         setIsSpeakingModel(false);
         setSpeakingWordKey(null);
+        setModelWordIdx(null);
       };
       utterance.onerror = () => {
         setIsSpeakingModel(false);
         setSpeakingWordKey(null);
+        setModelWordIdx(null);
       };
       if (options?.wordKey) {
         setIsSpeakingModel(false);
+        setModelWordIdx(null);
         setSpeakingWordKey(options.wordKey);
       } else {
         setSpeakingWordKey(null);
+        setModelWordIdx(0);
         setIsSpeakingModel(true);
       }
       window.speechSynthesis.speak(utterance);
@@ -1393,25 +1437,27 @@ export function SpeakingView({
                       : null;
                     return (
                       <li key={p.id} className="topic-clean-row">
-                        <div className="topic-clean-top">
-                          <strong>{p.title}</strong>
+                        <div className="topic-clean-head">
+                          <strong className="topic-clean-name">{p.title}</strong>
                           {lastScore !== null && lastScore !== undefined && (
-                            <span className="topic-clean-pct">{lastScore}%</span>
+                            <span className={`topic-clean-pct ${lastScore >= 80 ? 'is-done' : ''}`}>
+                              {lastScore}%
+                            </span>
                           )}
                         </div>
-                        <div className="topic-clean-track">
-                          <span
-                            className="topic-clean-fill"
-                            style={{ width: `${lastScore ?? 0}%` }}
-                          />
-                        </div>
+                        <progress
+                          className="skill-progress-bar topic-clean-bar"
+                          value={lastScore ?? 0}
+                          max={100}
+                          aria-label={`${p.title} progress ${lastScore ?? 0}%`}
+                        />
                         <div className="topic-clean-foot">
-                          <span className="muted-copy">
+                          <span>
                             {p.topic} · {countWords(p.paragraph)}w · {count} session{count === 1 ? '' : 's'}
                           </span>
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm topic-clean-btn"
+                            className="topic-clean-btn"
                             disabled={liveExpired}
                             onClick={() => handleStartPractice(p.id)}
                           >
@@ -1544,20 +1590,38 @@ export function SpeakingView({
                       aria-label={`Read-aloud paragraph: ${selectedParagraph.title}`}
                     >
                       <p className="passage-paragraph spk-passage-text">
-                        {selectedParagraph.paragraph
-                          .trim()
-                          .split(/\s+/)
-                          .map((word, idx, arr) => {
+                        {(() => {
+                          const words = selectedParagraph.paragraph.trim().split(/\s+/).filter(Boolean);
+                          totalWordsInParagraphRef.current = words.length;
+                          const hasSpoken = Boolean(transcript.trim());
+                          const matchedIndices = evaluation?.matchedTargetIndices ?? [];
+                          const lastMatchedIdx =
+                            matchedIndices.length > 0 ? matchedIndices[matchedIndices.length - 1] : -1;
+                          const activeCursorIdx = isReading
+                            ? hasSpoken && lastMatchedIdx >= 0
+                              ? Math.min(words.length - 1, lastMatchedIdx + 1)
+                              : voiceCursorIdx
+                            : isSpeakingModel
+                              ? modelWordIdx
+                              : null;
+
+                          return words.map((word, idx, arr) => {
                             const we = evaluation?.wordEvaluations[idx];
-                            const hasSpoken = Boolean(transcript.trim());
                             const status = hasSpoken && we ? we.status : 'idle';
                             const isSelected = selectedWordIdx === idx;
                             const isHearingThis = speakingWordKey === `passage-${idx}`;
+                            const isModelActive = isSpeakingModel && modelWordIdx === idx;
+                            const isCursor = isReading && activeCursorIdx === idx && status !== 'exact';
+                            const isPassedByCursor =
+                              isReading &&
+                              !hasSpoken &&
+                              voiceCursorIdx !== null &&
+                              idx < voiceCursorIdx;
                             return (
                               <span key={`${idx}-${word}`}>
                                 <button
                                   type="button"
-                                  className={`spk-word-token is-${status} ${isSelected ? 'is-selected' : ''} ${isHearingThis ? 'is-hearing' : ''}`}
+                                  className={`spk-word-token is-${status} ${isPassedByCursor ? 'is-spoken-guide' : ''} ${isCursor ? 'is-cursor' : ''} ${isModelActive ? 'is-model-word' : ''} ${isSelected ? 'is-selected' : ''} ${isHearingThis ? 'is-hearing' : ''}`}
                                   title={
                                     status === 'approx' && we?.heard
                                       ? `Heard "${we.heard}" · Click to hear slow (${we.syllables})`
@@ -1577,7 +1641,8 @@ export function SpeakingView({
                                 {idx < arr.length - 1 ? ' ' : ''}
                               </span>
                             );
-                          })}
+                          });
+                        })()}
                       </p>
 
                       {activeWordEval && !isReading && (

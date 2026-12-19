@@ -6826,6 +6826,27 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   text-underline-offset: 4px;
 }
 
+.spk-word-token.is-spoken-guide {
+  color: var(--text-primary);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 3px;
+}
+
+.spk-word-token.is-cursor {
+  background: #242424;
+  color: #ffffff;
+  font-weight: 700;
+  border-bottom: 2.5px solid var(--accent-lime);
+  border-radius: 5px;
+}
+
+.spk-word-token.is-model-word {
+  background: var(--accent-lime);
+  color: #000000;
+  font-weight: 700;
+  border-radius: 5px;
+}
+
 .spk-word-token.is-selected {
   outline: none;
   box-shadow: 0 0 0 1.5px var(--accent-lime);
