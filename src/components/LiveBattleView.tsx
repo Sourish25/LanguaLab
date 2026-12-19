@@ -10,6 +10,8 @@ import {
   deleteLiveBattleRoom,
   dequeueRandomEntry,
   determineBattleOutcome,
+  fetchLiveBattleRoomFromCloud,
+  findRandomBattleRoomInCloud,
   generateBattleCode,
   getLiveBattleRoom,
   loadRandomQueue,
@@ -22,6 +24,7 @@ import {
   type BattlePlayerSnapshot,
   type LiveBattleRoom,
 } from '../domain/liveBattle';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { playSound } from '../domain/soundFx';
 import type {
   AccessCredential,
@@ -288,29 +291,7 @@ export function LiveBattleView({
     setPhase('waiting-code');
   };
 
-  const handleJoinByCode = (event: React.FormEvent) => {
-    event.preventDefault();
-    playSound('click');
-    setLobbyError(null);
-    const code = normalizeBattleCode(joinCodeInput);
-    if (!code) {
-      setLobbyError('Enter a valid battle code (for example, LL-4K9M).');
-      return;
-    }
-    const found = getLiveBattleRoom(code);
-    if (!found) {
-      setLobbyError(`No active battle room found for code "${code}". Check the code or ask your friend to create a new room.`);
-      return;
-    }
-    if (found.status !== 'waiting') {
-      setLobbyError(`Room "${code}" is already in progress or finished.`);
-      return;
-    }
-    if (found.host.id === playerId) {
-      setLobbyError('You created this room. Share the code with another student, or click Play Random Opponent Now.');
-      return;
-    }
-
+  const enterBattleAsGuest = (found: LiveBattleRoom) => {
     const built = buildLiveBattlePacket(found.skill, bank, found.seed);
     if (built.questions.length < BATTLE_QUESTION_COUNT) {
       setLobbyError(`Not enough ${battleSkillLabel(found.skill)} questions are available.`);
@@ -346,52 +327,43 @@ export function LiveBattleView({
     playSound('start');
   };
 
-  const handleGoRandom = () => {
+  const applyJoinFoundRoom = (code: string, found: LiveBattleRoom | null) => {
+    if (!found) {
+      setLobbyError(`No active battle room found for code "${code}". Check the code or ask your friend to create a new room.`);
+      return;
+    }
+    if (found.status !== 'waiting') {
+      setLobbyError(`Room "${code}" is already in progress or finished.`);
+      return;
+    }
+    if (found.host.id === playerId) {
+      setLobbyError('You created this room. Share the code with another student, or click Play Random Opponent Now.');
+      return;
+    }
+    enterBattleAsGuest(found);
+  };
+
+  const handleJoinByCode = (event: React.FormEvent) => {
+    event.preventDefault();
     playSound('click');
     setLobbyError(null);
-    clearRandomTimer();
-
-    // Check if another student tab is currently queued on the same skill
-    const queue = loadRandomQueue();
-    const matchEntry = queue.find(
-      (entry) => entry.skill === selectedSkill && entry.studentId !== playerId,
-    );
-    if (matchEntry) {
-      const targetRoom = getLiveBattleRoom(matchEntry.roomCode);
-      if (targetRoom && targetRoom.status === 'waiting') {
-        const guestSnap = makeSnapshot(playerId, playerName);
-        const activeRoom: LiveBattleRoom = {
-          ...targetRoom,
-          status: 'active',
-          startedAt: Date.now(),
-          guest: guestSnap,
-        };
-        dequeueRandomEntry(matchEntry.roomCode);
-        saveLiveBattleRoom(activeRoom);
-
-        const built = buildLiveBattlePacket(activeRoom.skill, bank, activeRoom.seed);
-        setRoom(activeRoom);
-        setMyRole('guest');
-        setOpponentSnapshot(activeRoom.host);
-        setPacket(built);
-        setCurrentIndex(0);
-        setSelectedOption(null);
-        setPlayerAnswers([]);
-        setPlayerQuestionMs([]);
-        setForceRevealResults(false);
-        recordedRoomRef.current = null;
-        const now = Date.now();
-        battleStartRef.current = now;
-        questionStartRef.current = now;
-        setElapsedMs(0);
-        setPhase('battle');
-        playSound('start');
-        return;
-      }
-      dequeueRandomEntry(matchEntry.roomCode);
+    const code = normalizeBattleCode(joinCodeInput);
+    if (!code) {
+      setLobbyError('Enter a valid battle code (for example, LL-4K9M).');
+      return;
     }
+    const localFound = getLiveBattleRoom(code);
+    if (localFound || !isSupabaseConfigured) {
+      applyJoinFoundRoom(code, localFound);
+      return;
+    }
+    void fetchLiveBattleRoomFromCloud(code).then((cloudFound) => {
+      applyJoinFoundRoom(code, cloudFound);
+    });
+  };
 
-    // Queue ourselves briefly so a second live tab can pair; otherwise match a random student
+  const queueForRandomOpponent = () => {
+    // Queue ourselves briefly so a second live tab or online peer can pair; otherwise match a random student
     const code = generateBattleCode();
     const seed = createSeedNumber();
     const built = buildLiveBattlePacket(selectedSkill, bank, seed);
@@ -436,6 +408,39 @@ export function LiveBattleView({
       }
       setAiPromptVisible(true);
     }, 2800);
+  };
+
+  const handleGoRandom = () => {
+    playSound('click');
+    setLobbyError(null);
+    clearRandomTimer();
+
+    // Check if another student tab is currently queued on the same skill
+    const queue = loadRandomQueue();
+    const matchEntry = queue.find(
+      (entry) => entry.skill === selectedSkill && entry.studentId !== playerId,
+    );
+    if (matchEntry) {
+      const targetRoom = getLiveBattleRoom(matchEntry.roomCode);
+      if (targetRoom && targetRoom.status === 'waiting') {
+        enterBattleAsGuest(targetRoom);
+        return;
+      }
+      dequeueRandomEntry(matchEntry.roomCode);
+    }
+
+    if (!isSupabaseConfigured) {
+      queueForRandomOpponent();
+      return;
+    }
+
+    void findRandomBattleRoomInCloud(selectedSkill, playerId).then((cloudRoom) => {
+      if (cloudRoom && cloudRoom.status === 'waiting') {
+        enterBattleAsGuest(cloudRoom);
+      } else {
+        queueForRandomOpponent();
+      }
+    });
   };
 
   const handleCopyCode = async () => {

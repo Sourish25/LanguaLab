@@ -151,6 +151,7 @@ import type {
   TeacherTab,
   TopicMaterial,
   UserSession,
+  WritingAiFeedback,
   WritingPrompt,
   WritingSubmission,
 } from './types/domain';
@@ -1585,6 +1586,7 @@ export function App() {
     responseText: string;
     timeSpentMs: number;
     authorship?: WritingSubmission['authorship'];
+    aiFeedback?: WritingAiFeedback;
   }) => {
     const activeSession = sessionRef.current;
     const res = recordWritingSubmission(stateRef.current, {

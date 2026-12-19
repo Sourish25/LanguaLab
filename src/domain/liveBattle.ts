@@ -1,4 +1,5 @@
 import { READING_BATTLE_PACKS } from '../data/liveBattlePassages';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   AccessCredential,
   BattleSkill,
@@ -264,6 +265,23 @@ export function saveLiveBattleRoom(room: LiveBattleRoom): void {
   rooms[room.code] = room;
   writeJsonMap(ROOMS_STORAGE_KEY, rooms);
   broadcastBattleEvent({ type: 'room-updated', room });
+  if (isSupabaseConfigured && supabase) {
+    void supabase
+      .from('live_battle_rooms')
+      .upsert(
+        {
+          code: room.code,
+          mode: room.mode,
+          skill: room.skill,
+          status: room.status,
+          host_access_id: room.host.id,
+          room_json: room,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'code' },
+      )
+      .then(() => undefined, () => undefined);
+  }
 }
 
 export function getLiveBattleRoom(rawCode: string): LiveBattleRoom | null {
@@ -273,13 +291,69 @@ export function getLiveBattleRoom(rawCode: string): LiveBattleRoom | null {
   return rooms[code] ?? null;
 }
 
+export async function fetchLiveBattleRoomFromCloud(rawCode: string): Promise<LiveBattleRoom | null> {
+  const local = getLiveBattleRoom(rawCode);
+  if (local) return local;
+  if (!isSupabaseConfigured || !supabase) return null;
+  const code = normalizeBattleCode(rawCode);
+  if (!code) return null;
+  try {
+    const { data, error } = await supabase
+      .from('live_battle_rooms')
+      .select('room_json, updated_at')
+      .eq('code', code)
+      .maybeSingle();
+    if (error || !data?.room_json) return null;
+    const room = data.room_json as LiveBattleRoom;
+    if (!room || typeof room.createdAt !== 'number') return null;
+    if (Date.now() - room.createdAt > STALE_ROOM_MS) return null;
+    return room;
+  } catch {
+    return null;
+  }
+}
+
+export async function findRandomBattleRoomInCloud(
+  skill: BattleSkill,
+  excludePlayerId: string,
+): Promise<LiveBattleRoom | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  try {
+    const cutoffIso = new Date(Date.now() - STALE_QUEUE_MS).toISOString();
+    const { data, error } = await supabase
+      .from('live_battle_rooms')
+      .select('room_json, host_access_id')
+      .eq('mode', 'random')
+      .eq('skill', skill)
+      .eq('status', 'waiting')
+      .neq('host_access_id', excludePlayerId)
+      .gte('updated_at', cutoffIso)
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data?.room_json) return null;
+    const room = data.room_json as LiveBattleRoom;
+    return room && room.status === 'waiting' && room.host.id !== excludePlayerId ? room : null;
+  } catch {
+    return null;
+  }
+}
+
 export function deleteLiveBattleRoom(rawCode: string): void {
   const code = normalizeBattleCode(rawCode);
   if (!code) return;
   const rooms = loadLiveBattleRooms();
-  if (!(code in rooms)) return;
-  delete rooms[code];
-  writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+  if (code in rooms) {
+    delete rooms[code];
+    writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+  }
+  if (isSupabaseConfigured && supabase) {
+    void supabase
+      .from('live_battle_rooms')
+      .delete()
+      .eq('code', code)
+      .then(() => undefined, () => undefined);
+  }
 }
 
 export function loadRandomQueue(): RandomQueueEntry[] {
@@ -353,8 +427,38 @@ export function subscribeToBattleEvents(
     }
   }
 
+  let realtimeChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const client = supabase;
+      realtimeChannel = client
+        .channel(`langualab-battle-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'live_battle_rooms' },
+          (payload) => {
+            if (payload.eventType === 'DELETE') return;
+            const row = payload.new as { room_json?: LiveBattleRoom } | null;
+            const incoming = row?.room_json;
+            if (incoming && typeof incoming.code === 'string') {
+              const rooms = loadLiveBattleRooms();
+              rooms[incoming.code] = incoming;
+              writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+              onEvent({ type: 'room-updated', room: incoming });
+            }
+          },
+        )
+        .subscribe();
+    } catch {
+      realtimeChannel = null;
+    }
+  }
+
   return () => {
     window.removeEventListener('storage', handleStorage);
     channel?.close();
+    if (realtimeChannel && supabase) {
+      void supabase.removeChannel(realtimeChannel);
+    }
   };
 }

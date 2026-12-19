@@ -40,6 +40,7 @@ export interface WritingViewProps {
     responseText: string;
     timeSpentMs: number;
     authorship?: WritingSubmission['authorship'];
+    aiFeedback?: WritingAiFeedback;
   }) => WritingSubmission;
 }
 
@@ -245,10 +246,12 @@ export function WritingView({
         flagged: authorshipReport.flagged,
         summary: authorshipReport.summary,
       },
+      ...(aiFeedback ? { aiFeedback } : {}),
     });
     playSound('success');
     setLastSubmitted(created);
     setDraftText('');
+    setAiFeedback(null);
     setIntegrityNotice(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
@@ -262,6 +265,7 @@ export function WritingView({
     isPracticing,
     selectedPrompt,
     draftText,
+    aiFeedback,
     onSubmitWriting,
     liveAssignment,
   });
@@ -269,6 +273,7 @@ export function WritingView({
     isPracticing,
     selectedPrompt,
     draftText,
+    aiFeedback,
     onSubmitWriting,
     liveAssignment,
   };
@@ -300,10 +305,12 @@ export function WritingView({
           flagged: authorshipReport.flagged,
           summary: authorshipReport.summary,
         },
+        ...(latest.aiFeedback ? { aiFeedback: latest.aiFeedback } : {}),
       });
       playSound('success');
       setLastSubmitted(created);
       setDraftText('');
+      setAiFeedback(null);
       setIntegrityNotice(null);
       setSubmitError(null);
       keystrokesRef.current = 0;

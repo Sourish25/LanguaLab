@@ -39,6 +39,7 @@ import type {
   TeacherMessageKind,
   TestAttempt,
   TopicMaterial,
+  WritingAiFeedback,
   WritingPrompt,
   WritingSubmission,
 } from '../types/domain';
@@ -1043,6 +1044,7 @@ export interface RecordWritingSubmissionPayload {
   responseText: string;
   timeSpentMs: number;
   authorship?: WritingSubmission['authorship'];
+  aiFeedback?: WritingAiFeedback;
   student?: {
     accessId?: string;
     displayName: string;
@@ -1074,6 +1076,12 @@ export function recordWritingSubmission(
     timeSpentMs: Math.max(0, Math.round(payload.timeSpentMs)),
     submittedAt: new Date().toISOString(),
     ...(payload.authorship ? { authorship: payload.authorship } : {}),
+    ...(payload.aiFeedback
+      ? {
+          aiFeedback: payload.aiFeedback,
+          aiScore: payload.aiFeedback.overallScore,
+        }
+      : {}),
   };
 
   return {
