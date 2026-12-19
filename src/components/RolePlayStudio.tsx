@@ -4,7 +4,7 @@ import {
   type RolePlayScenario,
 } from '../data/rolePlayScenarios';
 import { playSound } from '../domain/soundFx';
-import type { UserSession } from '../types/domain';
+import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
 import {
   CopyIcon,
   SpeakingIcon,
@@ -13,6 +13,7 @@ import {
 
 export interface RolePlayStudioProps {
   session: UserSession;
+  onRecordSession?: (record: LiveArenaSessionRecord) => void;
   onBackToHome: () => void;
 }
 
@@ -129,7 +130,7 @@ function speakLine(text: string): void {
   }
 }
 
-export function RolePlayStudio({ session, onBackToHome }: RolePlayStudioProps) {
+export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RolePlayStudioProps) {
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
@@ -157,6 +158,8 @@ export function RolePlayStudio({ session, onBackToHome }: RolePlayStudioProps) {
   const audioChunksRef = useRef<Blob[]>([]);
   const activeCodeRef = useRef<string | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
+  const sessionRecordedRef = useRef<string | null>(null);
+  const sessionIdRef = useRef<string>(`rp-${Date.now()}`);
 
   activeCodeRef.current = room?.code ?? null;
 
@@ -317,6 +320,8 @@ export function RolePlayStudio({ session, onBackToHome }: RolePlayStudioProps) {
     setLatestAudioUrl(null);
     setMicNotice(null);
     startedAtRef.current = Date.now();
+    sessionRecordedRef.current = null;
+    sessionIdRef.current = `rp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setElapsedMs(0);
     setPhase('booth');
   };
@@ -494,6 +499,55 @@ export function RolePlayStudio({ session, onBackToHome }: RolePlayStudioProps) {
     }
   };
 
+  // Persist completed Role Play session for Teacher monitoring
+  useEffect(() => {
+    if (phase !== 'summary' || !onRecordSession) return;
+    if (sessionRecordedRef.current === sessionIdRef.current) return;
+    sessionRecordedRef.current = sessionIdRef.current;
+
+    const myMsgs = messages.filter((m) => m.speaker === myRole && !m.isAi);
+    const wordsSpoken = myMsgs.reduce(
+      (sum, m) => sum + m.text.trim().split(/\s+/).filter(Boolean).length,
+      0,
+    );
+    const oppName =
+      mode === 'ai'
+        ? `${partnerRoleInfo.name} (AI)`
+        : room?.hostId === playerId
+          ? room?.guestName ?? partnerRoleInfo.name
+          : room?.hostName ?? partnerRoleInfo.name;
+
+    onRecordSession({
+      id: sessionIdRef.current,
+      section: 'roleplay',
+      ...(room?.code ? { roomCode: room.code } : {}),
+      title: scenario.title,
+      detailLabel: `Role: ${myRoleInfo.name}`,
+      studentId: session.accessId,
+      studentName: playerName,
+      opponentName: oppName,
+      opponentIsLivePeer: mode === 'peer',
+      durationMs: Math.max(1000, Date.now() - startedAtRef.current),
+      turnsCompleted: myMsgs.length,
+      wordsSpoken,
+      completed: true,
+      completedAt: new Date().toISOString(),
+    });
+  }, [
+    phase,
+    onRecordSession,
+    messages,
+    myRole,
+    mode,
+    partnerRoleInfo.name,
+    room,
+    playerId,
+    scenario.title,
+    myRoleInfo.name,
+    session.accessId,
+    playerName,
+  ]);
+
   const handleCopyCode = async () => {
     if (!room) return;
     playSound('click');
@@ -508,6 +562,38 @@ export function RolePlayStudio({ session, onBackToHome }: RolePlayStudioProps) {
 
   const handleExitToLobby = () => {
     playSound('click');
+    if (phase === 'booth' && onRecordSession && sessionRecordedRef.current !== sessionIdRef.current) {
+      const myMsgs = messages.filter((m) => m.speaker === myRole && !m.isAi);
+      if (myMsgs.length > 0) {
+        sessionRecordedRef.current = sessionIdRef.current;
+        const wordsSpoken = myMsgs.reduce(
+          (sum, m) => sum + m.text.trim().split(/\s+/).filter(Boolean).length,
+          0,
+        );
+        const oppName =
+          mode === 'ai'
+            ? `${partnerRoleInfo.name} (AI)`
+            : room?.hostId === playerId
+              ? room?.guestName ?? partnerRoleInfo.name
+              : room?.hostName ?? partnerRoleInfo.name;
+        onRecordSession({
+          id: sessionIdRef.current,
+          section: 'roleplay',
+          ...(room?.code ? { roomCode: room.code } : {}),
+          title: scenario.title,
+          detailLabel: `Role: ${myRoleInfo.name}`,
+          studentId: session.accessId,
+          studentName: playerName,
+          opponentName: oppName,
+          opponentIsLivePeer: mode === 'peer',
+          durationMs: Math.max(1000, Date.now() - startedAtRef.current),
+          turnsCompleted: myMsgs.length,
+          wordsSpoken,
+          completed: false,
+          completedAt: new Date().toISOString(),
+        });
+      }
+    }
     stopRecording();
     if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
     setRoom(null);

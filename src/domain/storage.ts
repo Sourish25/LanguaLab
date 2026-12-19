@@ -212,6 +212,9 @@ export function loadWorkspaceState(): LoadStateResult {
     const loadedLiveBattleHistory = Array.isArray(parsed.liveBattleHistory)
       ? parsed.liveBattleHistory
       : [];
+    const loadedLiveArenaSessions = Array.isArray(parsed.liveArenaSessions)
+      ? parsed.liveArenaSessions
+      : [];
     return {
       state: {
         ...fallback,
@@ -233,6 +236,7 @@ export function loadWorkspaceState(): LoadStateResult {
         progressionDeadlines: loadedProgressionDeadlines,
         rewardedLeaderboardCycles: loadedRewardedLeaderboardCycles,
         liveBattleHistory: loadedLiveBattleHistory,
+        liveArenaSessions: loadedLiveArenaSessions,
         skillStats: {
           grammar: parsed.skillStats.grammar ?? fallback.skillStats.grammar,
           vocabulary: parsed.skillStats.vocabulary ?? fallback.skillStats.vocabulary,

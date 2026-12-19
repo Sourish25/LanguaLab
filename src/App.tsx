@@ -33,6 +33,7 @@ import {
   markAllTeacherMessagesRead,
   markTeacherMessageRead,
   recordAssessmentSubmission,
+  recordLiveArenaSession,
   recordLiveBattle,
   recordMistakeRetry,
   recordSpeakingAttempt,
@@ -104,6 +105,7 @@ import type {
   Assignment,
   Difficulty,
   LanguaLabState,
+  LiveArenaSessionRecord,
   LiveBattleRecord,
   MistakeRecord,
   Question,
@@ -937,6 +939,10 @@ export function App() {
     updateState((prev) => recordLiveBattle(prev, record));
   }, [updateState]);
 
+  const handleRecordLiveArenaSession = useCallback((record: LiveArenaSessionRecord) => {
+    updateState((prev) => recordLiveArenaSession(prev, record));
+  }, [updateState]);
+
   const handlePracticeTopic = (
     topicName: string,
     options?: { skill?: ActiveSkill; maxLevel?: 1 | 2 | 3 },
@@ -1229,6 +1235,7 @@ export function App() {
               accessIds={state.accessIds}
               battleHistory={state.liveBattleHistory ?? []}
               onRecordBattle={handleRecordLiveBattle}
+              onRecordArenaSession={handleRecordLiveArenaSession}
               onBackToHome={() => handleSelectStudentTab('home')}
             />
           ) : studentTab === 'skill' ? (

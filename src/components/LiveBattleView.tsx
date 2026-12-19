@@ -26,6 +26,7 @@ import { playSound } from '../domain/soundFx';
 import type {
   AccessCredential,
   BattleSkill,
+  LiveArenaSessionRecord,
   LiveBattleRecord,
   Question,
   UserSession,
@@ -47,6 +48,7 @@ export interface LiveBattleViewProps {
   accessIds: AccessCredential[];
   battleHistory: LiveBattleRecord[];
   onRecordBattle: (record: LiveBattleRecord) => void;
+  onRecordArenaSession?: (record: LiveArenaSessionRecord) => void;
   onBackToHome: () => void;
 }
 
@@ -81,6 +83,7 @@ export function LiveBattleView({
   accessIds,
   battleHistory,
   onRecordBattle,
+  onRecordArenaSession,
   onBackToHome,
 }: LiveBattleViewProps) {
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
@@ -730,7 +733,11 @@ export function LiveBattleView({
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {renderHubHeader()}
-        <RolePlayStudio session={session} onBackToHome={onBackToHome} />
+        <RolePlayStudio
+          session={session}
+          onRecordSession={onRecordArenaSession}
+          onBackToHome={onBackToHome}
+        />
       </section>
     );
   }
@@ -739,7 +746,11 @@ export function LiveBattleView({
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {renderHubHeader()}
-        <DebateStudio session={session} onBackToHome={onBackToHome} />
+        <DebateStudio
+          session={session}
+          onRecordSession={onRecordArenaSession}
+          onBackToHome={onBackToHome}
+        />
       </section>
     );
   }

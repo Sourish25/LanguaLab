@@ -43,7 +43,7 @@ import type {
   TeacherMessageKind,
   UserSession,
 } from '../types/domain';
-import { ArrowLeftIcon, AssessmentsIcon, SkillIcon } from './Icons';
+import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, SkillIcon } from './Icons';
 
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
@@ -54,7 +54,7 @@ export interface TeacherStudentReportsPanelProps {
   onRemoveTeacherMessage: (messageId: string) => void;
 }
 
-type DetailSection = AllSkill | 'assignments';
+type DetailSection = AllSkill | 'assignments' | 'live-battle';
 type QuestionStatusFilter = 'all' | 'correct' | 'wrong' | 'pending' | 'cleared';
 
 const QUESTION_STATUS_LABELS: Record<QuestionStatusFilter, string> = {
@@ -729,7 +729,7 @@ export function TeacherStudentReportsPanel({
     activeDetailSection === 'reading';
 
   const activeSkillCard =
-    activeDetailSection !== 'assignments'
+    activeDetailSection !== 'assignments' && activeDetailSection !== 'live-battle'
       ? selectedStudent.skillLevels.find((sk) => sk.skill === activeDetailSection)
       : undefined;
 
@@ -847,6 +847,62 @@ export function TeacherStudentReportsPanel({
     activeDetailSection === 'speaking'
       ? computeSpeakingAnalytics(selectedStudentScoped)
       : null;
+
+  // Merge Live Battle Duels (liveBattleHistory) + Role Play & Debates (liveArenaSessions)
+  const studentLiveBattleEntries = (() => {
+    const sid = normalizeAccessId(selectedStudent.studentId);
+    const duels = (state.liveBattleHistory ?? [])
+      .filter((b) => !b.studentId || normalizeAccessId(b.studentId) === sid)
+      .map((b) => ({
+        id: b.id,
+        section: 'duel' as const,
+        sectionLabel: 'Duel',
+        title: `${b.skill.charAt(0).toUpperCase()}${b.skill.slice(1)} (${b.playerScore}/${b.totalQuestions} vs ${b.opponentScore}/${b.totalQuestions})`,
+        detailLabel: b.outcome === 'win' ? 'Victory' : b.outcome === 'loss' ? 'Defeat' : 'Draw',
+        opponentName: b.opponentName,
+        isLivePeer: b.opponentIsLivePeer,
+        durationMs: b.playerTotalMs,
+        metricsLabel: `${b.playerScore}/${b.totalQuestions} correct`,
+        roomCode: b.roomCode,
+        completed: true,
+        completedAt: b.completedAt,
+      }));
+
+    const arena = (state.liveArenaSessions ?? [])
+      .filter((s) => !s.studentId || normalizeAccessId(s.studentId) === sid)
+      .map((s) => ({
+        id: s.id,
+        section: s.section,
+        sectionLabel: s.section === 'roleplay' ? 'Role Play' : s.section === 'debate' ? 'Debate' : 'Duel',
+        title: s.title,
+        detailLabel: s.detailLabel,
+        opponentName: s.opponentName,
+        isLivePeer: s.opponentIsLivePeer,
+        durationMs: s.durationMs,
+        metricsLabel:
+          s.section === 'debate'
+            ? `${s.turnsCompleted} rounds · ${s.wordsSpoken ?? 0} words · ${s.discourseMarkersCount ?? 0} markers`
+            : `${s.turnsCompleted} turns · ${s.wordsSpoken ?? 0} words`,
+        roomCode: s.roomCode ?? '—',
+        completed: s.completed,
+        completedAt: s.completedAt,
+      }));
+
+    return [...duels, ...arena].sort(
+      (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),
+    );
+  })();
+
+  const liveBattleSectionTotals = {
+    duel: studentLiveBattleEntries.filter((e) => e.section === 'duel'),
+    roleplay: studentLiveBattleEntries.filter((e) => e.section === 'roleplay'),
+    debate: studentLiveBattleEntries.filter((e) => e.section === 'debate'),
+  };
+  const liveDuelMs = liveBattleSectionTotals.duel.reduce((sum, e) => sum + e.durationMs, 0);
+  const liveRolePlayMs = liveBattleSectionTotals.roleplay.reduce((sum, e) => sum + e.durationMs, 0);
+  const liveDebateMs = liveBattleSectionTotals.debate.reduce((sum, e) => sum + e.durationMs, 0);
+  const liveBattleTotalMs = liveDuelMs + liveRolePlayMs + liveDebateMs;
+  const liveBattleDenom = Math.max(1, liveBattleTotalMs);
 
   const visibleWritingSubs = studentWritingSubs.filter((s) => {
     const diff = writingPromptDifficultyMap.get(s.promptId) ?? 'easy';
@@ -1238,7 +1294,26 @@ export function TeacherStudentReportsPanel({
           })}
         </div>
 
-        <div className="student-assignments-btn-wrap">
+        <div className="student-assignments-btn-wrap" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`student-detail-tab-btn is-assignments-btn ${
+              activeDetailSection === 'live-battle' ? 'is-active' : ''
+            }`}
+            aria-pressed={activeDetailSection === 'live-battle'}
+            onClick={() => {
+              playSound('click');
+              setActiveDetailSection('live-battle');
+            }}
+          >
+            <BattleIcon size={16} />
+            <span>Live Battle</span>
+            <span className="student-detail-tab-badge">
+              {studentLiveBattleEntries.length > 0
+                ? formatDurationLabel(liveBattleTotalMs)
+                : '0'}
+            </span>
+          </button>
           <button
             type="button"
             className={`student-detail-tab-btn is-assignments-btn ${
@@ -2011,6 +2086,136 @@ export function TeacherStudentReportsPanel({
               ))
             )}
           </div>
+        </section>
+      )}
+
+      {activeDetailSection === 'live-battle' && (
+        <section
+          aria-label={`Live Battle activity for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <article className="bento-card" style={{ gap: '16px' }}>
+            <div className="section-header-row" style={{ marginBottom: 0 }}>
+              <div>
+                <h3 style={{ fontSize: '1.15rem', margin: 0 }}>
+                  Live Battle Time Breakdown
+                </h3>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
+                  Time spent by {selectedStudent.displayName} across Duels, Role Play, and Debates.
+                </p>
+              </div>
+              <span className="teacher-skill-count-pill">
+                Total: {formatDurationLabel(liveBattleTotalMs)} ({studentLiveBattleEntries.length}{' '}
+                {studentLiveBattleEntries.length === 1 ? 'session' : 'sessions'})
+              </span>
+            </div>
+
+            <div className="teacher-live-split-grid">
+              <div className="teacher-live-stat-card is-duel">
+                <span className="muted-copy">Duel (5 MCQs)</span>
+                <strong>{formatDurationLabel(liveDuelMs)}</strong>
+                <span className="teacher-live-sub">
+                  {liveBattleSectionTotals.duel.length}{' '}
+                  {liveBattleSectionTotals.duel.length === 1 ? 'duel' : 'duels'}
+                </span>
+              </div>
+              <div className="teacher-live-stat-card is-roleplay">
+                <span className="muted-copy">Role Play</span>
+                <strong>{formatDurationLabel(liveRolePlayMs)}</strong>
+                <span className="teacher-live-sub">
+                  {liveBattleSectionTotals.roleplay.length}{' '}
+                  {liveBattleSectionTotals.roleplay.length === 1 ? 'session' : 'sessions'}
+                </span>
+              </div>
+              <div className="teacher-live-stat-card is-debate">
+                <span className="muted-copy">Debate</span>
+                <strong>{formatDurationLabel(liveDebateMs)}</strong>
+                <span className="teacher-live-sub">
+                  {liveBattleSectionTotals.debate.length}{' '}
+                  {liveBattleSectionTotals.debate.length === 1 ? 'debate' : 'debates'}
+                </span>
+              </div>
+            </div>
+
+            {liveBattleTotalMs > 0 && (
+              <div className="teacher-live-time-bar" role="presentation">
+                <div
+                  className="teacher-live-bar-seg is-duel"
+                  style={{ width: `${(liveDuelMs / liveBattleDenom) * 100}%` }}
+                />
+                <div
+                  className="teacher-live-bar-seg is-roleplay"
+                  style={{ width: `${(liveRolePlayMs / liveBattleDenom) * 100}%` }}
+                />
+                <div
+                  className="teacher-live-bar-seg is-debate"
+                  style={{ width: `${(liveDebateMs / liveBattleDenom) * 100}%` }}
+                />
+              </div>
+            )}
+          </article>
+
+          <article className="bento-card" style={{ gap: '12px' }}>
+            <h3 style={{ fontSize: '1.05rem', margin: 0 }}>Session History</h3>
+            {studentLiveBattleEntries.length === 0 ? (
+              <div className="empty-state-box">
+                <p className="muted-copy">
+                  No Live Battle duels, role plays, or debates recorded for {selectedStudent.displayName} yet.
+                </p>
+              </div>
+            ) : (
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Section</th>
+                      <th>Activity / Topic</th>
+                      <th>Role / Result</th>
+                      <th>Opponent</th>
+                      <th>Details</th>
+                      <th>Time Spent</th>
+                      <th>Room</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {studentLiveBattleEntries.map((entry) => (
+                      <tr key={entry.id}>
+                        <td>
+                          <span
+                            className={`status-tag teacher-section-tag is-${entry.section}`}
+                          >
+                            {entry.sectionLabel}
+                          </span>
+                        </td>
+                        <td>{entry.title}</td>
+                        <td>
+                          {entry.detailLabel}
+                          {!entry.completed && ' (Partial)'}
+                        </td>
+                        <td>
+                          {entry.opponentName}
+                          <span className="muted-copy" style={{ display: 'block', fontSize: '0.76rem' }}>
+                            {entry.isLivePeer ? 'Live Peer' : 'AI Opponent'}
+                          </span>
+                        </td>
+                        <td>{entry.metricsLabel}</td>
+                        <td
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontVariantNumeric: 'tabular-nums',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {formatTimerClock(entry.durationMs)} ({formatDurationLabel(entry.durationMs)})
+                        </td>
+                        <td style={{ fontFamily: 'var(--font-mono)' }}>{entry.roomCode}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </article>
         </section>
       )}
 

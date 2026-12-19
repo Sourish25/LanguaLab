@@ -21,6 +21,26 @@ export type StudentTab =
 
 export type BattleSkill = 'vocabulary' | 'grammar' | 'reading';
 
+export type LiveArenaSection = 'duel' | 'roleplay' | 'debate';
+
+export interface LiveArenaSessionRecord {
+  id: string;
+  section: LiveArenaSection;
+  roomCode?: string;
+  title: string;
+  detailLabel: string;
+  studentId?: string;
+  studentName: string;
+  opponentName: string;
+  opponentIsLivePeer: boolean;
+  durationMs: number;
+  turnsCompleted: number;
+  wordsSpoken?: number;
+  discourseMarkersCount?: number;
+  completed: boolean;
+  completedAt: string;
+}
+
 export interface LiveBattleRecord {
   id: string;
   roomCode: string;
@@ -387,6 +407,7 @@ export interface LanguaLabState {
   progressionDeadlines?: ProgressionDeadline[];
   rewardedLeaderboardCycles?: string[];
   liveBattleHistory?: LiveBattleRecord[];
+  liveArenaSessions?: LiveArenaSessionRecord[];
 }
 
 export interface SkillLevelReport {

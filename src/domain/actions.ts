@@ -23,6 +23,7 @@ import type {
   Assignment,
   Difficulty,
   LanguaLabState,
+  LiveArenaSessionRecord,
   LiveBattleRecord,
   MistakeRecord,
   ProgressionDeadline,
@@ -1207,5 +1208,19 @@ export function recordLiveBattle(
   return {
     ...state,
     liveBattleHistory: [record, ...existing].slice(0, 100),
+  };
+}
+
+export function recordLiveArenaSession(
+  state: LanguaLabState,
+  record: LiveArenaSessionRecord,
+): LanguaLabState {
+  const existing = state.liveArenaSessions ?? [];
+  if (existing.some((r) => r.id === record.id)) {
+    return state;
+  }
+  return {
+    ...state,
+    liveArenaSessions: [record, ...existing].slice(0, 200),
   };
 }

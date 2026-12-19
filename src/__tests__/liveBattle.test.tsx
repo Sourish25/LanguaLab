@@ -10,8 +10,9 @@ import {
   saveLiveBattleRoom,
 } from '../domain/liveBattle';
 import { LiveBattleView } from '../components/LiveBattleView';
+import { TeacherStudentReportsPanel } from '../components/TeacherStudentReportsPanel';
+import { DEMO_STUDENT_ID, DEMO_TEACHER_ID } from '../domain/accessIds';
 import { saveSession } from '../domain/storage';
-import { DEMO_STUDENT_ID } from '../domain/accessIds';
 import App from '../App';
 
 describe('Live Battle Practice', () => {
@@ -343,5 +344,99 @@ describe('Live Battle Practice', () => {
     expect(screen.getByText(/Full Debate Transcript/i)).toBeInTheDocument();
     expect(screen.getByText(/Discourse Markers/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Flip Stance & Argue Support Ban/i })).toBeInTheDocument();
+  });
+
+  it('shows teachers time spent per student broken down by Duel, Role Play, and Debate', () => {
+    const state = createInitialState();
+    state.liveBattleHistory = [
+      {
+        id: 'btl-test-1',
+        roomCode: 'LL-ABCD',
+        mode: 'code',
+        skill: 'grammar',
+        studentId: DEMO_STUDENT_ID,
+        studentName: 'Demo Student',
+        opponentName: 'Riya Sharma (AI)',
+        opponentIsLivePeer: false,
+        playerScore: 4,
+        opponentScore: 3,
+        totalQuestions: 5,
+        playerTotalMs: 45_000,
+        opponentTotalMs: 52_000,
+        outcome: 'win',
+        completedAt: '2026-06-15T10:00:00.000Z',
+      },
+    ];
+    state.liveArenaSessions = [
+      {
+        id: 'rp-test-1',
+        section: 'roleplay',
+        roomCode: 'RP-1234',
+        title: 'Ordering at a Busy Cafe',
+        detailLabel: 'Role: Customer',
+        studentId: DEMO_STUDENT_ID,
+        studentName: 'Demo Student',
+        opponentName: 'Barista (AI)',
+        opponentIsLivePeer: false,
+        durationMs: 120_000,
+        turnsCompleted: 3,
+        wordsSpoken: 42,
+        completed: true,
+        completedAt: '2026-06-15T11:00:00.000Z',
+      },
+      {
+        id: 'db-test-1',
+        section: 'debate',
+        roomCode: 'DB-5678',
+        title: 'Schools should ban smartphones during the entire school day.',
+        detailLabel: 'AGAINST (Oppose Ban)',
+        studentId: DEMO_STUDENT_ID,
+        studentName: 'Demo Student',
+        opponentName: 'Proposition (AI)',
+        opponentIsLivePeer: false,
+        durationMs: 180_000,
+        turnsCompleted: 3,
+        wordsSpoken: 75,
+        discourseMarkersCount: 4,
+        completed: true,
+        completedAt: '2026-06-15T12:00:00.000Z',
+      },
+    ];
+
+    render(
+      <TeacherStudentReportsPanel
+        state={state}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Teacher',
+          signedInAt: new Date().toISOString(),
+        }}
+        searchQuery=""
+        onSendTeacherMessage={vi.fn()}
+        onSendTeacherAnnouncement={vi.fn(() => 1)}
+        onRemoveTeacherMessage={vi.fn()}
+      />,
+    );
+
+    // Click Demo Student to inspect detail tabs
+    fireEvent.click(screen.getByRole('button', { name: /Demo Student/i }));
+
+    // Open the Live Battle detail section
+    fireEvent.click(screen.getByRole('button', { name: /Live Battle/i }));
+
+    const section = screen.getByLabelText(/Live Battle activity for STU-00001-1-1/i);
+    expect(section.textContent).toContain('Live Battle Time Breakdown');
+    expect(section.textContent).toContain('Duel (5 MCQs)');
+    expect(section.textContent).toContain('45s');
+    expect(section.textContent).toContain('Role Play');
+    expect(section.textContent).toContain('2m 0s');
+    expect(section.textContent).toContain('Debate');
+    expect(section.textContent).toContain('3m 0s');
+    expect(section.textContent).toContain('Ordering at a Busy Cafe');
+    expect(section.textContent).toContain('Schools should ban smartphones');
+    expect(section.textContent).toContain('4 markers');
   });
 });

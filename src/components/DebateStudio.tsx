@@ -5,7 +5,7 @@ import {
   type DebateTopic,
 } from '../data/debateTopics';
 import { playSound } from '../domain/soundFx';
-import type { UserSession } from '../types/domain';
+import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
 import {
   CopyIcon,
   SpeakingIcon,
@@ -14,6 +14,7 @@ import {
 
 export interface DebateStudioProps {
   session: UserSession;
+  onRecordSession?: (record: LiveArenaSessionRecord) => void;
   onBackToHome: () => void;
 }
 
@@ -137,7 +138,7 @@ function speakLine(text: string): void {
   }
 }
 
-export function DebateStudio({ session, onBackToHome }: DebateStudioProps) {
+export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateStudioProps) {
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
@@ -165,6 +166,8 @@ export function DebateStudio({ session, onBackToHome }: DebateStudioProps) {
   const audioChunksRef = useRef<Blob[]>([]);
   const activeCodeRef = useRef<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const sessionRecordedRef = useRef<string | null>(null);
+  const sessionIdRef = useRef<string>(`db-${Date.now()}`);
 
   activeCodeRef.current = room?.code ?? null;
 
@@ -326,6 +329,8 @@ export function DebateStudio({ session, onBackToHome }: DebateStudioProps) {
     setLatestAudioUrl(null);
     setMicNotice(null);
     startedAtRef.current = Date.now();
+    sessionRecordedRef.current = null;
+    sessionIdRef.current = `db-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setElapsedMs(0);
     setPhase('stage');
   };
@@ -499,6 +504,58 @@ export function DebateStudio({ session, onBackToHome }: DebateStudioProps) {
     }
   };
 
+  // Persist completed Debate session for Teacher monitoring
+  useEffect(() => {
+    if (phase !== 'summary' || !onRecordSession) return;
+    if (sessionRecordedRef.current === sessionIdRef.current) return;
+    sessionRecordedRef.current = sessionIdRef.current;
+
+    const mine = messages.filter((m) => m.speaker === myStance && !m.isAi);
+    const wordsSpoken = mine.reduce((sum, m) => sum + countWords(m.text), 0);
+    const combinedLower = mine.map((m) => m.text.toLowerCase()).join(' ');
+    const discourseMarkersCount = DEBATE_DISCOURSE_MARKERS.filter((mk) =>
+      combinedLower.includes(mk),
+    ).length;
+    const oppName =
+      mode === 'ai'
+        ? `${opponentStance === 'for' ? 'Proposition' : 'Opposition'} (AI)`
+        : room?.hostId === playerId
+          ? room?.guestName ?? oppStanceLabel
+          : room?.hostName ?? oppStanceLabel;
+
+    onRecordSession({
+      id: sessionIdRef.current,
+      section: 'debate',
+      ...(room?.code ? { roomCode: room.code } : {}),
+      title: topic.motion,
+      detailLabel: `${myStance.toUpperCase()} (${myStanceLabel})`,
+      studentId: session.accessId,
+      studentName: playerName,
+      opponentName: oppName,
+      opponentIsLivePeer: mode === 'peer',
+      durationMs: Math.max(1000, Date.now() - startedAtRef.current),
+      turnsCompleted: mine.length,
+      wordsSpoken,
+      discourseMarkersCount,
+      completed: true,
+      completedAt: new Date().toISOString(),
+    });
+  }, [
+    phase,
+    onRecordSession,
+    messages,
+    myStance,
+    mode,
+    opponentStance,
+    oppStanceLabel,
+    room,
+    playerId,
+    topic.motion,
+    myStanceLabel,
+    session.accessId,
+    playerName,
+  ]);
+
   const handleCopyCode = async () => {
     if (!room) return;
     playSound('click');
@@ -513,6 +570,40 @@ export function DebateStudio({ session, onBackToHome }: DebateStudioProps) {
 
   const handleExitToLobby = () => {
     playSound('click');
+    if (phase === 'stage' && onRecordSession && sessionRecordedRef.current !== sessionIdRef.current) {
+      const mine = messages.filter((m) => m.speaker === myStance && !m.isAi);
+      if (mine.length > 0) {
+        sessionRecordedRef.current = sessionIdRef.current;
+        const wordsSpoken = mine.reduce((sum, m) => sum + countWords(m.text), 0);
+        const combinedLower = mine.map((m) => m.text.toLowerCase()).join(' ');
+        const discourseMarkersCount = DEBATE_DISCOURSE_MARKERS.filter((mk) =>
+          combinedLower.includes(mk),
+        ).length;
+        const oppName =
+          mode === 'ai'
+            ? `${opponentStance === 'for' ? 'Proposition' : 'Opposition'} (AI)`
+            : room?.hostId === playerId
+              ? room?.guestName ?? oppStanceLabel
+              : room?.hostName ?? oppStanceLabel;
+        onRecordSession({
+          id: sessionIdRef.current,
+          section: 'debate',
+          ...(room?.code ? { roomCode: room.code } : {}),
+          title: topic.motion,
+          detailLabel: `${myStance.toUpperCase()} (${myStanceLabel})`,
+          studentId: session.accessId,
+          studentName: playerName,
+          opponentName: oppName,
+          opponentIsLivePeer: mode === 'peer',
+          durationMs: Math.max(1000, Date.now() - startedAtRef.current),
+          turnsCompleted: mine.length,
+          wordsSpoken,
+          discourseMarkersCount,
+          completed: false,
+          completedAt: new Date().toISOString(),
+        });
+      }
+    }
     stopRecording();
     if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
     setRoom(null);
