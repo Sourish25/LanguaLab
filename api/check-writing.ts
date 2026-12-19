@@ -2,8 +2,18 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-const DEFAULT_MODEL = 'gemini-3-flash-preview';
+const DEFAULT_MODEL = 'gemma-4-31b-it';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const MAX_ESSAY_CHARS = 12000;
+
+function parseJsonResponse(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}') as Record<string, unknown>;
+}
 
 interface CheckWritingBody {
   topic?: unknown;
@@ -83,7 +93,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Essay text exceeds the maximum allowed length.' });
   }
 
-  const model = (process.env.GEMINI_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const primaryModel = (process.env.GEMINI_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const candidateModels = primaryModel === FALLBACK_MODEL ? [primaryModel] : [primaryModel, FALLBACK_MODEL];
+
+  const responseSchema = {
+    type: Type.OBJECT,
+    properties: {
+      overallScore: { type: Type.INTEGER },
+      grammarScore: { type: Type.INTEGER },
+      vocabularyScore: { type: Type.INTEGER },
+      coherenceScore: { type: Type.INTEGER },
+      relevanceScore: { type: Type.INTEGER },
+      summary: { type: Type.STRING },
+      strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+      improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
+      corrections: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            original: { type: Type.STRING },
+            suggestion: { type: Type.STRING },
+            reason: { type: Type.STRING },
+          },
+          required: ['original', 'suggestion', 'reason'],
+        },
+      },
+    },
+    required: [
+      'overallScore',
+      'grammarScore',
+      'vocabularyScore',
+      'coherenceScore',
+      'relevanceScore',
+      'summary',
+      'strengths',
+      'improvements',
+      'corrections',
+    ],
+  };
 
   const prompt = [
     'You are an English writing evaluator for LanguaLab.',
@@ -99,52 +147,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const result = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            overallScore: { type: Type.INTEGER },
-            grammarScore: { type: Type.INTEGER },
-            vocabularyScore: { type: Type.INTEGER },
-            coherenceScore: { type: Type.INTEGER },
-            relevanceScore: { type: Type.INTEGER },
-            summary: { type: Type.STRING },
-            strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-            improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
-            corrections: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  original: { type: Type.STRING },
-                  suggestion: { type: Type.STRING },
-                  reason: { type: Type.STRING },
-                },
-                required: ['original', 'suggestion', 'reason'],
-              },
-            },
-          },
-          required: [
-            'overallScore',
-            'grammarScore',
-            'vocabularyScore',
-            'coherenceScore',
-            'relevanceScore',
-            'summary',
-            'strengths',
-            'improvements',
-            'corrections',
-          ],
-        },
-      },
-    });
+    let usedModel = primaryModel;
+    let rawText = '';
+    let lastError: unknown = null;
 
-    const parsed = JSON.parse(result.text ?? '{}') as Record<string, unknown>;
+    for (const modelId of candidateModels) {
+      try {
+        // gemini-3.5-flash-lite rejects/ignores custom sampling parameters like temperature.
+        const isLite = modelId.includes('flash-lite');
+        const result = await ai.models.generateContent({
+          model: modelId,
+          contents: prompt,
+          config: {
+            ...(isLite ? {} : { temperature: 0.2 }),
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
+        });
+        rawText = result.text ?? '';
+        usedModel = modelId;
+        lastError = null;
+        break;
+      } catch (err: unknown) {
+        lastError = err;
+      }
+    }
+
+    if (lastError) {
+      throw lastError;
+    }
+
+    const parsed = parseJsonResponse(rawText);
     const rawCorrections = Array.isArray(parsed.corrections) ? parsed.corrections : [];
     const corrections = rawCorrections
       .map((item) => {
@@ -172,7 +205,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       strengths: toStringArray(parsed.strengths, 4),
       improvements: toStringArray(parsed.improvements, 4),
       corrections,
-      model,
+      model: usedModel,
       checkedAt: new Date().toISOString(),
     };
 
