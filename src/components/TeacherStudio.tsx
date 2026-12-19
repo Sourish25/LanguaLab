@@ -58,6 +58,7 @@ import {
   CloseIcon,
   SkillIcon,
 } from './Icons';
+import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 
@@ -4310,6 +4311,15 @@ export function TeacherStudio({
               onRemoveTeacherMessage={onRemoveTeacherMessage}
             />
           </div>
+        )}
+
+        {activeTab === 'leaderboard' && (
+          <LeaderboardView
+            state={state}
+            teacherId={currentTeacherId}
+            searchQuery={searchQuery}
+            onBackToHome={() => onChangeTab('home')}
+          />
         )}
       </section>
 

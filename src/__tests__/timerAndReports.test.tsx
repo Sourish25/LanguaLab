@@ -403,7 +403,7 @@ describe('Question Timers, Per-Question Student Timing Reports & Teacher Remarks
       vi.advanceTimersByTime(3200);
     });
     fireEvent.click(screen.getAllByRole('radio')[q.correctIndex]);
-    fireEvent.click(screen.getByRole('button', { name: /Verify Answer/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Finish Clearance Session/i }));
     expect(screen.getByTestId('question-timer')).toHaveTextContent('Timer: 00:03');
     unmount();
     vi.useRealTimers();

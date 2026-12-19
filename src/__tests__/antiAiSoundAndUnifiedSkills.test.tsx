@@ -57,6 +57,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
       'Mistakes',
       'Practice Again',
       'Assignments',
+      'Leaderboard',
     ]);
     expect(within(studentNav).queryByRole('button', { name: /Writing/i })).not.toBeInTheDocument();
     expect(within(studentNav).queryByRole('button', { name: /Speaking/i })).not.toBeInTheDocument();
@@ -372,6 +373,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
       'Assigned Students',
       'Assignment',
       'Question Bank',
+      'Leaderboard',
     ]);
 
     await user.click(within(teacherNav).getByRole('button', { name: /Question Bank/i }));

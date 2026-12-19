@@ -13,6 +13,7 @@ export type StudentTab =
   | 'mistakes'
   | 'practice-again'
   | 'assessments'
+  | 'leaderboard'
   | 'skill'
   | 'writing'
   | 'speaking';
@@ -24,7 +25,8 @@ export type TeacherTab =
   | 'author'
   | 'upload'
   | 'bank'
-  | 'students';
+  | 'students'
+  | 'leaderboard';
 
 export type TeacherMessageKind = 'remark' | 'warning' | 'announcement';
 
@@ -361,6 +363,7 @@ export interface LanguaLabState {
   speakingParagraphs: SpeakingParagraph[];
   speakingAttempts: SpeakingAttempt[];
   progressionDeadlines?: ProgressionDeadline[];
+  rewardedLeaderboardCycles?: string[];
 }
 
 export interface SkillLevelReport {

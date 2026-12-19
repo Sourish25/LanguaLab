@@ -1,0 +1,238 @@
+import { useEffect, useRef } from 'react';
+
+type LetterTone = 'neutral' | 'lime' | 'orange';
+
+interface LetterSpec {
+  char: string;
+  x: number;
+  y: number;
+  size: number;
+  baseZ: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  tone: LetterTone;
+  floatDelay: number;
+  floatDuration: number;
+  floatAmp: number;
+  opacity: number;
+}
+
+// Hand-balanced layout placing all 26 English letters around the login card
+// so the field wraps naturally around the viewport without crowding the form.
+const LETTER_SPECS: readonly LetterSpec[] = [
+  // Left field
+  { char: 'A', x: 7, y: 20, size: 7.2, baseZ: -20, rotX: 14, rotY: 22, rotZ: -12, tone: 'lime', floatDelay: 0.0, floatDuration: 9.5, floatAmp: 9, opacity: 0.85 },
+  { char: 'B', x: 18, y: 31, size: 4.8, baseZ: -80, rotX: -10, rotY: 18, rotZ: 9, tone: 'neutral', floatDelay: 1.4, floatDuration: 11.2, floatAmp: 7, opacity: 0.62 },
+  { char: 'C', x: 9, y: 45, size: 5.8, baseZ: -40, rotX: 18, rotY: 26, rotZ: -6, tone: 'neutral', floatDelay: 2.3, floatDuration: 10.4, floatAmp: 10, opacity: 0.72 },
+  { char: 'D', x: 24, y: 54, size: 4.2, baseZ: -110, rotX: -14, rotY: 12, rotZ: 14, tone: 'orange', floatDelay: 0.8, floatDuration: 12.1, floatAmp: 6, opacity: 0.56 },
+  { char: 'E', x: 6, y: 71, size: 6.8, baseZ: -10, rotX: 12, rotY: 20, rotZ: -14, tone: 'neutral', floatDelay: 3.1, floatDuration: 9.8, floatAmp: 9, opacity: 0.78 },
+  { char: 'F', x: 19, y: 81, size: 5.2, baseZ: -60, rotX: -16, rotY: 24, rotZ: 11, tone: 'lime', floatDelay: 1.9, floatDuration: 11.6, floatAmp: 8, opacity: 0.68 },
+  { char: 'G', x: 28, y: 20, size: 4.5, baseZ: -95, rotX: 20, rotY: 14, rotZ: -8, tone: 'neutral', floatDelay: 4.0, floatDuration: 12.8, floatAmp: 7, opacity: 0.54 },
+  { char: 'H', x: 15, y: 61, size: 4.0, baseZ: -120, rotX: 8, rotY: 22, rotZ: 6, tone: 'neutral', floatDelay: 2.7, floatDuration: 13.0, floatAmp: 6, opacity: 0.5 },
+  { char: 'I', x: 27, y: 72, size: 4.4, baseZ: -105, rotX: -12, rotY: 16, rotZ: -10, tone: 'neutral', floatDelay: 0.5, floatDuration: 10.9, floatAmp: 7, opacity: 0.52 },
+  { char: 'J', x: 4, y: 90, size: 4.7, baseZ: -65, rotX: 15, rotY: 19, rotZ: 15, tone: 'orange', floatDelay: 3.6, floatDuration: 11.4, floatAmp: 8, opacity: 0.6 },
+  { char: 'K', x: 26, y: 39, size: 3.9, baseZ: -130, rotX: -18, rotY: 20, rotZ: -11, tone: 'neutral', floatDelay: 1.1, floatDuration: 12.5, floatAmp: 6, opacity: 0.46 },
+  { char: 'L', x: 31, y: 89, size: 5.0, baseZ: -70, rotX: 10, rotY: 15, rotZ: -7, tone: 'neutral', floatDelay: 2.1, floatDuration: 10.1, floatAmp: 8, opacity: 0.6 },
+
+  // Center-edge upper & lower accents (peeking above/below the card)
+  { char: 'M', x: 41, y: 12, size: 4.9, baseZ: -85, rotX: 18, rotY: -12, rotZ: 8, tone: 'neutral', floatDelay: 1.6, floatDuration: 11.8, floatAmp: 7, opacity: 0.55 },
+  { char: 'N', x: 56, y: 11, size: 4.6, baseZ: -95, rotX: 16, rotY: 10, rotZ: -10, tone: 'orange', floatDelay: 3.3, floatDuration: 12.2, floatAmp: 6, opacity: 0.54 },
+  { char: 'O', x: 45, y: 92, size: 5.1, baseZ: -75, rotX: -18, rotY: 14, rotZ: 6, tone: 'lime', floatDelay: 0.4, floatDuration: 10.7, floatAmp: 7, opacity: 0.6 },
+  { char: 'P', x: 60, y: 90, size: 4.6, baseZ: -90, rotX: -15, rotY: -18, rotZ: -9, tone: 'neutral', floatDelay: 2.9, floatDuration: 11.9, floatAmp: 6, opacity: 0.52 },
+
+  // Right field
+  { char: 'Q', x: 72, y: 20, size: 4.5, baseZ: -95, rotX: 16, rotY: -16, rotZ: 10, tone: 'neutral', floatDelay: 1.2, floatDuration: 12.4, floatAmp: 7, opacity: 0.54 },
+  { char: 'R', x: 84, y: 18, size: 6.4, baseZ: -30, rotX: 12, rotY: -24, rotZ: 11, tone: 'orange', floatDelay: 2.5, floatDuration: 10.0, floatAmp: 9, opacity: 0.78 },
+  { char: 'S', x: 93, y: 31, size: 7.0, baseZ: -15, rotX: -10, rotY: -22, rotZ: -13, tone: 'neutral', floatDelay: 0.7, floatDuration: 9.7, floatAmp: 10, opacity: 0.82 },
+  { char: 'T', x: 76, y: 38, size: 4.1, baseZ: -125, rotX: 18, rotY: -14, rotZ: 7, tone: 'neutral', floatDelay: 3.8, floatDuration: 12.9, floatAmp: 6, opacity: 0.48 },
+  { char: 'U', x: 87, y: 50, size: 5.7, baseZ: -45, rotX: -14, rotY: -25, rotZ: 12, tone: 'lime', floatDelay: 1.8, floatDuration: 10.5, floatAmp: 9, opacity: 0.74 },
+  { char: 'V', x: 74, y: 59, size: 4.3, baseZ: -115, rotX: 14, rotY: -18, rotZ: -14, tone: 'neutral', floatDelay: 2.8, floatDuration: 11.7, floatAmp: 6, opacity: 0.52 },
+  { char: 'W', x: 91, y: 69, size: 6.6, baseZ: -20, rotX: 12, rotY: -22, rotZ: 10, tone: 'neutral', floatDelay: 0.3, floatDuration: 9.6, floatAmp: 9, opacity: 0.78 },
+  { char: 'X', x: 79, y: 79, size: 5.3, baseZ: -60, rotX: -16, rotY: -20, rotZ: -8, tone: 'orange', floatDelay: 3.5, floatDuration: 11.1, floatAmp: 8, opacity: 0.66 },
+  { char: 'Y', x: 70, y: 89, size: 4.4, baseZ: -100, rotX: 10, rotY: -16, rotZ: 13, tone: 'neutral', floatDelay: 1.5, floatDuration: 12.3, floatAmp: 7, opacity: 0.54 },
+  { char: 'Z', x: 93, y: 88, size: 5.9, baseZ: -35, rotX: -12, rotY: -24, rotZ: -11, tone: 'lime', floatDelay: 2.2, floatDuration: 10.3, floatAmp: 8, opacity: 0.76 },
+];
+
+const INFLUENCE_RADIUS_PX = 250;
+
+function smoothstep(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped * clamped * (3 - 2 * clamped);
+}
+
+export function LoginLettersBackdrop() {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const slotRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const rafRef = useRef<number | null>(null);
+  const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+
+  useEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const resetLetters = () => {
+      layer.style.setProperty('--stage-rx', '0deg');
+      layer.style.setProperty('--stage-ry', '0deg');
+      for (let i = 0; i < slotRefs.current.length; i++) {
+        const el = slotRefs.current[i];
+        if (!el) continue;
+        el.style.setProperty('--lift-y', '0px');
+        el.style.setProperty('--lift-z', '0px');
+        el.style.setProperty('--lift-scale', '1');
+        el.style.setProperty('--tilt-x', '0deg');
+        el.style.setProperty('--tilt-y', '0deg');
+        el.style.setProperty('--glow', '0');
+        el.removeAttribute('data-near');
+      }
+    };
+
+    const applyFrame = () => {
+      rafRef.current = null;
+      const pointer = pointerRef.current;
+      if (!pointer.active) {
+        resetLetters();
+        return;
+      }
+
+      const rect = layer.getBoundingClientRect();
+      const width = rect.width || window.innerWidth || 1;
+      const height = rect.height || window.innerHeight || 1;
+
+      const normX = ((pointer.x - rect.left) / width - 0.5) * 2;
+      const normY = ((pointer.y - rect.top) / height - 0.5) * 2;
+      layer.style.setProperty('--stage-ry', `${(normX * 2.2).toFixed(2)}deg`);
+      layer.style.setProperty('--stage-rx', `${(-normY * 2.2).toFixed(2)}deg`);
+
+      const radius = Math.max(190, Math.min(INFLUENCE_RADIUS_PX, width * 0.24));
+
+      for (let i = 0; i < LETTER_SPECS.length; i++) {
+        const el = slotRefs.current[i];
+        if (!el) continue;
+        const spec = LETTER_SPECS[i];
+        const cx = rect.left + (spec.x / 100) * width;
+        const cy = rect.top + (spec.y / 100) * height;
+        const dx = pointer.x - cx;
+        const dy = pointer.y - cy;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist >= radius) {
+          el.style.setProperty('--lift-y', '0px');
+          el.style.setProperty('--lift-z', '0px');
+          el.style.setProperty('--lift-scale', '1');
+          el.style.setProperty('--tilt-x', '0deg');
+          el.style.setProperty('--tilt-y', '0deg');
+          el.style.setProperty('--glow', '0');
+          el.removeAttribute('data-near');
+          continue;
+        }
+
+        const strength = smoothstep(1 - dist / radius);
+        const liftY = -28 * strength;
+        const liftZ = 92 * strength;
+        const liftScale = 1 + 0.16 * strength;
+        const tiltY = (dx / radius) * 26 * strength;
+        const tiltX = (-dy / radius) * 24 * strength;
+
+        el.style.setProperty('--lift-y', `${liftY.toFixed(1)}px`);
+        el.style.setProperty('--lift-z', `${liftZ.toFixed(1)}px`);
+        el.style.setProperty('--lift-scale', liftScale.toFixed(3));
+        el.style.setProperty('--tilt-x', `${tiltX.toFixed(2)}deg`);
+        el.style.setProperty('--tilt-y', `${tiltY.toFixed(2)}deg`);
+        el.style.setProperty('--glow', strength.toFixed(3));
+        if (strength > 0.12) {
+          el.setAttribute('data-near', 'true');
+        } else {
+          el.removeAttribute('data-near');
+        }
+      }
+    };
+
+    const scheduleFrame = () => {
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(applyFrame);
+    };
+
+    const handlePointerMove = (event: MouseEvent) => {
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      pointerRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        active: true,
+      };
+      scheduleFrame();
+    };
+
+    const handlePointerLeave = () => {
+      pointerRef.current.active = false;
+      scheduleFrame();
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerleave', handlePointerLeave);
+    window.addEventListener('blur', handlePointerLeave);
+    document.addEventListener('mouseleave', handlePointerLeave);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('mousemove', handlePointerMove);
+      window.removeEventListener('pointerleave', handlePointerLeave);
+      window.removeEventListener('blur', handlePointerLeave);
+      document.removeEventListener('mouseleave', handlePointerLeave);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      ref={layerRef}
+      className="login-letters-backdrop"
+      aria-hidden="true"
+      data-testid="login-letters-backdrop"
+    >
+      <div className="login-letters-stage">
+        {LETTER_SPECS.map((spec, idx) => (
+          <span
+            key={spec.char}
+            ref={(node) => {
+              slotRefs.current[idx] = node;
+            }}
+            className={`login-letter-slot tone-${spec.tone}`}
+            style={
+              {
+                left: `${spec.x}%`,
+                top: `${spec.y}%`,
+                '--letter-size': `${spec.size}rem`,
+                '--base-z': `${spec.baseZ}px`,
+                '--base-rx': `${spec.rotX}deg`,
+                '--base-ry': `${spec.rotY}deg`,
+                '--base-rz': `${spec.rotZ}deg`,
+                '--float-delay': `${-spec.floatDelay}s`,
+                '--float-duration': `${spec.floatDuration}s`,
+                '--float-amp': `${spec.floatAmp}px`,
+                '--base-opacity': `${spec.opacity}`,
+              } as React.CSSProperties
+            }
+          >
+            <span className="login-letter-float">
+              <span className="login-letter-body">{spec.char}</span>
+            </span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

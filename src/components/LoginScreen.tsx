@@ -11,6 +11,7 @@ import {
 import { playSound } from '../domain/soundFx';
 import type { LanguaLabState, UserSession } from '../types/domain';
 import { BrandSealIcon, EyeIcon, EyeOffIcon, ShieldIcon } from './Icons';
+import { LoginLettersBackdrop } from './LoginLettersBackdrop';
 
 export interface LoginScreenProps {
   state: LanguaLabState;
@@ -207,6 +208,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
 
   return (
     <div className="login-shell">
+      <LoginLettersBackdrop />
       <header className="login-topbar">
         <div className="brand-lockup">
           <div className="brand-mark">

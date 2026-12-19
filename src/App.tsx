@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AboutUsDialog } from './components/AboutUsView';
 import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { ContactSupportDialog } from './components/ContactSupportDialog';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
+import { LeaderboardView } from './components/LeaderboardView';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
 import { PasswordChangeDialog } from './components/PasswordChangeDialog';
 import { PracticeAgainView } from './components/PracticeAgainView';
 import { QuickAnnouncementDialog } from './components/QuickAnnouncementDialog';
+import { SiteCornerControls } from './components/SiteCornerControls';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
 import { StartupAdminConsole } from './components/StartupAdminConsole';
@@ -80,6 +84,7 @@ import {
   playSound,
   setSoundEnabled,
 } from './domain/soundFx';
+import { awardCompletedWeeklyLeaderboardCycle } from './domain/streaks';
 import {
   broadcastWorkspaceUpdate,
   createSyncChannel,
@@ -147,6 +152,8 @@ export function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [quickAnnounceOpen, setQuickAnnounceOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [pendingClearancePrompt, setPendingClearancePrompt] = useState<{
     open: boolean;
     filter?: ClearanceRequest;
@@ -387,6 +394,18 @@ export function App() {
 
   const isAssessmentInProgress =
     runner?.kind === 'assessment' && !runner.submitted && runner.built.allQuestions.length > 0;
+
+  useEffect(() => {
+    const checkWeeklyAwards = () => {
+      const res = awardCompletedWeeklyLeaderboardCycle(stateRef.current);
+      if (res.awardedCount > 0) {
+        commitState(res.nextState);
+      }
+    };
+    checkWeeklyAwards();
+    const intervalId = window.setInterval(checkWeeklyAwards, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [commitState]);
 
   const handleSignIn = (nextSession: UserSession) => {
     const err = saveSession(nextSession);
@@ -905,10 +924,26 @@ export function App() {
 
   if (session === null) {
     return (
-      <LoginScreen
-        state={state}
-        onSignIn={handleSignIn}
-      />
+      <>
+        <LoginScreen
+          state={state}
+          onSignIn={handleSignIn}
+        />
+        <SiteCornerControls
+          onOpenAbout={() => setAboutOpen(true)}
+          onOpenSupport={() => setSupportOpen(true)}
+        />
+        <AboutUsDialog
+          open={aboutOpen}
+          onClose={() => setAboutOpen(false)}
+          onOpenSupport={() => setSupportOpen(true)}
+        />
+        <ContactSupportDialog
+          open={supportOpen}
+          session={null}
+          onClose={() => setSupportOpen(false)}
+        />
+      </>
     );
   }
 
@@ -1108,7 +1143,16 @@ export function App() {
               studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onOpenSkill={handleOpenSkill}
+              onOpenLeaderboard={() => handleSelectStudentTab('leaderboard')}
               onMarkMessageRead={handleMarkMessageRead}
+            />
+          ) : studentTab === 'leaderboard' ? (
+            <LeaderboardView
+              state={state}
+              teacherId={activeCredential?.assignedTeacherId}
+              currentStudentId={session.accessId}
+              searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
             />
           ) : studentTab === 'skill' ? (
             <SkillDetailView
@@ -1209,6 +1253,7 @@ export function App() {
                 handleStartMistakeClearance({ assignmentId })
               }
               onResetSeenCycle={handleResetSeenCycle}
+              onGoHome={() => handleSelectStudentTab('home')}
             />
           )}
         </main>
@@ -1451,6 +1496,23 @@ export function App() {
           Your current assessment answers have not been submitted yet. Leaving now will discard your in-progress answers.
         </p>
       </ConfirmDialog>
+
+      <SiteCornerControls
+        onOpenAbout={() => setAboutOpen(true)}
+        onOpenSupport={() => setSupportOpen(true)}
+      />
+
+      <AboutUsDialog
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        onOpenSupport={() => setSupportOpen(true)}
+      />
+
+      <ContactSupportDialog
+        open={supportOpen}
+        session={session}
+        onClose={() => setSupportOpen(false)}
+      />
     </div>
   );
 }

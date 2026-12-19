@@ -16,6 +16,7 @@ import type {
   AssignmentStatusReport,
   LanguaLabState,
 } from '../types/domain';
+import { AssessmentsIcon, SearchIcon } from './Icons';
 
 export interface AssessmentsViewProps {
   state: LanguaLabState;
@@ -31,6 +32,7 @@ export interface AssessmentsViewProps {
   }) => void;
   onStartMistakeClearance: (assignmentId: string) => void;
   onResetSeenCycle?: (skills?: ActiveSkill[]) => void;
+  onGoHome?: () => void;
 }
 
 export function AssessmentsView({
@@ -41,6 +43,7 @@ export function AssessmentsView({
   onStartAssignment,
   onOpenSkill,
   onStartMistakeClearance,
+  onGoHome,
 }: AssessmentsViewProps) {
   const teacherAssignments = useMemo(() => {
     const normStudentTeacher = studentTeacherId ? normalizeAccessId(studentTeacherId) : '';
@@ -130,18 +133,7 @@ export function AssessmentsView({
         </div>
       </div>
 
-      <section aria-labelledby="published-assessments-heading">
-        <div className="section-header-row">
-          <div>
-            <h2 id="published-assessments-heading" style={{ textTransform: 'uppercase' }}>
-              Teacher Assignments
-            </h2>
-            <p className="muted-copy">
-              Assignments shared by your teacher.
-            </p>
-          </div>
-        </div>
-
+      <section aria-label="Assignments list">
         {liveGuardNotice && (
           <p role="status" className="alert-inline-error" style={{ marginBottom: '12px' }}>
             {liveGuardNotice}
@@ -149,16 +141,37 @@ export function AssessmentsView({
         )}
 
         {teacherAssignments.length === 0 ? (
-          <div className="empty-state-box">
+          <div className="assignments-empty-card">
+            <div className="assignments-empty-orb" aria-hidden="true">
+              <AssessmentsIcon size={28} />
+            </div>
+            <span className="status-tag status-tag-neutral">All Caught Up</span>
             <h3>No Assignments Shared Yet</h3>
-            <p className="muted-copy">
-              Assignments published by your teacher will appear here once shared.
+            <p className="assignments-empty-desc">
+              Assignments published by your teacher will appear here once shared. Keep practicing your 6 skills in the meantime.
             </p>
+            {onGoHome && (
+              <div className="row-wrap" style={{ justifyContent: 'center', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    onGoHome();
+                  }}
+                >
+                  Explore Skill Lab
+                </button>
+              </div>
+            )}
           </div>
         ) : visibleAssignments.length === 0 ? (
-          <div className="empty-state-box">
+          <div className="assignments-empty-card">
+            <div className="assignments-empty-orb is-search" aria-hidden="true">
+              <SearchIcon size={26} />
+            </div>
             <h3>No Assignments Match Current Filters</h3>
-            <p className="muted-copy">
+            <p className="assignments-empty-desc">
               Adjust your search query to view available teacher assignments.
             </p>
           </div>

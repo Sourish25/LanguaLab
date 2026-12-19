@@ -745,6 +745,103 @@ function AssessmentSessionRunner({
           </div>
         )}
 
+        <div style={{ marginBottom: '22px' }}>
+          <div className="section-header-row" style={{ marginBottom: '12px' }}>
+            <h2 style={{ fontSize: '1.08rem' }}>Question Review</h2>
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              <span className="status-tag status-tag-passed">
+                {attempt.correctCount} Correct
+              </span>
+              <span className="status-tag status-tag-blocked">
+                {attempt.wrongCount} Incorrect
+              </span>
+            </div>
+          </div>
+          <ul
+            aria-label="Quiz results breakdown"
+            style={{
+              margin: 0,
+              padding: 0,
+              listStyle: 'none',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            {items.map((item, idx) => {
+              const q = item.question;
+              const chosen = answers[q.id];
+              const isCorrect = chosen === q.correctIndex;
+              const isSkipped = chosen === undefined;
+              const qTimeMs =
+                attempt.questionDetails?.find((d) => d.questionId === q.id)?.timeSpentMs ?? 0;
+              return (
+                <li
+                  key={q.id}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 'var(--radius-tile)',
+                    border: `1px solid ${
+                      isCorrect ? 'rgba(184, 242, 90, 0.35)' : 'rgba(255, 138, 30, 0.4)'
+                    }`,
+                    background: 'var(--bg-card-hover)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                    <div className="row-wrap" style={{ gap: '8px' }}>
+                      <span
+                        className={`status-tag ${
+                          isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                        }`}
+                      >
+                        {isCorrect ? 'Correct' : isSkipped ? 'Skipped' : 'Incorrect'}
+                      </span>
+                      <span className="meta-label">Q{idx + 1}</span>
+                      <span className="meta-label">Topic: {getQuestionTopic(q)}</span>
+                      <span className="meta-label">Skill: {q.skill}</span>
+                    </div>
+                    {qTimeMs > 0 && (
+                      <span
+                        className="meta-label"
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        {formatDurationLabel(qTimeMs)}
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ fontWeight: 600, fontSize: '0.96rem', color: 'var(--text-primary)' }}>
+                    {q.prompt}
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                    <span
+                      style={{
+                        color: isCorrect ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
+                      }}
+                    >
+                      <strong>Your Answer:</strong>{' '}
+                      {isSkipped
+                        ? 'No answer selected'
+                        : `${LETTERS[chosen]}. ${q.options[chosen]}`}
+                    </span>
+                    {!isCorrect && (
+                      <span style={{ color: 'var(--accent-lime-text)' }}>
+                        <strong>Correct Answer:</strong> {LETTERS[q.correctIndex]}.{' '}
+                        {q.options[q.correctIndex]}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
           {totalPending > 0 && (
             <button
@@ -1133,68 +1230,80 @@ function MistakeClearanceRunner({
 }: ClearanceRunnerProps) {
   const [queue] = useState<MistakeRecord[]>(() => mistakes);
   const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<{ cleared: boolean; message: string } | null>(null);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, 0 | 1 | 2 | 3>>({});
   const [clearedCount, setClearedCount] = useState(0);
-  const [itemStartMs, setItemStartMs] = useState<number>(() => Date.now());
+  const [sessionResults, setSessionResults] = useState<
+    Record<string, { cleared: boolean; chosenIndex: 0 | 1 | 2 | 3 }>
+  >({});
+  const [sessionComplete, setSessionComplete] = useState(false);
+  const [sessionStartMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const clearanceFieldsetRef = useRef<HTMLFieldSetElement | null>(null);
   const pendingClearanceFocusRef = useRef(false);
 
   useEffect(() => {
-    if (queue.length === 0 || feedback?.cleared) return;
+    if (queue.length === 0 || sessionComplete) return;
     const timerId = window.setInterval(() => {
       setNowMs(Date.now());
     }, 500);
     return () => window.clearInterval(timerId);
-  }, [queue.length, feedback?.cleared, index]);
+  }, [queue.length, sessionComplete]);
 
-  const clearanceElapsedMs = Math.max(0, nowMs - itemStartMs);
+  const clearanceElapsedMs = Math.max(0, nowMs - sessionStartMs);
   const current = queue[index];
+  const selected = current ? selectedAnswers[current.id] ?? null : null;
+  const answeredCount = queue.filter((item) => selectedAnswers[item.id] !== undefined).length;
 
-  const handleCheckAnswerRef = useRef<() => void>(() => {});
+  const handleFinishRef = useRef<() => void>(() => {});
   const handleNextRef = useRef<() => void>(() => {});
 
-  const handleCheckAnswer = () => {
-    if (!current) return;
-    if (selected !== 0 && selected !== 1 && selected !== 2 && selected !== 3) return;
-    setNowMs(Date.now());
-    const result = onRetryMistake(current.id, selected);
-    if (result.cleared) {
-      playSound('success');
-      setClearedCount((c) => c + 1);
-      setFeedback({
-        cleared: true,
-        message: 'Cleared. Removed from your pending mistakes.',
-      });
-    } else {
-      playSound('error');
-      setFeedback({
-        cleared: false,
-        message: 'Incorrect again. Retry or proceed to the next item.',
-      });
+  const handleFinishSession = () => {
+    const finishNow = Date.now();
+    setNowMs(finishNow);
+    const nextResults: Record<string, { cleared: boolean; chosenIndex: 0 | 1 | 2 | 3 }> = {};
+    let totalCleared = 0;
+
+    for (const item of queue) {
+      const chosen = selectedAnswers[item.id];
+      if (chosen === undefined) continue;
+      const result = onRetryMistake(item.id, chosen);
+      nextResults[item.id] = {
+        cleared: result.cleared,
+        chosenIndex: chosen,
+      };
+      if (result.cleared) {
+        totalCleared += 1;
+      }
     }
+
+    setSessionResults(nextResults);
+    setClearedCount(totalCleared);
+    setSessionComplete(true);
+    playSound(totalCleared === queue.length && queue.length > 0 ? 'success' : 'click');
+  };
+
+  const handlePrev = () => {
+    if (index <= 0) return;
+    playSound('click');
+    pendingClearanceFocusRef.current = true;
+    setIndex((i) => i - 1);
   };
 
   const handleNext = () => {
-    playSound('click');
     if (index < queue.length - 1) {
-      const now = Date.now();
+      playSound('click');
+      pendingClearanceFocusRef.current = true;
       setIndex((i) => i + 1);
-      setSelected(null);
-      setFeedback(null);
-      setItemStartMs(now);
-      setNowMs(now);
     } else {
-      onExit();
+      handleFinishSession();
     }
   };
 
-  handleCheckAnswerRef.current = handleCheckAnswer;
+  handleFinishRef.current = handleFinishSession;
   handleNextRef.current = handleNext;
 
   useEffect(() => {
-    if (queue.length === 0) return;
+    if (queue.length === 0 || sessionComplete) return;
     const handleClearanceEnter = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) {
         return;
@@ -1213,18 +1322,18 @@ function MistakeClearanceRunner({
           return;
         }
       }
-      if (!feedback && selected !== null) {
+      if (selected !== null) {
         e.preventDefault();
-        handleCheckAnswerRef.current();
-      } else if (feedback) {
-        e.preventDefault();
-        pendingClearanceFocusRef.current = true;
-        handleNextRef.current();
+        if (index < queue.length - 1) {
+          handleNextRef.current();
+        } else {
+          handleFinishRef.current();
+        }
       }
     };
     window.addEventListener('keydown', handleClearanceEnter);
     return () => window.removeEventListener('keydown', handleClearanceEnter);
-  }, [queue.length, feedback, selected]);
+  }, [queue.length, sessionComplete, index, selected]);
 
   useEffect(() => {
     if (!pendingClearanceFocusRef.current) return;
@@ -1241,6 +1350,172 @@ function MistakeClearanceRunner({
           Back to Mistakes Tab
         </button>
       </div>
+    );
+  }
+
+  if (sessionComplete) {
+    const incorrectCount = queue.length - clearedCount;
+    return (
+      <section className="panel-card" aria-labelledby="clearance-summary-heading">
+        <div className="section-header-row">
+          <div>
+            <h1 id="clearance-summary-heading">Clearance Session Summary</h1>
+            <p className="muted-copy">
+              Reviewed {queue.length} mistake{queue.length === 1 ? '' : 's'} in{' '}
+              {formatDurationLabel(clearanceElapsedMs)}.
+            </p>
+          </div>
+          <span
+            className={`status-tag ${
+              incorrectCount > 0 ? 'status-tag-blocked' : 'status-tag-passed'
+            }`}
+          >
+            {incorrectCount === 0
+              ? 'All Cleared'
+              : `${incorrectCount} Still Incorrect`}
+          </span>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
+            gap: '12px',
+            marginBottom: '20px',
+          }}
+        >
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Correct (Cleared)</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--accent-lime-text)',
+                fontSize: '1.05rem',
+              }}
+            >
+              {clearedCount}
+            </strong>
+          </div>
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Incorrect (Pending)</span>
+            <strong
+              style={{
+                fontFamily: 'var(--font-mono)',
+                color: incorrectCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)',
+                fontSize: '1.05rem',
+              }}
+            >
+              {incorrectCount}
+            </strong>
+          </div>
+          <div
+            className="section-pill-row"
+            style={{
+              padding: '14px 16px',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-tile)',
+            }}
+          >
+            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Time Taken</span>
+            <strong
+              data-testid="question-timer"
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontVariantNumeric: 'tabular-nums',
+                color: 'var(--text-primary)',
+                fontSize: '1.05rem',
+              }}
+            >
+              Timer: {formatTimerClock(clearanceElapsedMs)}
+            </strong>
+          </div>
+        </div>
+
+        <ul
+          aria-label="Clearance quiz results"
+          style={{
+            margin: '0 0 22px',
+            padding: 0,
+            listStyle: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          {queue.map((item, idx) => {
+            const outcome = sessionResults[item.id];
+            const isCleared = Boolean(outcome?.cleared);
+            return (
+              <li
+                key={item.id}
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-tile)',
+                  border: `1px solid ${
+                    isCleared ? 'rgba(184, 242, 90, 0.35)' : 'rgba(255, 138, 30, 0.4)'
+                  }`,
+                  background: 'var(--bg-card-hover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  <span
+                    className={`status-tag ${
+                      isCleared ? 'status-tag-passed' : 'status-tag-blocked'
+                    }`}
+                  >
+                    {isCleared ? 'Correct' : outcome ? 'Incorrect' : 'Skipped'}
+                  </span>
+                  <span className="meta-label">Q{idx + 1}</span>
+                  <span className="meta-label">Topic: {getMistakeTopic(item)}</span>
+                  <span className="meta-label">Skill: {item.skill}</span>
+                </div>
+                <p style={{ fontWeight: 600, fontSize: '0.96rem', color: 'var(--text-primary)' }}>
+                  {item.prompt}
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.88rem' }}>
+                  {outcome ? (
+                    <span
+                      style={{
+                        color: isCleared ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
+                      }}
+                    >
+                      <strong>Your Answer:</strong> {LETTERS[outcome.chosenIndex]}.{' '}
+                      {item.options[outcome.chosenIndex]}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--accent-orange-text)' }}>
+                      <strong>Status:</strong> Not answered in this session.
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={onExit}>
+            Done
+          </button>
+        </div>
+      </section>
     );
   }
 
@@ -1277,7 +1552,7 @@ function MistakeClearanceRunner({
               fontVariantNumeric: 'tabular-nums',
             }}
           >
-            Clearing Mistake {index + 1} of {queue.length} ({clearedCount} cleared this session)
+            Mistake {index + 1} of {queue.length} ({answeredCount} of {queue.length} answered)
           </h1>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
@@ -1292,7 +1567,7 @@ function MistakeClearanceRunner({
         <span
           className="question-timer-pill"
           data-testid="question-timer"
-          aria-label={`Question timer: ${formatTimerClock(clearanceElapsedMs)}`}
+          aria-label={`Session timer: ${formatTimerClock(clearanceElapsedMs)}`}
         >
           <TimerIcon size={15} />
           <span>Timer: {formatTimerClock(clearanceElapsedMs)}</span>
@@ -1327,13 +1602,12 @@ function MistakeClearanceRunner({
               name={`clear-quiz-${current.id}`}
               value={optIdx}
               checked={selected === optIdx}
-              disabled={feedback?.cleared === true}
               onChange={() => {
                 playSound('select');
-                setSelected(optIdx);
-                if (feedback && !feedback.cleared) {
-                  setFeedback(null);
-                }
+                setSelectedAnswers((prev) => ({
+                  ...prev,
+                  [current.id]: optIdx as 0 | 1 | 2 | 3,
+                }));
               }}
             />
             <span>
@@ -1344,42 +1618,20 @@ function MistakeClearanceRunner({
         ))}
       </fieldset>
 
-      {feedback && (
-        <div
-          role="status"
-          style={{
-            padding: '14px 16px',
-            borderRadius: 'var(--radius-tile)',
-            background: feedback.cleared ? 'var(--accent-lime-soft)' : 'var(--accent-orange-soft)',
-            border: `1px solid ${feedback.cleared ? 'var(--accent-lime)' : 'var(--accent-orange)'}`,
-          }}
-        >
-          <strong
-            style={{
-              color: feedback.cleared ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
-            }}
-          >
-            {feedback.message}
-          </strong>
-        </div>
-      )}
-
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-        {!feedback?.cleared && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={selected === null}
-            onClick={handleCheckAnswer}
-          >
-            Verify Answer
+        {index > 0 && (
+          <button type="button" className="btn btn-secondary" onClick={handlePrev}>
+            Previous Mistake
           </button>
         )}
-        {feedback && (
-          <button type="button" className="btn btn-navy" onClick={handleNext}>
-            {index < queue.length - 1 ? 'Next Mistake' : 'Finish Clearance Session'}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={selected === null}
+          onClick={handleNext}
+        >
+          {index < queue.length - 1 ? 'Next Mistake' : 'Finish Clearance Session'}
+        </button>
       </div>
     </section>
   );

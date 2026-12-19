@@ -102,19 +102,21 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     // Q1 stays in Practice Again (1 remaining)
     expect(within(nav).getByRole('button', { name: /Practice Again/i }).textContent).toContain('1');
 
-    // Launch Mistake Clearance Quiz for Q1 -> NO Topic Study Material, NO Explanation on wrong OR right
+    // Launch Mistake Clearance Quiz for Q1 -> NO Topic Study Material, NO immediate feedback/Verify Answer
     await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(1\)/i }));
     expect(screen.queryByText(/Topic Study Material/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Verify Answer/i })).not.toBeInTheDocument();
 
-    // Pick 3rd distinct wrong option in Clearance Quiz
+    // Pick 3rd distinct wrong option in Clearance Quiz and finish -> graded ONLY at completion
     await user.click(screen.getAllByRole('radio')[wrongIndicesQ1[2]]);
-    await user.click(screen.getByRole('button', { name: /Verify Answer/i }));
-    expect(screen.getByText(/Incorrect again\. Retry or proceed to the next item\./i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Finish Clearance Session/i }));
+    expect(screen.getByRole('heading', { name: /Clearance Session Summary/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 Still Incorrect/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Explanation:');
     expect(document.body.textContent).not.toContain(gramQ1.explanation);
 
-    // Exit quiz without clearing -> Q1 remains pending in both Practice Again and Mistakes
-    await user.click(screen.getByRole('button', { name: /Exit Quiz/i }));
+    // Done returns to Practice Again -> Q1 remains pending in both Practice Again and Mistakes
+    await user.click(screen.getByRole('button', { name: /^Done$/i }));
     expect(within(screen.getByRole('navigation', { name: /Student workspace/i })).getByRole('button', { name: /Practice Again/i }).textContent).toContain('1');
 
     // Open Mistakes tab and confirm ALL 3 wrong options selected on Q1 are shown!
@@ -139,6 +141,91 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
       ...wrongIndicesQ1,
       wrongIndicesQ1[0],
     ]);
+  });
+
+  it('shows correct and incorrect breakdown after completing both normal quizzes and Mistake Clearance quizzes without leaking answer key for still-incorrect items', async () => {
+    const user = userEvent.setup({ delay: null });
+    const base = createInitialState();
+    const gramQs = base.bank.filter((q) => q.skill === 'grammar' && q.difficulty === 'easy').slice(0, 2);
+    const [q1, q2] = gramQs;
+    const wrong1 = (q1.correctIndex + 1) % 4;
+    const wrong2 = (q2.correctIndex + 1) % 4;
+    const letters = ['A', 'B', 'C', 'D'] as const;
+
+    const seeded = recordAssessmentSubmission(base, {
+      assignmentId: 'summary-check',
+      assignmentTitle: 'Summary Check',
+      startedAt: '2026-06-01T09:00:00.000Z',
+      items: [
+        { sectionNumber: 1, question: q1 },
+        { sectionNumber: 1, question: q2 },
+      ],
+      answers: { [q1.id]: wrong1, [q2.id]: wrong2 },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Demo Student' },
+    }).nextState;
+    window.localStorage.setItem('langualab:workspace:v1', JSON.stringify(seeded));
+
+    render(<App />);
+    await signInWithId(user, DEMO_STUDENT_ID);
+
+    // 1) Clearance Quiz: answer Q1 correctly, answer Q2 incorrectly, finish -> summary shows Correct vs Incorrect
+    const nav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(nav).getByRole('button', { name: /Practice Again/i }));
+    await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(2\)/i }));
+
+    // Match each step by the rendered prompt (mistakes queue order may put newest first)
+    const shownFirstPrompt = screen.getByRole('heading', { level: 2 }).textContent?.trim();
+    const firstQ = shownFirstPrompt === q1.prompt ? q1 : q2;
+    const secondQ = firstQ.id === q1.id ? q2 : q1;
+    const secondWrong = secondQ.id === q1.id ? wrong1 : wrong2;
+
+    await user.click(screen.getAllByRole('radio')[firstQ.correctIndex]);
+    expect(screen.queryByText(/Cleared\./i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Incorrect/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next Mistake/i }));
+
+    await user.click(screen.getAllByRole('radio')[secondWrong]);
+    expect(screen.queryByText(/Incorrect again/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Finish Clearance Session/i }));
+
+    expect(screen.getByRole('heading', { name: /Clearance Session Summary/i })).toBeInTheDocument();
+    const clearanceList = screen.getByRole('list', { name: /Clearance quiz results/i });
+    const clearanceItems = within(clearanceList).getAllByRole('listitem');
+    expect(clearanceItems[0].textContent).toContain('Correct');
+    expect(clearanceItems[0].textContent).toContain(`${letters[firstQ.correctIndex]}. ${firstQ.options[firstQ.correctIndex]}`);
+    expect(clearanceItems[1].textContent).toContain('Incorrect');
+    expect(clearanceItems[1].textContent).toContain(`${letters[secondWrong]}. ${secondQ.options[secondWrong]}`);
+    // Still-incorrect item must NOT leak the correct option text or explanation
+    expect(clearanceItems[1].textContent).not.toContain('Correct Answer:');
+    expect(clearanceItems[1].textContent).not.toContain(secondQ.explanation);
+
+    await user.click(screen.getByRole('button', { name: /^Done$/i }));
+
+    // 2) Normal Assessment Summary also shows Question Review with Correct and Incorrect items
+    await user.click(within(screen.getByRole('navigation', { name: /Student workspace/i })).getByRole('button', { name: /^Home$/i }));
+    await user.click(screen.getByRole('button', { name: /Open Grammar/i }));
+    await user.click(screen.getByRole('button', { name: /Practice Grammar/i }));
+    const savedState = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
+    const matchedQ = savedState.bank.find((q: { prompt: string }) =>
+      screen.getAllByRole('heading').some((h) => h.textContent?.trim() === q.prompt),
+    );
+    const radios = screen.getAllByRole('radio');
+    await user.click(radios[matchedQ.correctIndex]);
+    await user.click(screen.getByRole('button', { name: /^Submit Assessment$/i }));
+    const blankSubmit = screen.queryByRole('button', { name: /Submit \(\d+ blank\)/i });
+    if (blankSubmit) {
+      await user.click(blankSubmit);
+    }
+
+    expect(screen.getByRole('heading', { name: /Question Review/i })).toBeInTheDocument();
+    const reviewList = screen.getByRole('list', { name: /Quiz results breakdown/i });
+    const reviewItems = within(reviewList).getAllByRole('listitem');
+    expect(reviewItems[0].textContent).toContain('Correct');
+    expect(reviewItems[0].textContent).toContain(`${letters[matchedQ.correctIndex]}. ${matchedQ.options[matchedQ.correctIndex]}`);
+    if (reviewItems.length > 1) {
+      expect(reviewItems[1].textContent).toContain('Skipped');
+      expect(reviewItems[1].textContent).toContain('Correct Answer:');
+    }
   });
 
   it('shows only teacher remarks, warnings, and announcements in student bell notifications and lets teachers broadcast announcements to all assigned students', async () => {

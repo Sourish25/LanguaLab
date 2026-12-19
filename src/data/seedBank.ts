@@ -120,7 +120,7 @@ export const SEED_SPEAKING_PARAGRAPHS: SpeakingParagraph[] = [
 export function createInitialState(): LanguaLabState {
   return {
     schemaVersion: 1,
-    classroomName: 'English Proficiency Lab (Cohort A)',
+    classroomName: 'English Proficiency Lab',
     institutes: DEFAULT_INSTITUTES.map((inst) => ({ ...inst })),
     accessIds: DEFAULT_ACCESS_IDS.map((c) => ({ ...c })),
     bank: [...SEED_QUESTIONS],

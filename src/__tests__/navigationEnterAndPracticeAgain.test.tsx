@@ -45,6 +45,7 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
       'Assigned Students',
       'Assignment',
       'Question Bank',
+      'Leaderboard',
     ]);
     expect(within(teacherNav).getByRole('button', { name: /^Home$/i })).toHaveAttribute(
       'aria-current',
@@ -289,17 +290,15 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
     expect(within(secondCard).getByRole('status')).toHaveTextContent(/Correct! Cleared/i);
     expect(firstCard.contains(document.activeElement)).toBe(true);
 
-    // Launch Practice Again Quiz for the remaining item (firstQ), submit wrong on Enter,
-    // pick the right option, and verify Enter verifies the new choice instead of skipping!
+    // Launch Practice Again Quiz for the remaining item (firstQ), verify NO immediate reveal,
+    // and Enter completes the quiz to reveal the Clearance Session Summary.
     await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(1\)/i }));
     const wrongQuizIdx = (firstQ.correctIndex + 1) % 4;
     await user.click(screen.getAllByRole('radio')[wrongQuizIdx]);
+    expect(screen.queryByText(/Incorrect again/i)).not.toBeInTheDocument();
     await user.keyboard('{Enter}');
-    expect(screen.getByText(/Incorrect again/i)).toBeInTheDocument();
-
-    await user.click(screen.getAllByRole('radio')[firstQ.correctIndex]);
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('heading', { name: /\(1 cleared this session\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Clearance Session Summary/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 Still Incorrect/i)).toBeInTheDocument();
   });
 
   it('separates Mistakes (showing wrong answer, correct answer, logic, materials, no reminders) from Practice Again (blind reattempt)', async () => {
@@ -332,7 +331,7 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
     const navLabels = within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent?.replace(/\d+/g, '').trim());
-    expect(navLabels).toEqual(['Home', 'Mistakes', 'Practice Again', 'Assignments']);
+    expect(navLabels).toEqual(['Home', 'Mistakes', 'Practice Again', 'Assignments', 'Leaderboard']);
 
     // 1) Mistakes tab shows wrong answer, correct answer, logic/concept, and study materials, without reminders
     await user.click(within(nav).getByRole('button', { name: /Mistakes/i }));
@@ -392,16 +391,18 @@ describe('Teacher Top Bar, Hidden Copy-Paste Badge, MCQ Enter Advance, Practice 
       within(nav).getByRole('button', { name: /Practice Again/i }).textContent,
     ).toContain('1');
 
-    // Launch Practice Again Quiz for remaining item and verify Enter verifies & finishes
+    // Launch Practice Again Quiz for remaining item and verify Enter finishes with NO immediate reveal
     await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(1\)/i }));
-    expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Mistake 1 of 1/i })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Your previous answer');
+    expect(screen.queryByRole('button', { name: /Verify Answer/i })).not.toBeInTheDocument();
     await user.click(screen.getAllByRole('radio')[gramQ2.correctIndex]);
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('heading', { name: /\(1 cleared this session\)/i })).toBeInTheDocument();
-    await user.keyboard('{Enter}');
 
-    // After all cleared, exiting quiz returns directly to Practice Again empty state
+    // After completing the quiz, summary shows what was correct, then Done returns to Practice Again empty state
+    expect(screen.getByRole('heading', { name: /Clearance Session Summary/i })).toBeInTheDocument();
+    expect(screen.getByText(/All Cleared/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Done$/i }));
     expect(screen.getByRole('heading', { name: /No Wrong Answers Pending Practice/i })).toBeInTheDocument();
 
     // Mistakes tab still preserves history with incorrect answer, correct answer, logic & material

@@ -424,21 +424,21 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(within(practiceCard).getByRole('status')).toHaveTextContent(/Correct! Cleared/i);
 
     await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(5\)/i }));
-    expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 5 \(0 cleared this session\)/i })).toBeInTheDocument();
-    const nextSaved = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
-    const nextTarget = nextSaved.mistakes.find((m: { status: string }) => m.status === 'unresolved');
+    expect(screen.getByRole('heading', { name: /Mistake 1 of 5 \(0 of 5 answered\)/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Verify Answer/i })).not.toBeInTheDocument();
     const quizRadios = screen.getAllByRole('radio');
-    await user.click(quizRadios[nextTarget.correctIndex]);
-    await user.click(screen.getByRole('button', { name: /Verify Answer/i }));
-    expect(screen.getByRole('heading', { name: /\(1 cleared this session\)/i })).toBeInTheDocument();
+    await user.click(quizRadios[0]);
+    expect(screen.getByRole('heading', { name: /Mistake 1 of 5 \(1 of 5 answered\)/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Cleared\./i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Incorrect again/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Open notifications \(0 unread\)/i }));
     expect(screen.getByText(/No notifications from your teacher yet/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Close$/i }));
 
     await user.click(screen.getByRole('button', { name: /Exit Quiz/i }));
-    await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(4\)/i }));
-    expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 4 \(0 cleared this session\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(5\)/i }));
+    expect(screen.getByRole('heading', { name: /Mistake 1 of 5 \(0 of 5 answered\)/i })).toBeInTheDocument();
   });
 
   it('plays YouTube Listening videos inline without redirecting, renders Reading passages, and updates skill level % on clearance', async () => {
@@ -481,16 +481,22 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     await user.click(within(nav).getByRole('button', { name: /Practice Again/i }));
     await user.click(screen.getByRole('button', { name: /Start Practice Again Quiz \(6\)/i }));
+    const savedBeforeQuiz = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
     for (let step = 0; step < 6; step += 1) {
-      const saved = JSON.parse(window.localStorage.getItem('langualab:workspace:v1')!);
-      const nextMistake = saved.mistakes.find((m: { status: string }) => m.status === 'unresolved');
+      const promptHeading = screen.getByRole('heading', { level: 2 }).textContent?.trim();
+      const matchedMistake = savedBeforeQuiz.mistakes.find(
+        (m: { status: string; prompt: string }) => m.status === 'unresolved' && m.prompt === promptHeading,
+      );
       const radios = screen.getAllByRole('radio');
-      await user.click(radios[nextMistake.correctIndex]);
-      await user.click(screen.getByRole('button', { name: /Verify Answer/i }));
+      await user.click(radios[matchedMistake.correctIndex]);
       await user.click(
         screen.getByRole('button', { name: step < 5 ? /Next Mistake/i : /Finish Clearance Session/i }),
       );
     }
+
+    expect(screen.getByRole('heading', { name: /Clearance Session Summary/i })).toBeInTheDocument();
+    expect(screen.getByText(/All Cleared/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Done$/i }));
 
     await user.click(
       within(screen.getByRole('navigation', { name: /Student workspace/i })).getByRole('button', { name: /^Home$/i }),
@@ -560,7 +566,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /Clear Blocking Mistakes Now \(6\)/i }));
 
     expect(screen.queryByRole('heading', { name: /Leave active assessment/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Clearing Mistake 1 of 6/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Mistake 1 of 6/i })).toBeInTheDocument();
   });
 
   it('isolates Teacher Studio, supports Set/Edit Question with stale media cleanup & Cancel Edit, and reflects 3-section assignments to Students', async () => {

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
 import { computeAllSkillCards, computeSkillDetailAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
+import { computeStudentStreaks } from '../domain/streaks';
 import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import type {
   ActiveSkill,
@@ -10,7 +11,7 @@ import type {
   ProgressionDeadline,
   StudentTeacherMessage,
 } from '../types/domain';
-import { SkillIcon } from './Icons';
+import { FlameIcon, SkillIcon, TrophyIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
@@ -18,6 +19,7 @@ export interface HomeDashboardProps {
   studentTeacherId?: string;
   searchQuery: string;
   onOpenSkill: (skill: AllSkill) => void;
+  onOpenLeaderboard?: () => void;
   onMarkMessageRead?: (messageId: string) => void;
 }
 
@@ -27,6 +29,7 @@ export function HomeDashboard({
   studentTeacherId,
   searchQuery,
   onOpenSkill,
+  onOpenLeaderboard,
   onMarkMessageRead,
 }: HomeDashboardProps) {
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -107,6 +110,17 @@ export function HomeDashboard({
     return Math.round(sum / allSkillCards.length);
   }, [allSkillCards]);
 
+  const streaks = useMemo(
+    () =>
+      computeStudentStreaks({
+        attempts: state.attempts,
+        writingSubmissions: state.writingSubmissions ?? [],
+        speakingAttempts: state.speakingAttempts ?? [],
+        mistakes: state.mistakes,
+      }),
+    [state.attempts, state.writingSubmissions, state.speakingAttempts, state.mistakes],
+  );
+
   return (
     <div className="stack-lg">
       <div className="page-header-row">
@@ -117,6 +131,58 @@ export function HomeDashboard({
           </p>
         </div>
       </div>
+
+      <section className="streak-strip-grid scroll-reveal" aria-label="Your practice and correctness streaks">
+        <article className="streak-stat-card is-daily">
+          <div className="streak-stat-icon is-daily" aria-hidden="true">
+            <FlameIcon size={20} />
+          </div>
+          <div className="streak-stat-body">
+            <span className="meta-label">Daily Practice Streak</span>
+            <strong className="streak-stat-value">
+              {streaks.dailyStreakDays} day{streaks.dailyStreakDays === 1 ? '' : 's'}
+            </strong>
+            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+              {streaks.practicedToday
+                ? `Active today · Best: ${streaks.bestDailyStreakDays}d`
+                : streaks.dailyStreakDays > 0
+                  ? `Practice today to keep going · Best: ${streaks.bestDailyStreakDays}d`
+                  : 'Complete a practice today to start your streak'}
+            </span>
+          </div>
+        </article>
+
+        <article className="streak-stat-card is-correct">
+          <div className="streak-stat-icon is-correct" aria-hidden="true">
+            <TrophyIcon size={20} />
+          </div>
+          <div className="streak-stat-body">
+            <span className="meta-label">Correctness Streak</span>
+            <strong className="streak-stat-value">
+              {streaks.currentCorrectStreak} in a row
+            </strong>
+            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+              Best: {streaks.bestCorrectStreak}
+              {streaks.totalAnswered > 0
+                ? ` · ${streaks.totalCorrect}/${streaks.totalAnswered} correct`
+                : ' · Answer MCQs accurately to build a streak'}
+            </span>
+          </div>
+          {onOpenLeaderboard && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginLeft: 'auto', flexShrink: 0 }}
+              onClick={() => {
+                playSound('click');
+                onOpenLeaderboard();
+              }}
+            >
+              View Leaderboard
+            </button>
+          )}
+        </article>
+      </section>
 
       {teacherMessages.length > 0 && (
         <section

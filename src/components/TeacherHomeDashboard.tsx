@@ -331,11 +331,11 @@ export function TeacherHomeDashboard({
               {dashboard.studentCount} Student{dashboard.studentCount === 1 ? '' : 's'}
             </span>
             <span className="status-tag status-tag-passed">
-              {dashboard.activeRate}% Cohort Active
+              {dashboard.activeRate}% Active
             </span>
           </div>
           <p className="page-subtitle">
-            Live cohort snapshot across assignments, accuracy, mistakes, and student standings.
+            Live class snapshot across assignments, accuracy, mistakes, and student standings.
           </p>
         </div>
 
@@ -349,10 +349,10 @@ export function TeacherHomeDashboard({
         </div>
       </div>
 
-      <section className="bento-card scroll-reveal" aria-label="Cohort Progress">
+      <section className="bento-card scroll-reveal" aria-label="Class Progress">
         <div className="section-header-row" style={{ marginBottom: 0 }}>
           <div>
-            <h3 className="bento-card-title">Cohort Progress</h3>
+            <h3 className="bento-card-title">Class Progress</h3>
             <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
               {dashboard.activeStudentCount} of {dashboard.studentCount} student{dashboard.studentCount === 1 ? '' : 's'} active ·{' '}
               {dashboard.assignmentCount} published assignment{dashboard.assignmentCount === 1 ? '' : 's'}.
@@ -436,7 +436,7 @@ export function TeacherHomeDashboard({
               <div className="accuracy-chart-wrap">
                 {trendPoints.length === 0 ? (
                   <p className="sparkline-empty">
-                    Cohort accuracy curve appears once students submit assessments.
+                    Class accuracy curve appears once students submit assessments.
                   </p>
                 ) : trendPoints.length === 1 ? (
                   <div
@@ -528,7 +528,7 @@ export function TeacherHomeDashboard({
 
             <article className="bento-card scroll-reveal">
               <div className="bento-card-head">
-                <h3 className="bento-card-title">Assignment Pulse</h3>
+                <h3 className="bento-card-title">Assignment Progress</h3>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => goTab('distribute')}>
                   Manage
                 </button>
@@ -599,7 +599,7 @@ export function TeacherHomeDashboard({
 
           <article className="bento-card scroll-reveal">
             <div className="bento-card-head">
-              <h3 className="bento-card-title">Cohort Health</h3>
+              <h3 className="bento-card-title">Mistakes &amp; Integrity</h3>
               <span className="bento-total-readout">
                 Mistakes: <strong>{totalMistakes}</strong>
               </span>

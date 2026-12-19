@@ -497,7 +497,7 @@ export function StartupAdminConsole({
                 className="field-control"
                 value={allocPrefix}
                 onChange={(e) => setAllocPrefix(e.target.value)}
-                placeholder="e.g., Cohort B Learner"
+                placeholder="e.g., Group B Learner"
               />
             </div>
             <div className="field-group">

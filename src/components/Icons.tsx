@@ -353,3 +353,58 @@ export function CloseIcon({ size = 16 }: IconProps) {
     </svg>
   );
 }
+
+export function InfoIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M12 10.5V16.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <circle cx="12" cy="7.6" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function SupportIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 13V11.5C5 7.6 8.1 4.5 12 4.5C15.9 4.5 19 7.6 19 11.5V13"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+      <rect x="4" y="12.5" width="3.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="16.8" y="12.5" width="3.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M16.8 17.7C16.8 19.3 14.9 20 12.6 20H11.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function FlameIcon({ size = 17 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12.2 3.2C12.7 6.3 15.8 8.2 17.2 11.1C18.2 13.1 18.1 15.8 16.4 17.9C15.2 19.4 13.6 20.2 12 20.2C9.1 20.2 6.8 18 6.8 14.9C6.8 12.5 8 10.6 9.3 9.2C9.4 10.8 10.1 11.8 11 12.2C10.5 9.1 10.8 6.2 12.2 3.2Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function TrophyIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M7 4.5H17V9.5C17 12.5 14.8 15 12 15C9.2 15 7 12.5 7 9.5V4.5Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path d="M7 6.5H4.2V8.5C4.2 10.4 5.4 11.6 7 11.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+      <path d="M17 6.5H19.8V8.5C19.8 10.4 18.6 11.6 17 11.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+      <path d="M12 15V19M8.2 19.5H15.8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}

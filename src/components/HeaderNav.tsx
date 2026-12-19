@@ -14,6 +14,7 @@ import {
   SearchIcon,
   SignOutIcon,
   StudentsIcon,
+  TrophyIcon,
 } from './Icons';
 
 export interface HeaderNavProps {
@@ -193,6 +194,18 @@ export function HeaderNav({
                     <AssessmentsIcon size={16} />
                     <span>Assignments</span>
                   </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'leaderboard' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('leaderboard');
+                    }}
+                  >
+                    <TrophyIcon size={16} />
+                    <span>Leaderboard</span>
+                  </button>
                 </nav>
               ) : session.role === 'teacher' ? (
                 <nav className="nav-tabs" aria-label="Teacher workspace">
@@ -269,6 +282,18 @@ export function HeaderNav({
                     >
                       {teacherBankCount}
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'leaderboard' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('leaderboard');
+                    }}
+                  >
+                    <TrophyIcon size={16} />
+                    <span>Leaderboard</span>
                   </button>
                 </nav>
               ) : (
