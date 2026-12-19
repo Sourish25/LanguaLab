@@ -26,6 +26,8 @@ import {
 } from '../domain/writingSpeaking';
 import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
+import { PhoneticsPracticePanel } from './PhoneticsPracticePanel';
+import { PronunciationCoachPanel } from './PronunciationCoachPanel';
 
 const ACCENT_OPTIONS = [
   { code: 'en-US', label: 'US English' },
@@ -173,6 +175,8 @@ export function SpeakingView({
   onSubmitSpeaking,
 }: SpeakingViewProps) {
   const [isPracticing, setIsPracticing] = useState(initialPracticing);
+  const [pronunciationOpen, setPronunciationOpen] = useState(false);
+  const [phoneticsOpen, setPhoneticsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
   const [speechLang, setSpeechLang] = useState<string>('en-US');
   const [isReading, setIsReading] = useState(false);
@@ -1254,14 +1258,39 @@ export function SpeakingView({
             </span>
           )}
           {!isPracticing ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={paragraphs.length === 0 || liveExpired}
-              onClick={() => handleStartPractice()}
-            >
-              {liveExpired ? 'Live Window Ended' : 'Practice Speaking'}
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  playSound('click');
+                  setPhoneticsOpen((prev) => !prev);
+                  setPronunciationOpen(false);
+                }}
+              >
+                <span>{phoneticsOpen ? 'Hide Phonetics' : 'Practice Phonetics'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  playSound('click');
+                  setPronunciationOpen((prev) => !prev);
+                  setPhoneticsOpen(false);
+                }}
+              >
+                <SpeakingIcon size={15} />
+                <span>{pronunciationOpen ? 'Hide Pronunciation Coach' : 'Improve Pronunciation'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={paragraphs.length === 0 || liveExpired}
+                onClick={() => handleStartPractice()}
+              >
+                {liveExpired ? 'Live Window Ended' : 'Practice Speaking'}
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -1287,6 +1316,14 @@ export function SpeakingView({
           )}
         </div>
       </div>
+
+      {!isPracticing && phoneticsOpen && (
+        <PhoneticsPracticePanel onClose={() => setPhoneticsOpen(false)} />
+      )}
+
+      {!isPracticing && pronunciationOpen && (
+        <PronunciationCoachPanel onClose={() => setPronunciationOpen(false)} />
+      )}
 
       {liveAutoNotice && (
         <p role="status" className="alert-inline-pass">

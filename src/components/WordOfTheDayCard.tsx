@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { getWordOfTheDay } from '../data/wordOfTheDay';
 import { playSound } from '../domain/soundFx';
 import { SoundOnIcon } from './Icons';
+import { SyllableDisplay } from './SyllableDisplay';
 
 export interface WordOfTheDayCardProps {
   date?: Date;
@@ -75,7 +76,7 @@ export function WordOfTheDayCard({ date }: WordOfTheDayCardProps) {
           <div className="wotd-meta-chip">
             <span className="wotd-meta-label">Syllables</span>
             <strong>
-              {entry.syllables}{' '}
+              <SyllableDisplay entry={entry} />{' '}
               <span className="wotd-syllable-count">
                 ({entry.syllableCount} {entry.syllableCount === 1 ? 'syllable' : 'syllables'})
               </span>

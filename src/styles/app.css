@@ -7942,3 +7942,13 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   border-color: rgba(205, 127, 50, 0.8);
   box-shadow: 0 0 10px rgba(205, 127, 50, 0.3);
 }
+
+/* Primary stressed syllable highlight */
+.syllable-stressed {
+  color: #ff5f56;
+  font-weight: 800;
+}
+
+.syllable-dot {
+  color: var(--text-muted);
+}
