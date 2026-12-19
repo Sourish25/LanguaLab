@@ -4075,6 +4075,79 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   max-width: 100%;
 }
 
+.greek-avatar-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  margin-bottom: 4px;
+}
+
+.greek-crown-perch {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 0;
+  margin-bottom: -6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.greek-crown {
+  display: block;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
+}
+
+.greek-crown-gold {
+  filter: drop-shadow(0 0 10px rgba(245, 197, 66, 0.65)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+  animation: crownFloatGold 3.4s ease-in-out infinite;
+}
+
+.greek-crown-silver {
+  filter: drop-shadow(0 0 8px rgba(203, 213, 225, 0.55)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
+  animation: crownFloatSilver 3.8s ease-in-out infinite;
+}
+
+.greek-crown-bronze {
+  filter: drop-shadow(0 0 8px rgba(205, 127, 50, 0.55)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
+  animation: crownFloatBronze 4.2s ease-in-out infinite;
+}
+
+@keyframes crownFloatGold {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.04);
+  }
+}
+
+@keyframes crownFloatSilver {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes crownFloatBronze {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .greek-crown-gold,
+  .greek-crown-silver,
+  .greek-crown-bronze {
+    animation: none;
+  }
+}
+
 .greek-avatar {
   inline-size: 42px;
   block-size: 42px;
@@ -4086,6 +4159,8 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   font-weight: 800;
   letter-spacing: 0.03em;
   color: #000000;
+  position: relative;
+  z-index: 1;
   margin-bottom: 5px;
 }
 
@@ -7629,4 +7704,241 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   .spk-pace-fill {
     transition: none !important;
   }
+}
+
+/* ===========================
+   Vocabulary Word of the Day
+   =========================== */
+
+.wotd-card {
+  padding: 24px 26px;
+  border-radius: var(--radius-card);
+  border: 1px solid rgba(184, 242, 90, 0.32);
+  background:
+    radial-gradient(circle at 0% 0%, rgba(184, 242, 90, 0.1), transparent 52%),
+    radial-gradient(circle at 100% 100%, rgba(255, 138, 30, 0.07), transparent 48%),
+    rgba(16, 18, 16, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wotd-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wotd-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wotd-date {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wotd-cycle {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.wotd-pronounce-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-color: rgba(184, 242, 90, 0.4);
+  color: var(--accent-lime-text);
+}
+
+.wotd-pronounce-btn.is-speaking {
+  background: rgba(184, 242, 90, 0.18);
+  border-color: var(--accent-lime);
+}
+
+.wotd-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wotd-word-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.wotd-word {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.2vw, 2.85rem);
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.wotd-pos-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-control);
+  background: rgba(255, 255, 255, 0.06);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-style: italic;
+  color: var(--accent-lime-text);
+}
+
+.wotd-phonetics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.wotd-meta-chip {
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(10, 12, 10, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wotd-meta-label,
+.wotd-section-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.wotd-meta-chip strong {
+  font-size: 0.96rem;
+  color: var(--text-primary);
+}
+
+.wotd-ipa {
+  font-family: var(--font-mono);
+  color: var(--accent-lime-text) !important;
+}
+
+.wotd-syllable-count {
+  font-weight: 400;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.wotd-meaning-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(12, 14, 12, 0.55);
+}
+
+.wotd-meaning {
+  margin: 0;
+  font-size: 1.04rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.wotd-example {
+  margin: 0;
+  font-size: 0.92rem;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.wotd-rel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.wotd-rel-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wotd-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wotd-rel-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border-control);
+}
+
+.wotd-rel-chip.is-synonym {
+  border-color: rgba(184, 242, 90, 0.36);
+  background: rgba(184, 242, 90, 0.09);
+  color: var(--accent-lime-text);
+}
+
+.wotd-rel-chip.is-antonym {
+  border-color: rgba(255, 138, 30, 0.38);
+  background: rgba(255, 138, 30, 0.09);
+  color: #ffb870;
+}
+
+@media (max-width: 820px) {
+  .wotd-phonetics-row,
+  .wotd-rel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Header Profile Avatar Rank Crown (#1 Gold / #2 Silver / #3 Bronze) */
+.avatar-badge-btn.has-crown {
+  position: relative;
+  overflow: visible;
+}
+
+.header-avatar-crown {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  line-height: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.avatar-badge-btn.is-rank-1 {
+  border-color: rgba(245, 197, 66, 0.8);
+  box-shadow: 0 0 12px rgba(245, 197, 66, 0.35);
+}
+
+.avatar-badge-btn.is-rank-2 {
+  border-color: rgba(203, 213, 225, 0.78);
+  box-shadow: 0 0 10px rgba(203, 213, 225, 0.28);
+}
+
+.avatar-badge-btn.is-rank-3 {
+  border-color: rgba(205, 127, 50, 0.8);
+  box-shadow: 0 0 10px rgba(205, 127, 50, 0.3);
 }

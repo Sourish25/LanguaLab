@@ -5,6 +5,7 @@ import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
+import { WordOfTheDayCard } from './WordOfTheDayCard';
 
 function formatPaceSeconds(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '--';
@@ -187,6 +188,8 @@ export function SkillDetailView({
           </button>
         </div>
       </div>
+
+      {skill === 'vocabulary' && <WordOfTheDayCard />}
 
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>

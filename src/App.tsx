@@ -89,7 +89,11 @@ import {
   playSound,
   setSoundEnabled,
 } from './domain/soundFx';
-import { awardCompletedWeeklyLeaderboardCycle } from './domain/streaks';
+import {
+  awardCompletedWeeklyLeaderboardCycle,
+  computeLeaderboardEntries,
+  getWeeklyLeaderboardWindow,
+} from './domain/streaks';
 import {
   broadcastWorkspaceUpdate,
   createSyncChannel,
@@ -993,6 +997,19 @@ export function App() {
     return getStudentsForTeacher(state.accessIds, session.accessId || DEMO_TEACHER_ID).length;
   }, [session?.role, session?.accessId, state.accessIds]);
 
+  const studentLeaderboardRank = useMemo<1 | 2 | 3 | null>(() => {
+    if (session?.role !== 'student' || !session.accessId) return null;
+    const normSelf = normalizeAccessId(session.accessId);
+    const entries = computeLeaderboardEntries(state, {
+      teacherId: activeCredential?.assignedTeacherId,
+      sortBy: 'daily',
+      weekWindow: getWeeklyLeaderboardWindow(),
+    });
+    const match = entries.find((e) => normalizeAccessId(e.studentId) === normSelf);
+    if (!match || match.rank < 1 || match.rank > 3) return null;
+    return match.rank as 1 | 2 | 3;
+  }, [session?.role, session?.accessId, state, activeCredential?.assignedTeacherId]);
+
   if (session === null) {
     return (
       <>
@@ -1046,6 +1063,7 @@ export function App() {
         }
         teacherStudentCount={teacherAssignedStudentCount}
         adminInstituteCount={(state.institutes ?? []).length}
+        studentLeaderboardRank={studentLeaderboardRank}
         isTesting={runner !== null}
         searchQuery={searchQuery}
         scrollProgress={scrollProgress}

@@ -17,6 +17,7 @@ import {
   StudentsIcon,
   TrophyIcon,
 } from './Icons';
+import { RankCrown } from './LeaderboardView';
 
 export interface HeaderNavProps {
   session: UserSession;
@@ -27,6 +28,7 @@ export interface HeaderNavProps {
   teacherBankCount: number;
   teacherStudentCount?: number;
   adminInstituteCount?: number;
+  studentLeaderboardRank?: 1 | 2 | 3 | null;
   isTesting: boolean;
   searchQuery: string;
   scrollProgress?: number;
@@ -55,6 +57,7 @@ export function HeaderNav({
   reminderCount,
   teacherBankCount,
   teacherStudentCount,
+  studentLeaderboardRank = null,
   isTesting,
   searchQuery,
   scrollProgress = 0,
@@ -420,26 +423,39 @@ export function HeaderNav({
 
             <button
               type="button"
-              className="avatar-badge-btn"
+              className={`avatar-badge-btn${
+                session.role === 'student' && studentLeaderboardRank
+                  ? ` has-crown is-rank-${studentLeaderboardRank}`
+                  : ''
+              }`}
               onClick={() => {
                 playSound('click');
                 onOpenProfile?.();
               }}
               aria-label={
                 session.role === 'student'
-                  ? 'Open student profile'
+                  ? studentLeaderboardRank
+                    ? `Open student profile (Rank #${studentLeaderboardRank})`
+                    : 'Open student profile'
                   : session.role === 'teacher'
                     ? 'Open teacher profile'
                     : 'Open admin profile'
               }
               title={
                 session.role === 'student'
-                  ? 'Student Profile & Password'
+                  ? studentLeaderboardRank
+                    ? `Student Profile & Password · Rank #${studentLeaderboardRank}`
+                    : 'Student Profile & Password'
                   : session.role === 'teacher'
                     ? 'Teacher Profile & Password'
                     : 'Admin Profile & Password'
               }
             >
+              {session.role === 'student' && studentLeaderboardRank && (
+                <span className="header-avatar-crown" data-testid="header-avatar-crown">
+                  <RankCrown rank={studentLeaderboardRank} size="sm" />
+                </span>
+              )}
               <span aria-hidden="true">{initials}</span>
             </button>
           </div>

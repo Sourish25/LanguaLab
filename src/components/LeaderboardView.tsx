@@ -39,6 +39,113 @@ function getInitials(name: string): string {
 
 const ROMAN_RANK: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III' };
 
+export function RankCrown({ rank, size = 'lg' }: { rank: number; size?: 'lg' | 'sm' }) {
+  const isSmall = size === 'sm';
+  const width = isSmall ? 18 : rank === 1 ? 46 : rank === 2 ? 38 : 34;
+  const height = isSmall ? 14 : rank === 1 ? 30 : rank === 2 ? 25 : 22;
+
+  if (rank === 1) {
+    // 1st Place: Grand 5-peak Royal Gold Crown with jewels
+    return (
+      <svg
+        width={width}
+        height={height}
+        viewBox="0 0 48 32"
+        fill="none"
+        className={`greek-crown greek-crown-gold ${isSmall ? 'is-sm' : ''}`}
+        aria-label="Gold crown for 1st place"
+      >
+        <defs>
+          <linearGradient id={`ll-gold-crown-${size}`} x1="6" y1="4" x2="42" y2="28" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFF2AE" />
+            <stop offset="45%" stopColor="#F5C542" />
+            <stop offset="100%" stopColor="#B87A08" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M6 25L4 10L13 16L18 7L24 14L30 7L35 16L44 10L42 25H6Z"
+          fill={`url(#ll-gold-crown-${size})`}
+          stroke="#FFE89E"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+        <rect x="6" y="24" width="36" height="4.8" rx="2" fill={`url(#ll-gold-crown-${size})`} stroke="#9E6706" strokeWidth="1" />
+        <circle cx="4" cy="9" r="2.2" fill="#FFF2AE" />
+        <circle cx="18" cy="6" r="2.3" fill="#FFF2AE" />
+        <circle cx="24" cy="13" r="1.8" fill="#FFF2AE" />
+        <circle cx="30" cy="6" r="2.3" fill="#FFF2AE" />
+        <circle cx="44" cy="9" r="2.2" fill="#FFF2AE" />
+        <circle cx="24" cy="20.5" r="2.4" fill="#B8F25A" stroke="#60841E" strokeWidth="0.9" />
+        <circle cx="14.5" cy="21" r="1.6" fill="#FF8A1E" />
+        <circle cx="33.5" cy="21" r="1.6" fill="#FF8A1E" />
+      </svg>
+    );
+  }
+
+  if (rank === 2) {
+    // 2nd Place: Refined 3-peak Silver Coronet Tiara
+    return (
+      <svg
+        width={width}
+        height={height}
+        viewBox="0 0 42 28"
+        fill="none"
+        className={`greek-crown greek-crown-silver ${isSmall ? 'is-sm' : ''}`}
+        aria-label="Silver crown for 2nd place"
+      >
+        <defs>
+          <linearGradient id={`ll-silver-crown-${size}`} x1="5" y1="4" x2="37" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="52%" stopColor="#CBD5E1" />
+            <stop offset="100%" stopColor="#6D7A8A" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M5 21C7 14 9 10 11 10C13 10 15 15 16.5 16C18.5 12.5 19.5 6 21 5C22.5 6 23.5 12.5 25.5 16C27 15 29 10 31 10C33 10 35 14 37 21H5Z"
+          fill={`url(#ll-silver-crown-${size})`}
+          stroke="#F1F5F9"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+        <rect x="6" y="20.5" width="30" height="4.4" rx="2.2" fill={`url(#ll-silver-crown-${size})`} stroke="#64748B" strokeWidth="1" />
+        <path d="M21 13L23.2 16.4L21 19.5L18.8 16.4L21 13Z" fill="#8DD6FF" stroke="#475569" strokeWidth="0.8" />
+        <circle cx="11" cy="9.5" r="1.8" fill="#FFFFFF" />
+        <circle cx="21" cy="4.2" r="2.2" fill="#FFFFFF" />
+        <circle cx="31" cy="9.5" r="1.8" fill="#FFFFFF" />
+      </svg>
+    );
+  }
+
+  // 3rd Place: Classic Beveled 3-peak Bronze Circlet Crown
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox="0 0 38 26"
+      fill="none"
+      className={`greek-crown greek-crown-bronze ${isSmall ? 'is-sm' : ''}`}
+      aria-label="Bronze crown for 3rd place"
+    >
+      <defs>
+        <linearGradient id={`ll-bronze-crown-${size}`} x1="4" y1="5" x2="34" y2="23" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F5C08D" />
+          <stop offset="50%" stopColor="#CD7F32" />
+          <stop offset="100%" stopColor="#7C4415" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M5 19L7 8L14 14L19 6L24 14L31 8L33 19H5Z"
+        fill={`url(#ll-bronze-crown-${size})`}
+        stroke="#F5C08D"
+        strokeWidth="1.2"
+        strokeLinejoin="miter"
+      />
+      <rect x="5" y="18.8" width="28" height="4.2" rx="1.4" fill={`url(#ll-bronze-crown-${size})`} stroke="#6B370E" strokeWidth="1" />
+      <circle cx="19" cy="16.4" r="1.9" fill="#FFE0B2" stroke="#6B370E" strokeWidth="0.8" />
+    </svg>
+  );
+}
+
 export function LeaderboardView({
   state,
   teacherId,
@@ -155,8 +262,13 @@ export function LeaderboardView({
                   className={`greek-pillar-slot ${rankClass} ${isSelf ? 'is-self' : ''}`}
                 >
                   <div className="greek-athlete-head">
-                    <div className={`greek-avatar ${rankClass}`}>
-                      {getInitials(entry.displayName)}
+                    <div className={`greek-avatar-stack ${rankClass}`}>
+                      <span className="greek-crown-perch" aria-hidden="false">
+                        <RankCrown rank={entry.rank} size="lg" />
+                      </span>
+                      <div className={`greek-avatar ${rankClass}`}>
+                        {getInitials(entry.displayName)}
+                      </div>
                     </div>
                     <h2 className="greek-athlete-name">{entry.displayName}</h2>
                     <span className="greek-athlete-id">
@@ -270,7 +382,10 @@ export function LeaderboardView({
                           color: entry.rank === 1 ? 'var(--accent-lime-text)' : 'var(--text-primary)',
                         }}
                       >
-                        #{entry.rank}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          {entry.rank <= 3 && <RankCrown rank={entry.rank} size="sm" />}
+                          <span>#{entry.rank}</span>
+                        </span>
                       </td>
                       <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.86rem' }}>
                         {entry.studentId}
