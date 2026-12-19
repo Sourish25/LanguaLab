@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { playSound } from '../domain/soundFx';
 
 type LetterTone = 'neutral' | 'lime' | 'orange';
 
@@ -55,21 +56,59 @@ const LETTER_SPECS: readonly LetterSpec[] = [
 ];
 
 const INFLUENCE_RADIUS_PX = 250;
+const HOLD_CANCEL_DISTANCE_PX = 28;
+export const BACKGROUND_LETTER_HOLD_MS = 3000;
+
+interface CarriedLetterState {
+  index: number;
+  char: string;
+  tone: LetterTone;
+  size: number;
+  clientX: number;
+  clientY: number;
+}
+
+function clampPct(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
 
 function smoothstep(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
   return clamped * clamped * (3 - 2 * clamped);
 }
 
-export function LoginLettersBackdrop() {
+export interface LoginLettersBackdropProps {
+  variant?: 'login' | 'workspace';
+}
+
+export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdropProps = {}) {
+  const isWorkspace = variant === 'workspace';
   const layerRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const carriedGhostRef = useRef<HTMLSpanElement | null>(null);
+  const positionsRef = useRef<Array<{ x: number; y: number }>>(
+    LETTER_SPECS.map((s) => ({ x: s.x, y: s.y })),
+  );
   const rafRef = useRef<number | null>(null);
+  const holdRef = useRef<{
+    index: number;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    timerId: number;
+  } | null>(null);
+  const pickedRef = useRef<{
+    index: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
   const pointerRef = useRef<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
     active: false,
   });
+  const [carried, setCarried] = useState<CarriedLetterState | null>(null);
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -110,17 +149,21 @@ export function LoginLettersBackdrop() {
 
       const normX = ((pointer.x - rect.left) / width - 0.5) * 2;
       const normY = ((pointer.y - rect.top) / height - 0.5) * 2;
-      layer.style.setProperty('--stage-ry', `${(normX * 2.2).toFixed(2)}deg`);
-      layer.style.setProperty('--stage-rx', `${(-normY * 2.2).toFixed(2)}deg`);
+      const stageTiltMax = isWorkspace ? 1.5 : 2.2;
+      layer.style.setProperty('--stage-ry', `${(normX * stageTiltMax).toFixed(2)}deg`);
+      layer.style.setProperty('--stage-rx', `${(-normY * stageTiltMax).toFixed(2)}deg`);
 
       const radius = Math.max(190, Math.min(INFLUENCE_RADIUS_PX, width * 0.24));
+      const maxLiftY = isWorkspace ? -22 : -28;
+      const maxLiftZ = isWorkspace ? 76 : 92;
+      const maxScaleBoost = isWorkspace ? 0.13 : 0.16;
 
       for (let i = 0; i < LETTER_SPECS.length; i++) {
         const el = slotRefs.current[i];
         if (!el) continue;
-        const spec = LETTER_SPECS[i];
-        const cx = rect.left + (spec.x / 100) * width;
-        const cy = rect.top + (spec.y / 100) * height;
+        const pos = positionsRef.current[i] ?? LETTER_SPECS[i];
+        const cx = rect.left + (pos.x / 100) * width;
+        const cy = rect.top + (pos.y / 100) * height;
         const dx = pointer.x - cx;
         const dy = pointer.y - cy;
         const dist = Math.hypot(dx, dy);
@@ -137,9 +180,9 @@ export function LoginLettersBackdrop() {
         }
 
         const strength = smoothstep(1 - dist / radius);
-        const liftY = -28 * strength;
-        const liftZ = 92 * strength;
-        const liftScale = 1 + 0.16 * strength;
+        const liftY = maxLiftY * strength;
+        const liftZ = maxLiftZ * strength;
+        const liftScale = 1 + maxScaleBoost * strength;
         const tiltY = (dx / radius) * 26 * strength;
         const tiltX = (-dy / radius) * 24 * strength;
 
@@ -162,6 +205,46 @@ export function LoginLettersBackdrop() {
       rafRef.current = window.requestAnimationFrame(applyFrame);
     };
 
+    const clearHold = () => {
+      const hold = holdRef.current;
+      if (!hold) return;
+      window.clearTimeout(hold.timerId);
+      slotRefs.current[hold.index]?.removeAttribute('data-holding');
+      holdRef.current = null;
+    };
+
+    const releasePicked = () => {
+      const picked = pickedRef.current;
+      if (!picked) return;
+      slotRefs.current[picked.index]?.removeAttribute('data-picked');
+      pickedRef.current = null;
+      setCarried(null);
+      scheduleFrame();
+    };
+
+    const movePickedTo = (clientX: number, clientY: number) => {
+      const picked = pickedRef.current;
+      if (!picked) return;
+      const rect = layer.getBoundingClientRect();
+      const width = rect.width || window.innerWidth || 1;
+      const height = rect.height || window.innerHeight || 1;
+      const nextX = clientX + picked.offsetX;
+      const nextY = clientY + picked.offsetY;
+      const pctX = clampPct(((nextX - rect.left) / width) * 100, 3, 97);
+      const pctY = clampPct(((nextY - rect.top) / height) * 100, 5, 95);
+      positionsRef.current[picked.index] = { x: pctX, y: pctY };
+
+      const slot = slotRefs.current[picked.index];
+      if (slot) {
+        slot.style.left = `${pctX.toFixed(2)}%`;
+        slot.style.top = `${pctY.toFixed(2)}%`;
+      }
+      if (carriedGhostRef.current) {
+        carriedGhostRef.current.style.left = `${nextX.toFixed(1)}px`;
+        carriedGhostRef.current.style.top = `${nextY.toFixed(1)}px`;
+      }
+    };
+
     const handlePointerMove = (event: MouseEvent) => {
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       pointerRef.current = {
@@ -169,70 +252,187 @@ export function LoginLettersBackdrop() {
         y: event.clientY,
         active: true,
       };
+
+      const hold = holdRef.current;
+      if (hold) {
+        hold.lastX = event.clientX;
+        hold.lastY = event.clientY;
+        const drift = Math.hypot(event.clientX - hold.startX, event.clientY - hold.startY);
+        if (drift > HOLD_CANCEL_DISTANCE_PX) {
+          clearHold();
+        }
+      }
+
+      if (pickedRef.current) {
+        movePickedTo(event.clientX, event.clientY);
+        return;
+      }
+
       scheduleFrame();
     };
 
+    const handlePointerUp = () => {
+      clearHold();
+      releasePicked();
+    };
+
     const handlePointerLeave = () => {
+      if (pickedRef.current) return;
+      clearHold();
       pointerRef.current.active = false;
       scheduleFrame();
     };
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('mouseup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     window.addEventListener('pointerleave', handlePointerLeave);
-    window.addEventListener('blur', handlePointerLeave);
+    window.addEventListener('blur', handlePointerUp);
     document.addEventListener('mouseleave', handlePointerLeave);
 
     return () => {
+      clearHold();
+      releasePicked();
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('mousemove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('mouseup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       window.removeEventListener('pointerleave', handlePointerLeave);
-      window.removeEventListener('blur', handlePointerLeave);
+      window.removeEventListener('blur', handlePointerUp);
       document.removeEventListener('mouseleave', handlePointerLeave);
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
     };
-  }, []);
+  }, [isWorkspace]);
+
+  const handleLetterPointerDown = (
+    idx: number,
+    event: React.PointerEvent<HTMLSpanElement>,
+  ) => {
+    if (event.button !== 0 && event.button !== undefined) return;
+    const layer = layerRef.current;
+    if (!layer) return;
+
+    if (holdRef.current) {
+      window.clearTimeout(holdRef.current.timerId);
+      slotRefs.current[holdRef.current.index]?.removeAttribute('data-holding');
+      holdRef.current = null;
+    }
+
+    const slot = slotRefs.current[idx];
+    slot?.setAttribute('data-holding', 'true');
+
+    const spec = LETTER_SPECS[idx];
+    const pos = positionsRef.current[idx] ?? spec;
+    const rectInit = layer.getBoundingClientRect();
+    const initW = rectInit.width || window.innerWidth || 1;
+    const initH = rectInit.height || window.innerHeight || 1;
+    const initCx = rectInit.left + (pos.x / 100) * initW;
+    const initCy = rectInit.top + (pos.y / 100) * initH;
+    const startX = Number.isFinite(event.clientX) ? event.clientX : initCx;
+    const startY = Number.isFinite(event.clientY) ? event.clientY : initCy;
+    const timerId = window.setTimeout(() => {
+      const currentHold = holdRef.current;
+      if (!currentHold || currentHold.index !== idx) return;
+      holdRef.current = null;
+      const currentPos = positionsRef.current[idx] ?? spec;
+      const rect = layer.getBoundingClientRect();
+      const width = rect.width || window.innerWidth || 1;
+      const height = rect.height || window.innerHeight || 1;
+      const letterCx = rect.left + (currentPos.x / 100) * width;
+      const letterCy = rect.top + (currentPos.y / 100) * height;
+
+      slotRefs.current[idx]?.removeAttribute('data-holding');
+      slotRefs.current[idx]?.setAttribute('data-picked', 'true');
+      pickedRef.current = {
+        index: idx,
+        offsetX: letterCx - currentHold.lastX,
+        offsetY: letterCy - currentHold.lastY,
+      };
+      playSound('select');
+      setCarried({
+        index: idx,
+        char: spec.char,
+        tone: spec.tone,
+        size: spec.size,
+        clientX: letterCx,
+        clientY: letterCy,
+      });
+    }, BACKGROUND_LETTER_HOLD_MS);
+
+    holdRef.current = {
+      index: idx,
+      startX,
+      startY,
+      lastX: startX,
+      lastY: startY,
+      timerId,
+    };
+  };
 
   return (
-    <div
-      ref={layerRef}
-      className="login-letters-backdrop"
-      aria-hidden="true"
-      data-testid="login-letters-backdrop"
-    >
-      <div className="login-letters-stage">
-        {LETTER_SPECS.map((spec, idx) => (
-          <span
-            key={spec.char}
-            ref={(node) => {
-              slotRefs.current[idx] = node;
-            }}
-            className={`login-letter-slot tone-${spec.tone}`}
-            style={
-              {
-                left: `${spec.x}%`,
-                top: `${spec.y}%`,
-                '--letter-size': `${spec.size}rem`,
-                '--base-z': `${spec.baseZ}px`,
-                '--base-rx': `${spec.rotX}deg`,
-                '--base-ry': `${spec.rotY}deg`,
-                '--base-rz': `${spec.rotZ}deg`,
-                '--float-delay': `${-spec.floatDelay}s`,
-                '--float-duration': `${spec.floatDuration}s`,
-                '--float-amp': `${spec.floatAmp}px`,
-                '--base-opacity': `${spec.opacity}`,
-              } as React.CSSProperties
-            }
-          >
-            <span className="login-letter-float">
-              <span className="login-letter-body">{spec.char}</span>
+    <>
+      <div
+        ref={layerRef}
+        className={`login-letters-backdrop${isWorkspace ? ' is-workspace' : ''}`}
+        aria-hidden="true"
+        data-testid={isWorkspace ? 'site-letters-backdrop' : 'login-letters-backdrop'}
+      >
+        <div className="login-letters-stage">
+          {LETTER_SPECS.map((spec, idx) => (
+            <span
+              key={spec.char}
+              ref={(node) => {
+                slotRefs.current[idx] = node;
+              }}
+              className={`login-letter-slot tone-${spec.tone}`}
+              onPointerDown={(e) => handleLetterPointerDown(idx, e)}
+              style={
+                {
+                  left: `${spec.x}%`,
+                  top: `${spec.y}%`,
+                  '--letter-size': `${spec.size}rem`,
+                  '--base-z': `${spec.baseZ}px`,
+                  '--base-rx': `${spec.rotX}deg`,
+                  '--base-ry': `${spec.rotY}deg`,
+                  '--base-rz': `${spec.rotZ}deg`,
+                  '--float-delay': `${-spec.floatDelay}s`,
+                  '--float-duration': `${spec.floatDuration}s`,
+                  '--float-amp': `${spec.floatAmp}px`,
+                  '--base-opacity': `${spec.opacity}`,
+                } as React.CSSProperties
+              }
+            >
+              <span className="login-letter-float">
+                <span className="login-letter-body">{spec.char}</span>
+              </span>
             </span>
-          </span>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
+
+      {carried && (
+        <span
+          ref={carriedGhostRef}
+          aria-hidden="true"
+          data-testid="carried-letter"
+          className={`carried-letter-ghost tone-${carried.tone}`}
+          style={
+            {
+              left: `${carried.clientX}px`,
+              top: `${carried.clientY}px`,
+              '--letter-size': `${carried.size}rem`,
+            } as React.CSSProperties
+          }
+        >
+          {carried.char}
+        </span>
+      )}
+    </>
   );
 }

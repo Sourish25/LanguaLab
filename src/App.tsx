@@ -5,7 +5,9 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ContactSupportDialog } from './components/ContactSupportDialog';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
+import { IdleLettersPlayground } from './components/IdleLettersPlayground';
 import { LeaderboardView } from './components/LeaderboardView';
+import { LoginLettersBackdrop } from './components/LoginLettersBackdrop';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
 import { PasswordChangeDialog } from './components/PasswordChangeDialog';
@@ -126,6 +128,8 @@ interface ClearanceRequest {
 
 type PendingExitAction = 'exit-test' | 'sign-out' | null;
 
+export const STUDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
 export function App() {
   const [{ state, storageWarning }, setWorkspace] = useState(() => loadWorkspaceState());
   const stateRef = useRef(state);
@@ -154,6 +158,9 @@ export function App() {
   const [quickAnnounceOpen, setQuickAnnounceOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [idlePlayground, setIdlePlayground] = useState<{ active: boolean; studentLabel?: string }>({
+    active: false,
+  });
   const [pendingClearancePrompt, setPendingClearancePrompt] = useState<{
     open: boolean;
     filter?: ClearanceRequest;
@@ -422,9 +429,10 @@ export function App() {
     setQuickAnnounceOpen(false);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
+    setIdlePlayground({ active: false });
   };
 
-  const performSignOut = () => {
+  const performSignOut = useCallback(() => {
     const err = saveSession(null);
     setSaveError(err);
     setSession(null);
@@ -439,7 +447,52 @@ export function App() {
     setQuickAnnounceOpen(false);
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
-  };
+  }, []);
+
+  // Terminate idle student sessions after 10 minutes and launch the interactive floating letters screen.
+  useEffect(() => {
+    if (session?.role !== 'student') return undefined;
+
+    let timeoutId: number | null = null;
+    const studentLabel = session.displayName;
+
+    const triggerIdleTermination = () => {
+      performSignOut();
+      setIdlePlayground({ active: true, studentLabel });
+    };
+
+    const resetIdleTimer = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      timeoutId = window.setTimeout(triggerIdleTermination, STUDENT_IDLE_TIMEOUT_MS);
+    };
+
+    const activityEvents: ReadonlyArray<keyof WindowEventMap> = [
+      'pointermove',
+      'pointerdown',
+      'mousemove',
+      'mousedown',
+      'keydown',
+      'wheel',
+      'touchstart',
+      'scroll',
+    ];
+
+    resetIdleTimer();
+    for (const evtName of activityEvents) {
+      window.addEventListener(evtName, resetIdleTimer, { passive: true, capture: true });
+    }
+
+    return () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+      for (const evtName of activityEvents) {
+        window.removeEventListener(evtName, resetIdleTimer, { capture: true });
+      }
+    };
+  }, [session?.role, session?.accessId, session?.displayName, performSignOut]);
 
   const handleRequestSignOut = () => {
     if (isAssessmentInProgress) {
@@ -925,10 +978,17 @@ export function App() {
   if (session === null) {
     return (
       <>
-        <LoginScreen
-          state={state}
-          onSignIn={handleSignIn}
-        />
+        {idlePlayground.active ? (
+          <IdleLettersPlayground
+            studentLabel={idlePlayground.studentLabel}
+            onReturnToLogin={() => setIdlePlayground({ active: false })}
+          />
+        ) : (
+          <LoginScreen
+            state={state}
+            onSignIn={handleSignIn}
+          />
+        )}
         <SiteCornerControls
           onOpenAbout={() => setAboutOpen(true)}
           onOpenSupport={() => setSupportOpen(true)}
@@ -954,6 +1014,7 @@ export function App() {
         ? { translate: 'no' as const, 'data-nosnippet': '' }
         : {})}
     >
+      <LoginLettersBackdrop variant="workspace" />
       <HeaderNav
         session={session}
         studentTab={studentTab}
