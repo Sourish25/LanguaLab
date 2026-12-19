@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WORD_OF_THE_DAY_BANK } from '../data/wordOfTheDay';
+import {
+  loadPracticedWords,
+  markWordPracticed,
+  resetPracticedWords,
+} from '../domain/practicedWords';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon } from './Icons';
@@ -29,8 +34,28 @@ function getSpeechCtor(): (new () => SpeechRecLike) | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+function findUnpracticedIndex(
+  startIdx: number,
+  direction: 1 | -1,
+  practiced: Set<string>,
+): number {
+  const total = WORD_OF_THE_DAY_BANK.length;
+  for (let step = 0; step < total; step += 1) {
+    const candidate = ((startIdx + step * direction) % total + total) % total;
+    if (!practiced.has(WORD_OF_THE_DAY_BANK[candidate].word.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return ((startIdx % total) + total) % total;
+}
+
 export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProps) {
-  const [index, setIndex] = useState(0);
+  const [practiced, setPracticed] = useState<Set<string>>(() =>
+    loadPracticedWords('pronunciation'),
+  );
+  const [index, setIndex] = useState(() =>
+    findUnpracticedIndex(0, 1, loadPracticedWords('pronunciation')),
+  );
   const [spokenText, setSpokenText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [isPlayingModel, setIsPlayingModel] = useState(false);
@@ -64,6 +89,13 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
     if (!spokenText.trim()) return null;
     return evaluateSpeakingReadAloud(activeTarget, spokenText, Math.max(800, durationMs));
   }, [activeTarget, spokenText, durationMs]);
+
+  useEffect(() => {
+    if (!evaluation || !spokenText.trim()) return;
+    const key = entry.word.trim().toLowerCase();
+    if (practiced.has(key)) return;
+    setPracticed(markWordPracticed('pronunciation', entry.word));
+  }, [evaluation, spokenText, entry.word, practiced]);
 
   const handleListen = (rate: number) => {
     playSound('click');
@@ -136,14 +168,16 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
     }
   };
 
-  const switchWord = (nextIdx: number) => {
+  const switchWord = (nextIdx: number, direction: 1 | -1 = 1) => {
     playSound('click');
-    const safe = ((nextIdx % WORD_OF_THE_DAY_BANK.length) + WORD_OF_THE_DAY_BANK.length) % WORD_OF_THE_DAY_BANK.length;
-    setIndex(safe);
+    const resolved = findUnpracticedIndex(nextIdx, direction, practiced);
+    setIndex(resolved);
     setSpokenText('');
     setDurationMs(0);
     setNotice(null);
   };
+
+  const remainingCount = Math.max(0, WORD_OF_THE_DAY_BANK.length - practiced.size);
 
   const verdict =
     evaluation && evaluation.accuracyPercent !== null
@@ -202,18 +236,44 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
         >
           Full Sentence
         </button>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => switchWord(index - 1)}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="muted-copy" style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>
+            {remainingCount} left
+          </span>
+          {remainingCount === 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                resetPracticedWords('pronunciation');
+                setPracticed(new Set());
+                setIndex(0);
+              }}
+            >
+              Reset History
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => switchWord(index - 1, -1)}>
             Prev
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => switchWord(Math.floor(Math.random() * WORD_OF_THE_DAY_BANK.length))}
+            onClick={() => {
+              const unpracticedIndices = WORD_OF_THE_DAY_BANK
+                .map((w, i) => (practiced.has(w.word.toLowerCase()) ? -1 : i))
+                .filter((i) => i >= 0 && i !== index);
+              if (unpracticedIndices.length > 0) {
+                const pick = unpracticedIndices[Math.floor(Math.random() * unpracticedIndices.length)];
+                switchWord(pick, 1);
+              } else {
+                switchWord(Math.floor(Math.random() * WORD_OF_THE_DAY_BANK.length), 1);
+              }
+            }}
           >
             Random
           </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => switchWord(index + 1)}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => switchWord(index + 1, 1)}>
             Next Word
           </button>
         </div>

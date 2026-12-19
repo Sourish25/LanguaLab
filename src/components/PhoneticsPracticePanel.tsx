@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
 import { WORD_OF_THE_DAY_BANK, type WordOfTheDayEntry } from '../data/wordOfTheDay';
+import {
+  loadPracticedWords,
+  markWordPracticed,
+} from '../domain/practicedWords';
 import { playSound } from '../domain/soundFx';
 import { ArrowLeftIcon, SoundOnIcon } from './Icons';
 import { getPrimaryStressSyllableIndex, SyllableDisplay } from './SyllableDisplay';
@@ -30,9 +34,83 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+function buildChallengingIpaDistractors(correctIpa: string): string[] {
+  const inner = correctIpa.replace(/^\/|\/$/g, '');
+  const distractors = new Set<string>();
+
+  // 1) Stress-shift distractor: move the primary stress mark `ˈ` to another syllable
+  const parts = inner.split('.');
+  if (parts.length >= 2) {
+    const cleanParts = parts.map((p) => p.replace(/ˈ|ˌ/g, ''));
+    const origStressIdx = parts.findIndex((p) => p.includes('ˈ'));
+    const altIdx = origStressIdx === 0 ? 1 : 0;
+    const shifted = cleanParts
+      .map((p, i) => (i === altIdx ? `ˈ${p}` : p))
+      .join('.');
+    const shiftedIpa = `/${shifted}/`;
+    if (shiftedIpa !== correctIpa) distractors.add(shiftedIpa);
+
+    if (parts.length >= 3) {
+      const altIdx2 = origStressIdx === parts.length - 1 ? parts.length - 2 : parts.length - 1;
+      const shifted2 = `/${cleanParts
+        .map((p, i) => (i === altIdx2 ? `ˈ${p}` : p))
+        .join('.')}/`;
+      if (shifted2 !== correctIpa) distractors.add(shifted2);
+    }
+  }
+
+  // 2) Realistic vowel-swap distractors (keep identical word shape & syllable count)
+  const vowelSwaps: Array<[string, string]> = [
+    ['ɪ', 'iː'],
+    ['iː', 'ɪ'],
+    ['ɛ', 'æ'],
+    ['æ', 'ɛ'],
+    ['ə', 'ɪ'],
+    ['ʌ', 'ɒ'],
+    ['ɒ', 'ɔː'],
+    ['ɔː', 'oʊ'],
+    ['oʊ', 'aʊ'],
+    ['eɪ', 'aɪ'],
+    ['aɪ', 'eɪ'],
+    ['uː', 'ʊ'],
+    ['ʊ', 'uː'],
+    ['ɜː', 'ɑː'],
+  ];
+  for (const [from, to] of vowelSwaps) {
+    if (distractors.size >= 3) break;
+    if (inner.includes(from)) {
+      const variant = `/${inner.replace(from, to)}/`;
+      if (variant !== correctIpa) distractors.add(variant);
+    }
+  }
+
+  // 3) Subtle voicing/consonant minimal-pair fallback
+  const consSwaps: Array<[string, string]> = [
+    ['p', 'b'],
+    ['t', 'd'],
+    ['k', 'ɡ'],
+    ['s', 'z'],
+    ['f', 'v'],
+    ['θ', 'ð'],
+    ['n', 'm'],
+  ];
+  for (const [from, to] of consSwaps) {
+    if (distractors.size >= 3) break;
+    if (inner.includes(from)) {
+      const variant = `/${inner.replace(from, to)}/`;
+      if (variant !== correctIpa) distractors.add(variant);
+    }
+  }
+
+  return Array.from(distractors).slice(0, 3);
+}
+
 function buildPhoneticsSession(count = 6): PhoneticsQuestion[] {
+  const practiced = loadPracticedWords('phonetics');
   const multiSyllable = WORD_OF_THE_DAY_BANK.filter((w) => w.syllableCount >= 2);
-  const pool = shuffle(multiSyllable).slice(0, count);
+  const fresh = multiSyllable.filter((w) => !practiced.has(w.word.toLowerCase()));
+  const sourcePool = fresh.length >= count ? fresh : multiSyllable;
+  const pool = shuffle(sourcePool).slice(0, count);
   const kinds: PhoneticsQuestionKind[] = ['syllable-count', 'stressed-syllable', 'ipa'];
 
   return pool.map((entry, idx) => {
@@ -86,11 +164,16 @@ function buildPhoneticsSession(count = 6): PhoneticsQuestion[] {
       };
     }
 
-    const ipaSet = new Set<string>([entry.phonetic]);
-    const others = shuffle([...WORD_OF_THE_DAY_BANK]);
-    for (const o of others) {
-      if (ipaSet.size >= 4) break;
-      if (o.phonetic !== entry.phonetic) ipaSet.add(o.phonetic);
+    const hardDistractors = buildChallengingIpaDistractors(entry.phonetic);
+    const ipaSet = new Set<string>([entry.phonetic, ...hardDistractors]);
+    if (ipaSet.size < 4) {
+      const sameSyllables = shuffle(
+        WORD_OF_THE_DAY_BANK.filter((w) => w.syllableCount === entry.syllableCount),
+      );
+      for (const o of sameSyllables) {
+        if (ipaSet.size >= 4) break;
+        if (o.phonetic !== entry.phonetic) ipaSet.add(o.phonetic);
+      }
     }
     const options = shuffle(Array.from(ipaSet));
     return {
@@ -142,6 +225,9 @@ export function PhoneticsPracticePanel({ onClose }: PhoneticsPracticePanelProps)
     setAnswers(nextAnswers);
     setSelected(null);
     if (currentIndex >= questions.length - 1) {
+      for (const q of questions) {
+        markWordPracticed('phonetics', q.entry.word);
+      }
       setFinished(true);
     } else {
       setCurrentIndex((prev) => prev + 1);
