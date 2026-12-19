@@ -55,8 +55,10 @@ import type {
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   ArrowLeftIcon,
+  BankIcon,
   CloseIcon,
   SkillIcon,
+  UploadIcon,
 } from './Icons';
 import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
@@ -1679,50 +1681,162 @@ export function TeacherStudio({
           />
         )}
 
-        {activeTab === 'questions' && (
-          <div
-            id="t-panel-questions"
-            role="region"
-            aria-label="Set Questions"
-            className="stack-lg"
-          >
-            <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 6 skills">
-                <div className="bento-card-head" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: '4px' }}>
-                  <h2 className="bento-card-title" style={{ fontSize: '1.2rem' }}>Add Questions by Skill &amp; Difficulty</h2>
-                  <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                    Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
-                  </p>
+        {activeTab === 'questions' && (() => {
+          const skillStats = ALL_SKILLS.map((sk) => {
+            if (sk === 'writing') {
+              const items = state.writingPrompts ?? [];
+              return {
+                skill: sk,
+                total: items.length,
+                unit: items.length === 1 ? 'topic' : 'topics',
+                easy: items.filter((i) => i.difficulty === 'easy').length,
+                medium: items.filter((i) => i.difficulty === 'medium').length,
+                hard: items.filter((i) => i.difficulty === 'hard').length,
+                teacherAuthored: items.filter((i) => i.createdBy === 'teacher').length,
+              };
+            }
+            if (sk === 'speaking') {
+              const items = state.speakingParagraphs ?? [];
+              return {
+                skill: sk,
+                total: items.length,
+                unit: items.length === 1 ? 'paragraph' : 'paragraphs',
+                easy: items.filter((i) => i.difficulty === 'easy').length,
+                medium: items.filter((i) => i.difficulty === 'medium').length,
+                hard: items.filter((i) => i.difficulty === 'hard').length,
+                teacherAuthored: items.filter((i) => i.createdBy === 'teacher').length,
+              };
+            }
+            const items = state.bank.filter((q) => q.skill === sk);
+            return {
+              skill: sk,
+              total: items.length,
+              unit: items.length === 1 ? 'question' : 'questions',
+              easy: items.filter((q) => q.difficulty === 'easy').length,
+              medium: items.filter((q) => q.difficulty === 'medium').length,
+              hard: items.filter((q) => q.difficulty === 'hard').length,
+              teacherAuthored: items.filter((q) => q.source === 'teacher').length,
+            };
+          });
+          const totalEasy = skillStats.reduce((sum, s) => sum + s.easy, 0);
+          const totalMedium = skillStats.reduce((sum, s) => sum + s.medium, 0);
+          const totalHard = skillStats.reduce((sum, s) => sum + s.hard, 0);
+          const totalTagged = Math.max(1, totalEasy + totalMedium + totalHard);
+          const totalItems = skillStats.reduce((sum, s) => sum + s.total, 0);
+          const totalTeacherAuthored = skillStats.reduce((sum, s) => sum + s.teacherAuthored, 0);
+
+          return (
+            <div
+              id="t-panel-questions"
+              role="region"
+              aria-label="Set Questions"
+              className="stack-lg teacher-questions-layout"
+            >
+              <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 6 skills">
+                <div className="teacher-questions-header">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <h2 className="bento-card-title" style={{ fontSize: '1.25rem' }}>
+                      Add Questions by Skill &amp; Difficulty
+                    </h2>
+                    <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
+                      Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
+                    </p>
+                  </div>
+                  <div className="teacher-questions-quick-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onChangeTab('upload')}
+                    >
+                      <UploadIcon size={14} />
+                      <span>Bulk Upload (CSV / JSON)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onChangeTab('bank')}
+                    >
+                      <BankIcon size={14} />
+                      <span>View Bank ({state.bank.length})</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="teacher-skill-grid">
-                  {ALL_SKILLS.map((sk) => (
-                    <article key={sk} className="teacher-skill-action-card">
-                      <div className="row-wrap">
-                        <div className="skill-icon-box">
-                          <SkillIcon skill={sk} size={18} />
+                  {skillStats.map((entry) => {
+                    const sk = entry.skill;
+                    return (
+                      <article key={sk} className="teacher-skill-action-card">
+                        <div className="teacher-skill-card-head">
+                          <div className="row-wrap" style={{ alignItems: 'center' }}>
+                            <div className="skill-icon-box">
+                              <SkillIcon skill={sk} size={18} />
+                            </div>
+                            <h3 style={{ fontSize: '1.05rem', margin: 0 }}>
+                              {ALL_SKILL_DESCRIPTIONS[sk].label}
+                            </h3>
+                          </div>
+                          <span className="teacher-skill-count-pill">
+                            {entry.total} {entry.unit}
+                          </span>
                         </div>
-                        <div>
-                          <h3 style={{ fontSize: '1.02rem' }}>{ALL_SKILL_DESCRIPTIONS[sk].label}</h3>
+                        <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                          {ALL_SKILL_DESCRIPTIONS[sk].desc}
+                        </p>
+                        <div className="teacher-skill-diff-row" aria-label={`${ALL_SKILL_DESCRIPTIONS[sk].label} difficulty counts`}>
+                          <span className="teacher-diff-chip is-easy">Easy: {entry.easy}</span>
+                          <span className="teacher-diff-chip is-medium">Med: {entry.medium}</span>
+                          <span className="teacher-diff-chip is-hard">Hard: {entry.hard}</span>
                         </div>
-                      </div>
-                      <p className="muted-copy" style={{ fontSize: '0.83rem' }}>
-                        {ALL_SKILL_DESCRIPTIONS[sk].desc}
-                      </p>
-                      <div style={{ marginTop: 'auto' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleOpenSkillAuthor(sk)}
-                        >
-                          Add {ALL_SKILL_DESCRIPTIONS[sk].label} Question
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                        <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm teacher-skill-add-btn"
+                            onClick={() => handleOpenSkillAuthor(sk)}
+                          >
+                            Add {ALL_SKILL_DESCRIPTIONS[sk].label} Question
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               </section>
-          </div>
-        )}
+
+              <section className="bento-card teacher-bank-balance-card" aria-label="Question bank difficulty balance">
+                <div className="teacher-bank-balance-head">
+                  <div>
+                    <h3 className="bento-card-title" style={{ fontSize: '1.05rem', margin: 0 }}>
+                      Bank Difficulty Distribution
+                    </h3>
+                    <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
+                      {totalItems} total items across 6 skills · {totalTeacherAuthored} created by teachers
+                    </p>
+                  </div>
+                  <div className="teacher-balance-legend">
+                    <span className="teacher-diff-chip is-easy">Easy · {totalEasy}</span>
+                    <span className="teacher-diff-chip is-medium">Medium · {totalMedium}</span>
+                    <span className="teacher-diff-chip is-hard">Hard · {totalHard}</span>
+                  </div>
+                </div>
+                <div className="teacher-balance-bar" role="presentation">
+                  <div
+                    className="teacher-balance-seg is-easy"
+                    style={{ width: `${(totalEasy / totalTagged) * 100}%` }}
+                  />
+                  <div
+                    className="teacher-balance-seg is-medium"
+                    style={{ width: `${(totalMedium / totalTagged) * 100}%` }}
+                  />
+                  <div
+                    className="teacher-balance-seg is-hard"
+                    style={{ width: `${(totalHard / totalTagged) * 100}%` }}
+                  />
+                </div>
+              </section>
+            </div>
+          );
+        })()}
 
         {activeTab === 'distribute' && (
           <div id="t-panel-distribute" role="region" aria-label="Assignment" className="stack-lg">

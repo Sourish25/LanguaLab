@@ -34,9 +34,12 @@ import {
   BattleIcon,
   CopyIcon,
   SkillIcon,
+  SpeakingIcon,
   TimerIcon,
   TrophyIcon,
 } from './Icons';
+import { DebateStudio } from './DebateStudio';
+import { RolePlayStudio } from './RolePlayStudio';
 
 export interface LiveBattleViewProps {
   session: UserSession;
@@ -83,6 +86,7 @@ export function LiveBattleView({
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
+  const [arenaMode, setArenaMode] = useState<'battles' | 'roleplay' | 'debates'>('battles');
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
   const [phase, setPhase] = useState<BattlePhase>('lobby');
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -625,30 +629,125 @@ export function LiveBattleView({
     handleGoRandom();
   };
 
+  const renderHubHeader = () => (
+    <>
+      <div className="section-heading-row">
+        <div>
+          <div className="battle-eyebrow-row">
+            <span className="status-tag status-tag-passed">
+              {arenaMode === 'battles' ? (
+                <>
+                  <BattleIcon size={13} /> Live Battle
+                </>
+              ) : arenaMode === 'roleplay' ? (
+                <>
+                  <SpeakingIcon size={13} /> Role Play
+                </>
+              ) : (
+                <>
+                  <TrophyIcon size={13} /> Debates
+                </>
+              )}
+            </span>
+            <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+              {arenaMode === 'battles'
+                ? '5 MCQ duels · Reading: 1 paragraph only'
+                : arenaMode === 'roleplay'
+                  ? 'Sanako-style paired dialogue · Record & replay'
+                  : 'For vs Against · Opening, Rebuttal & Closing'}
+            </span>
+          </div>
+          <h1 id="live-battle-heading" className="page-title">
+            {arenaMode === 'battles'
+              ? 'Live Battle Practice'
+              : arenaMode === 'roleplay'
+                ? 'Live Battle & Role Play'
+                : 'Structured Debates'}
+          </h1>
+          <p className="muted-copy">
+            Switch between 5-MCQ skill duels, Sanako-style paired role plays, and timed For vs Against debates.
+          </p>
+        </div>
+        <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
+          Back to Home
+        </button>
+      </div>
+
+      <div className="battle-hub-switcher" role="tablist" aria-label="Live Battle and Role Play modes">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={arenaMode === 'battles'}
+          className={`battle-hub-tab${arenaMode === 'battles' ? ' is-active' : ''}`}
+          onClick={() => {
+            playSound('select');
+            setArenaMode('battles');
+          }}
+        >
+          <BattleIcon size={16} />
+          <div>
+            <strong>Live Battles</strong>
+            <span>5 MCQs · Vocab, Grammar &amp; Reading</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={arenaMode === 'roleplay'}
+          className={`battle-hub-tab${arenaMode === 'roleplay' ? ' is-active' : ''}`}
+          onClick={() => {
+            playSound('select');
+            setArenaMode('roleplay');
+          }}
+        >
+          <SpeakingIcon size={16} />
+          <div>
+            <strong>Role Play</strong>
+            <span>Paired speaking booths · AI or classmate</span>
+          </div>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={arenaMode === 'debates'}
+          className={`battle-hub-tab${arenaMode === 'debates' ? ' is-active' : ''}`}
+          onClick={() => {
+            playSound('select');
+            setArenaMode('debates');
+          }}
+        >
+          <TrophyIcon size={16} />
+          <div>
+            <strong>Debates</strong>
+            <span>For vs Against · Timed arguments</span>
+          </div>
+        </button>
+      </div>
+    </>
+  );
+
+  if (phase === 'lobby' && arenaMode === 'roleplay') {
+    return (
+      <section className="live-battle-view" aria-labelledby="live-battle-heading">
+        {renderHubHeader()}
+        <RolePlayStudio session={session} onBackToHome={onBackToHome} />
+      </section>
+    );
+  }
+
+  if (phase === 'lobby' && arenaMode === 'debates') {
+    return (
+      <section className="live-battle-view" aria-labelledby="live-battle-heading">
+        {renderHubHeader()}
+        <DebateStudio session={session} onBackToHome={onBackToHome} />
+      </section>
+    );
+  }
+
   if (phase === 'lobby') {
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
-        <div className="section-heading-row">
-          <div>
-            <div className="battle-eyebrow-row">
-              <span className="status-tag status-tag-passed">
-                <BattleIcon size={13} /> Live Battle
-              </span>
-              <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                5 MCQ duels · Reading: 1 paragraph only
-              </span>
-            </div>
-            <h1 id="live-battle-heading" className="page-title">
-              Live Battle Practice
-            </h1>
-            <p className="muted-copy">
-              Choose Vocabulary, Grammar, or Reading, then share a room code with a classmate or jump into a random match.
-            </p>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
-            Back to Home
-          </button>
-        </div>
+        {renderHubHeader()}
 
         {/* Strictly 3 skills: Vocabulary, Grammar, Reading */}
         <div className="panel-card battle-skill-panel">

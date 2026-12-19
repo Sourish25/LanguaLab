@@ -219,4 +219,129 @@ describe('Live Battle Practice', () => {
     expect(screen.getByText('Question 1 of 5')).toBeInTheDocument();
     expect(screen.getByText(/\(AI\)/i)).toBeInTheDocument();
   });
+
+  it('provides a Sanako-style Role Play mode alongside Live Battles with role swap, room codes, and AI partner dialogue', () => {
+    vi.useFakeTimers();
+    const state = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={state.bank}
+        accessIds={state.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    // Hub displays both Live Battles and Role Play tabs
+    const modeTabs = screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i });
+    expect(modeTabs.textContent).toContain('Live Battles');
+    expect(modeTabs.textContent).toContain('Role Play');
+
+    // Switch to Role Play mode
+    fireEvent.click(screen.getByRole('tab', { name: /Role Play/i }));
+    expect(screen.getByRole('heading', { name: /Choose a Role-Play Scenario/i })).toBeInTheDocument();
+    expect(screen.getByText(/Ordering at a Busy Cafe/i)).toBeInTheDocument();
+
+    // Swap roles (Barista -> Customer)
+    fireEvent.click(screen.getByRole('button', { name: /Swap Roles/i }));
+    expect(screen.getByRole('button', { name: /Swap Roles \(Customer ↔ Barista\)/i })).toBeInTheDocument();
+
+    // Create a shareable Role Play booth code (RP-XXXX)
+    fireEvent.click(screen.getByRole('button', { name: /Create Role-Play Code/i }));
+    const rpCode = screen.getByTestId('roleplay-room-code').textContent!.trim();
+    expect(rpCode).toMatch(/^RP-[A-Z0-9]{4}$/);
+
+    // Launch AI Partner dialogue from waiting room
+    fireEvent.click(screen.getByRole('button', { name: /Practice With AI Partner Instead/i }));
+    expect(screen.getByRole('log', { name: /Role-play dialogue transcript/i })).toBeInTheDocument();
+
+    // AI plays Role A (Barista) turns automatically; student responds on Role B (Customer) turns
+    for (let i = 0; i < 3; i += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      const textarea = screen.getByLabelText(/Your role-play response/i);
+      fireEvent.change(textarea, { target: { value: `Customer response turn ${i + 1}.` } });
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: i === 2 ? /Finish Role Play/i : /Send Turn/i,
+        }),
+      );
+    }
+
+    expect(screen.getByRole('heading', { name: /Ordering at a Busy Cafe/i })).toBeInTheDocument();
+    expect(screen.getByText(/Role Play Completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Full Dialogue Transcript/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Swap Roles & Practice as Barista/i })).toBeInTheDocument();
+  });
+
+  it('provides a Debates mode with For/Against stance flip, DB room codes, AI debate rounds, and discourse marker scorecard', () => {
+    vi.useFakeTimers();
+    const state = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={state.bank}
+        accessIds={state.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    const modeTabs = screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i });
+    expect(modeTabs.textContent).toContain('Debates');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Debates/i }));
+    expect(screen.getByRole('heading', { name: /Select a Debate Motion/i })).toBeInTheDocument();
+
+    // Flip stance (For -> Against) and create a debate room code
+    fireEvent.click(screen.getByRole('button', { name: /Flip Stance/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Create Debate Code/i }));
+    const dbCode = screen.getByTestId('debate-room-code').textContent!.trim();
+    expect(dbCode).toMatch(/^DB-[A-Z0-9]{4}$/);
+
+    // Launch AI debate from waiting room
+    fireEvent.click(screen.getByRole('button', { name: /Debate AI Opponent Instead/i }));
+    expect(screen.getByRole('log', { name: /Debate argument feed/i })).toBeInTheDocument();
+
+    // AI argues For (3 rounds); student argues Against (3 rounds)
+    for (let i = 0; i < 3; i += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1100);
+      });
+      const textarea = screen.getByLabelText(/Your debate argument/i);
+      fireEvent.change(textarea, {
+        target: { value: `However, because of round ${i + 1}, guided rules are therefore better.` },
+      });
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: i === 2 ? /Finish Debate/i : /Submit Argument/i,
+        }),
+      );
+    }
+
+    expect(screen.getByText(/Debate Completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Full Debate Transcript/i)).toBeInTheDocument();
+    expect(screen.getByText(/Discourse Markers/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Flip Stance & Argue Support Ban/i })).toBeInTheDocument();
+  });
 });
