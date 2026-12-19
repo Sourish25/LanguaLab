@@ -25,6 +25,20 @@ const SORT_OPTIONS: Array<{ key: LeaderboardSortKey; label: string }> = [
   { key: 'best-correct', label: 'Best Correct' },
 ];
 
+function getInitials(name: string): string {
+  const clean = name.trim();
+  const numbered = clean.match(/^([A-Za-z]).*\b\d+-(\d+)$/);
+  if (numbered) return `${numbered[1].toUpperCase()}${numbered[2]}`;
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'S';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  const last = parts[parts.length - 1];
+  if (/^\d+$/.test(last)) return `${parts[0][0] ?? 'S'}${last}`.slice(0, 3).toUpperCase();
+  return `${parts[0][0] ?? ''}${last[0] ?? ''}`.toUpperCase();
+}
+
+const ROMAN_RANK: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III' };
+
 export function LeaderboardView({
   state,
   teacherId,
@@ -67,19 +81,24 @@ export function LeaderboardView({
     <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
-          <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
-            <div className="skill-icon-box" style={{ color: 'var(--accent-lime)' }}>
-              <TrophyIcon size={19} />
+          <div className="skill-title-row">
+            <div className="skill-icon-box">
+              <TrophyIcon size={18} />
             </div>
             <h1>Leaderboard</h1>
-            <span className="status-tag status-tag-neutral">
-              {cycleMode === 'current'
-                ? `Week: ${activeWeek.label} · Resets ${currentWeek.resetLabel}`
-                : `Completed Cycle: ${activeWeek.label}`}
-            </span>
           </div>
-          <p className="page-subtitle">
-            Resets every Monday at 12:00 AM. Top 10 active students receive a winning notification after each cycle.
+          <p className="page-subtitle skill-meta-line">
+            {cycleMode === 'current'
+              ? `Week: ${activeWeek.label} · Resets ${currentWeek.resetLabel}`
+              : `Completed Cycle: ${activeWeek.label}`}
+            {currentEntry && (
+              <>
+                {' · '}
+                <strong style={{ color: 'var(--accent-lime-text)' }}>
+                  Your Rank: #{currentEntry.rank}
+                </strong>
+              </>
+            )}
           </p>
         </div>
 
@@ -108,11 +127,6 @@ export function LeaderboardView({
               Last Week
             </button>
           </div>
-          {currentEntry && (
-            <span className="status-tag status-tag-passed">
-              Your Rank: #{currentEntry.rank}
-            </span>
-          )}
           {onBackToHome && (
             <button
               type="button"
@@ -129,36 +143,60 @@ export function LeaderboardView({
       </div>
 
       {topThree.length > 0 && !normalizedQuery && (
-        <section className="leaderboard-podium-grid" aria-label="Top streak leaders">
-          {topThree.map((entry) => {
-            const isSelf = normCurrentId && normalizeAccessId(entry.studentId) === normCurrentId;
-            return (
-              <article
-                key={entry.studentId}
-                className={`leaderboard-podium-card rank-${entry.rank} ${isSelf ? 'is-self' : ''}`}
-              >
-                <div className="row-between" style={{ gap: '8px' }}>
-                  <span className={`leaderboard-rank-badge rank-${entry.rank}`}>
-                    #{entry.rank}
-                  </span>
-                  {isSelf && <span className="status-tag status-tag-passed">You</span>}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <h2 className="leaderboard-podium-name">{entry.displayName}</h2>
-                  <span className="leaderboard-student-id">{entry.studentId}</span>
-                </div>
-                <div className="leaderboard-podium-stats">
-                  <div className="leaderboard-stat-chip is-daily">
-                    <FlameIcon size={14} />
-                    <span>{entry.dailyStreakDays}d daily</span>
+        <section className="greek-podium-stage" aria-label="Top streak leaders">
+          <div className="greek-podium-cluster">
+            {[topThree[1], topThree[0], topThree[2]].map((entry, slotIdx) => {
+              if (!entry) return <div key={`empty-${slotIdx}`} className="greek-pillar-spacer" aria-hidden="true" />;
+              const isSelf = normCurrentId && normalizeAccessId(entry.studentId) === normCurrentId;
+              const rankClass = `rank-${entry.rank}`;
+              return (
+                <article
+                  key={entry.studentId}
+                  className={`greek-pillar-slot ${rankClass} ${isSelf ? 'is-self' : ''}`}
+                >
+                  <div className="greek-athlete-head">
+                    <div className={`greek-avatar ${rankClass}`}>
+                      {getInitials(entry.displayName)}
+                    </div>
+                    <h2 className="greek-athlete-name">{entry.displayName}</h2>
+                    <span className="greek-athlete-id">
+                      {entry.studentId}
+                      {isSelf && <span className="greek-you-inline"> · You</span>}
+                    </span>
+                    <div className="greek-athlete-stats">
+                      <span className="greek-stat-inline is-daily">
+                        <FlameIcon size={12} />
+                        <span>{entry.dailyStreakDays}d</span>
+                      </span>
+                      <span className="greek-stat-dot" aria-hidden="true">·</span>
+                      <span className="greek-stat-inline is-correct">
+                        {entry.currentCorrectStreak} streak
+                      </span>
+                    </div>
                   </div>
-                  <div className="leaderboard-stat-chip is-correct">
-                    <span>{entry.currentCorrectStreak} correct</span>
+
+                  <div className={`greek-column ${rankClass}`} aria-label={`Rank ${entry.rank} podium pillar`}>
+                    <div className="greek-abacus" />
+                    <div className="greek-echinus" />
+                    <div className="greek-shaft">
+                      <div className="greek-flutes" aria-hidden="true">
+                        <span className="greek-flute" />
+                        <span className="greek-flute" />
+                        <span className="greek-flute" />
+                        <span className="greek-flute" />
+                      </div>
+                      <span className={`greek-rank-numeral ${rankClass}`}>
+                        {ROMAN_RANK[entry.rank] ?? entry.rank}
+                      </span>
+                    </div>
+                    <div className="greek-base-step" />
+                    <div className="greek-base-plinth" />
                   </div>
-                </div>
-              </article>
-            );
-          })}
+                </article>
+              );
+            })}
+          </div>
+          <div className="greek-temple-floor" aria-hidden="true" />
         </section>
       )}
 

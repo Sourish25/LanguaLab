@@ -353,6 +353,14 @@ export interface SpeakingParagraph {
   createdAt: string;
 }
 
+export interface SpeakingWordIssue {
+  index: number;
+  word: string;
+  status: 'approx' | 'missed';
+  heard?: string;
+  syllables: string;
+}
+
 export interface SpeakingAttempt {
   id: string;
   paragraphId: string;
@@ -363,6 +371,19 @@ export interface SpeakingAttempt {
   targetWordCount: number;
   matchedWordCount: number;
   accuracyPercent: number | null;
+  pronunciationScore?: number | null;
+  fluencyScore?: number | null;
+  clarityScore?: number | null;
+  paceStatus?: 'slow' | 'ideal' | 'fast' | 'none';
+  approxWordCount?: number;
+  missedWordCount?: number;
+  fillerCount?: number;
+  repeatCount?: number;
+  pauseCount?: number;
+  longestPauseMs?: number;
+  recognitionConfidence?: number | null;
+  speechLang?: string;
+  stuckWords?: SpeakingWordIssue[];
   durationMs: number;
   wordsPerMinute: number | null;
   recognitionUsed: boolean;

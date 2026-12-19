@@ -136,20 +136,14 @@ export function SkillDetailView({
     <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
-          <div className="row-wrap">
+          <div className="skill-title-row">
             <div className="skill-icon-box">
-              <SkillIcon skill={skill} size={19} />
+              <SkillIcon skill={skill} size={18} />
             </div>
             <h1>{detail.label}</h1>
-            <span className="status-tag status-tag-neutral">
-              Level {detail.level}/{detail.maxLevel}
-            </span>
-            <span className="status-tag status-tag-passed">
-              {detail.levelCompletionPercent}% of Level {detail.level} Complete
-            </span>
           </div>
-          <p className="page-subtitle">
-            {detail.formatLabel} · {detail.shortDescription}
+          <p className="page-subtitle skill-meta-line">
+            Level {detail.level}/{detail.maxLevel} · {detail.levelCompletionPercent}% of Level {detail.level} Complete
           </p>
         </div>
 

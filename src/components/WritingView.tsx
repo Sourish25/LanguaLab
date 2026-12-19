@@ -45,7 +45,6 @@ export interface WritingViewProps {
 export function WritingView({
   prompts,
   submissions,
-  classroomName,
   deadlineDueDate,
   liveAssignment = null,
   searchQuery = '',
@@ -428,20 +427,14 @@ export function WritingView({
     <div className="stack-lg">
       <div className="page-header-row">
         <div className="page-title-block">
-          <div className="row-wrap">
+          <div className="skill-title-row">
             <div className="skill-icon-box">
-              <SkillIcon skill="writing" size={19} />
+              <SkillIcon skill="writing" size={18} />
             </div>
             <h1>Writing Practice</h1>
-            <span className="status-tag status-tag-neutral">
-              Level {writingAnalytics.level}/{writingAnalytics.maxLevel}
-            </span>
-            <span className="status-tag status-tag-passed">
-              {writingAnalytics.levelCompletionPercent}% of Level {writingAnalytics.level} Complete
-            </span>
           </div>
-          <p className="page-subtitle">
-            {classroomName} · Word-range essay responses
+          <p className="page-subtitle skill-meta-line">
+            Level {writingAnalytics.level}/{writingAnalytics.maxLevel} · {writingAnalytics.levelCompletionPercent}% of Level {writingAnalytics.level} Complete
           </p>
         </div>
         <div className="row-wrap">
@@ -753,21 +746,19 @@ export function WritingView({
                   >
                     <div className="row-between">
                       <strong>{prompt.topic}</strong>
-                      <span
-                        className={`status-tag ${
-                          latestSub?.teacherFeedback
-                            ? 'status-tag-passed'
-                            : count > 0
-                              ? 'status-tag-neutral'
+                      {(latestSub?.teacherFeedback || count > 0) && (
+                        <span
+                          className={`status-tag ${
+                            latestSub?.teacherFeedback
+                              ? 'status-tag-passed'
                               : 'status-tag-neutral'
-                        }`}
-                      >
-                        {latestSub?.teacherFeedback
-                          ? 'Reviewed'
-                          : count > 0
-                            ? `${count} Submitted`
-                            : 'Open'}
-                      </span>
+                          }`}
+                        >
+                          {latestSub?.teacherFeedback
+                            ? 'Reviewed'
+                            : `${count} Submitted`}
+                        </span>
+                      )}
                     </div>
                     <div className="row-between" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                       <span>Target: {prompt.minWords} to {prompt.maxWords} words</span>
@@ -1013,9 +1004,11 @@ export function WritingView({
                         }}
                       >
                         <strong style={{ fontSize: '0.98rem' }}>{prompt.topic}</strong>
-                        <span className={`status-tag ${count > 0 ? 'status-tag-passed' : 'status-tag-neutral'}`}>
-                          {count > 0 ? `Submitted (${count})` : 'Not Attempted'}
-                        </span>
+                        {count > 0 && (
+                          <span className="status-tag status-tag-passed">
+                            Submitted ({count})
+                          </span>
+                        )}
                       </div>
                       <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
                         {prompt.instructions}

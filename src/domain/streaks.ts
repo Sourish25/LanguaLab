@@ -19,6 +19,13 @@ export interface WeeklyLeaderboardWindow {
   resetLabel: string;
 }
 
+export interface StreakDayCell {
+  key: string;
+  label: string;
+  active: boolean;
+  isToday: boolean;
+}
+
 export interface StudentStreakStats {
   dailyStreakDays: number;
   bestDailyStreakDays: number;
@@ -29,6 +36,8 @@ export interface StudentStreakStats {
   totalAnswered: number;
   totalCorrect: number;
   accuracyPercent: number | null;
+  recentDays: StreakDayCell[];
+  recentOutcomes: boolean[];
 }
 
 export interface LeaderboardEntry extends StudentStreakStats {
@@ -164,11 +173,13 @@ export function computeStudentStreaks(params: {
   let bestCorrectStreak = 0;
   let totalAnswered = 0;
   let totalCorrect = 0;
+  const recentOutcomes: boolean[] = [];
 
   for (const attempt of orderedAttempts) {
     if (attempt.questionDetails && attempt.questionDetails.length > 0) {
       for (const detail of attempt.questionDetails) {
         totalAnswered += 1;
+        recentOutcomes.push(Boolean(detail.isCorrect));
         if (detail.isCorrect) {
           totalCorrect += 1;
           currentCorrectStreak += 1;
@@ -182,6 +193,12 @@ export function computeStudentStreaks(params: {
     } else if (attempt.totalQuestions > 0) {
       totalAnswered += attempt.totalQuestions;
       totalCorrect += attempt.correctCount;
+      for (let i = 0; i < attempt.wrongCount; i += 1) {
+        recentOutcomes.push(false);
+      }
+      for (let i = 0; i < attempt.correctCount; i += 1) {
+        recentOutcomes.push(true);
+      }
       if (attempt.wrongCount === 0 && attempt.correctCount === attempt.totalQuestions) {
         currentCorrectStreak += attempt.correctCount;
         if (currentCorrectStreak > bestCorrectStreak) {
@@ -191,6 +208,28 @@ export function computeStudentStreaks(params: {
         currentCorrectStreak = 0;
       }
     }
+  }
+
+  const todayDate = new Date(nowMs);
+  const weekdayShort = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const recentDays: StreakDayCell[] = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const d = new Date(
+      todayDate.getFullYear(),
+      todayDate.getMonth(),
+      todayDate.getDate() - offset,
+      12,
+      0,
+      0,
+      0,
+    );
+    const key = toLocalDayKey(d) ?? '';
+    recentDays.push({
+      key,
+      label: weekdayShort[d.getDay()],
+      active: key !== '' && activeDayKeys.has(key),
+      isToday: offset === 0,
+    });
   }
 
   const accuracyPercent =
@@ -206,6 +245,8 @@ export function computeStudentStreaks(params: {
     totalAnswered,
     totalCorrect,
     accuracyPercent,
+    recentDays,
+    recentOutcomes: recentOutcomes.slice(-12),
   };
 }
 

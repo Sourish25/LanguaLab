@@ -18,9 +18,11 @@ import {
 } from '../domain/actions';
 import { loadWorkspaceState } from '../domain/storage';
 import {
+  breakIntoSyllables,
   checkWritingWordLimit,
   countWords,
   evaluateSpeakingReadAloud,
+  mergeTranscriptOverlap,
   validateWordLimitRange,
   validateWritingSubmission,
 } from '../domain/writingSpeaking';
@@ -371,11 +373,12 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await signInWithId(user, DEMO_TEACHER_ID);
     await user.click(screen.getByRole('button', { name: /Question Bank/i }));
     await user.selectOptions(screen.getByLabelText(/^Skill:/i), 'writing');
-    expect(screen.getByText(/Showing 3 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    const writingBankRegion = screen.getByRole('region', { name: /Classroom question bank table/i });
+    expect(within(writingBankRegion).getByText((_, el) => el?.textContent === '3 Questions')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Topic/i })[0]);
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^Remove Topic$/i }));
-    expect(screen.getByText(/Showing 2 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    expect(within(writingBankRegion).getByText((_, el) => el?.textContent === '2 Questions')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Student Writing Submissions \(1\)/i })).toBeInTheDocument();
   });
 
@@ -471,11 +474,12 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(fbInputs[0]).toHaveValue('Excellent clear pronunciation!');
     expect(screen.getByRole('status')).toHaveTextContent(/Feedback saved for student/i);
 
-    expect(screen.getByText(/Showing 3 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    const speakingBankRegion = screen.getByRole('region', { name: /Classroom question bank table/i });
+    expect(within(speakingBankRegion).getByText((_, el) => el?.textContent === '3 Questions')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Remove Paragraph/i })[0]);
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /^Remove Paragraph$/i }));
-    expect(screen.getByText(/Showing 2 question\(s\) in the classroom bank/i)).toBeInTheDocument();
+    expect(within(speakingBankRegion).getByText((_, el) => el?.textContent === '2 Questions')).toBeInTheDocument();
   });
 
   it('prevents getUserMedia race after Stop, restarts SpeechRecognition across pauses, and resets Writing timer on new prompt arrival', async () => {
@@ -628,5 +632,179 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(within(paragraphOverview).getByText((_, el) => el?.textContent === '1 Passage')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     expect(screen.getByRole('heading', { level: 2, name: /Confident Pacing: Public Speaking Clarity/i })).toBeInTheDocument();
+  });
+
+  it('scores pronunciation, detects phonetic near-matches, rescues alternatives, merges overlaps, and catches fillers/repeats', () => {
+    // Overlap deduping across SpeechRecognition restarts
+    expect(
+      mergeTranscriptOverlap('Consistent sleep schedules strengthen', 'schedules strengthen memory retention'),
+    ).toBe('Consistent sleep schedules strengthen memory retention');
+    expect(
+      mergeTranscriptOverlap('Read for seven hours', 'each night'),
+    ).toBe('Read for seven hours each night');
+
+    // Currency, ampersand, time, UK/US spelling, and "7" <-> "seven"
+    const evalRich = evaluateSpeakingReadAloud(
+      'Colour & organisation save $5 at 7:30 for seven students.',
+      'color and organization save five dollars at seven thirty for 7 students',
+      10000,
+    );
+    expect(evalRich.accuracyPercent).toBe(100);
+    expect(evalRich.stuckWords).toHaveLength(0);
+    expect(evalRich.pronunciationScore).toBeGreaterThanOrEqual(90);
+
+    // Alternative hypothesis rescue when primary STT mishears "seven" as "heaven"
+    const evalNoAlt = evaluateSpeakingReadAloud(
+      'Rest for seven hours each night.',
+      'rest for heaven hours each night',
+      8000,
+    );
+    expect(evalNoAlt.accuracyPercent).toBeLessThan(100);
+    const evalRescued = evaluateSpeakingReadAloud(
+      'Rest for seven hours each night.',
+      'rest for heaven hours each night',
+      8000,
+      { alternativeTranscripts: ['rest for 7 hours each night'] },
+    );
+    expect(evalRescued.accuracyPercent).toBe(100);
+    expect(evalRescued.matchedWordCount).toBe(6);
+
+    // Phonetic near-match ("redemption" vs "retention") and syllable coaching + fillers/repeats
+    const evalCoach = evaluateSpeakingReadAloud(
+      'Consistent sleep schedules strengthen memory retention.',
+      'um consistent sleep sleep schedules strengthen memory retension',
+      12000,
+      { recognitionConfidence: 0.88, pauseCount: 2, longestPauseMs: 1800 },
+    );
+    expect(evalCoach.approxWordCount).toBeGreaterThanOrEqual(1);
+    const retIssue = evalCoach.stuckWords.find((w) => w.word.toLowerCase() === 'retention');
+    expect(retIssue?.status).toBe('approx');
+    expect(retIssue?.heard).toBe('retension');
+    expect(evalCoach.fillerWords).toContain('um');
+    expect(evalCoach.repeatedWords).toContain('sleep');
+    expect(evalCoach.fluencyScore).toBeLessThan(90);
+    expect(evalCoach.pronunciationScore).not.toBeNull();
+    expect(evalCoach.clarityScore).not.toBeNull();
+
+    // Syllable helper returns readable chunks
+    expect(breakIntoSyllables('vocabulary')).toContain('·');
+    expect(breakIntoSyllables('retention')).toContain('·');
+  });
+
+  it('renders accent selector, pronunciation scorecard, and stuck words coach in SpeakingView', async () => {
+    const user = userEvent.setup({ delay: null });
+    let latestRec: {
+      lang: string;
+      maxAlternatives?: number;
+      onresult: ((e: { results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string; confidence?: number }; 1?: { transcript: string } }> }) => void) | null;
+      start: () => void;
+      stop: () => void;
+    } | null = null;
+    const getLatestRec = () => latestRec;
+
+    class AltSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 1;
+      lang = 'en-US';
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start() {
+        latestRec = this;
+      }
+      stop() {}
+    }
+
+    vi.stubGlobal('SpeechRecognition', AltSpeechRecognition);
+    const paragraph = createInitialState().speakingParagraphs[0];
+    render(
+      <SpeakingView
+        paragraphs={[paragraph]}
+        attempts={[]}
+        classroomName="Test Lab"
+        initialPracticing
+        onSubmitSpeaking={vi.fn()}
+      />,
+    );
+
+    const accentSelect = screen.getByLabelText(/Speech accent/i);
+    await user.selectOptions(accentSelect, 'en-IN');
+    await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
+
+    expect(getLatestRec()?.lang).toBe('en-IN');
+    expect(getLatestRec()?.maxAlternatives).toBe(3);
+
+    act(() => {
+      getLatestRec()?.onresult?.({
+        results: [
+          {
+            isFinal: true,
+            0: { transcript: 'um consistent sleep schedules strengthen memory retension', confidence: 0.9 },
+            1: { transcript: 'consistent sleep schedules strengthen memory retention' },
+          },
+        ],
+      });
+    });
+
+    await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
+    expect(screen.getByLabelText(/Pronunciation and fluency evaluation/i)).toBeInTheDocument();
+    expect(screen.getByText(/Where You Got Stuck/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fillers: 1/i)).toBeInTheDocument();
+    expectNoEmDashesInUi();
+  });
+
+  it('stops retrying and unlocks the empty transcript box when SpeechRecognition fails with network', async () => {
+    const user = userEvent.setup({ delay: null });
+    let startCount = 0;
+    let latestRec: {
+      onerror: ((e: { error?: string }) => void) | null;
+      onend: (() => void) | null;
+    } | null = null;
+    const getLatestRec = () => latestRec;
+
+    class NetworkFailingSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 1;
+      lang = 'en-US';
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start() {
+        startCount += 1;
+        latestRec = this;
+      }
+      stop() {}
+    }
+
+    vi.stubGlobal('SpeechRecognition', NetworkFailingSpeechRecognition);
+    const paragraph = createInitialState().speakingParagraphs[0];
+    render(
+      <SpeakingView
+        paragraphs={[paragraph]}
+        attempts={[]}
+        classroomName="Test Lab"
+        initialPracticing
+        onSubmitSpeaking={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
+    expect(startCount).toBe(1);
+
+    act(() => {
+      getLatestRec()?.onerror?.({ error: 'network' });
+      getLatestRec()?.onend?.();
+    });
+
+    // Must not loop-restart after a fatal network error
+    expect(startCount).toBe(1);
+    expect(screen.getByRole('status')).toHaveTextContent(/network/i);
+
+    await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
+    const box = screen.getByLabelText(/Spoken Transcript Check/i);
+    expect(box).not.toHaveAttribute('readonly');
+    expectNoEmDashesInUi();
   });
 });

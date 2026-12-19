@@ -133,54 +133,123 @@ export function HomeDashboard({
       </div>
 
       <section className="streak-strip-grid scroll-reveal" aria-label="Your practice and correctness streaks">
-        <article className="streak-stat-card is-daily">
-          <div className="streak-stat-icon is-daily" aria-hidden="true">
-            <FlameIcon size={20} />
-          </div>
-          <div className="streak-stat-body">
-            <span className="meta-label">Daily Practice Streak</span>
-            <strong className="streak-stat-value">
-              {streaks.dailyStreakDays} day{streaks.dailyStreakDays === 1 ? '' : 's'}
-            </strong>
-            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-              {streaks.practicedToday
-                ? `Active today · Best: ${streaks.bestDailyStreakDays}d`
-                : streaks.dailyStreakDays > 0
-                  ? `Practice today to keep going · Best: ${streaks.bestDailyStreakDays}d`
-                  : 'Complete a practice today to start your streak'}
+        <article className="bento-card streak-bento-card is-daily">
+          <div className="bento-card-head">
+            <span className="streak-bento-title">
+              <span className="streak-bento-icon is-daily" aria-hidden="true">
+                <FlameIcon size={15} />
+              </span>
+              <span className="bento-card-title">Daily Practice Streak</span>
             </span>
+            {(streaks.practicedToday || streaks.dailyStreakDays > 0) && (
+              <span className={`streak-status-caption ${streaks.practicedToday ? 'is-active' : ''}`}>
+                {streaks.practicedToday ? 'Active today' : 'Practice today'}
+              </span>
+            )}
+          </div>
+
+          <div className="kpi-pair">
+            <div className="kpi-item">
+              <span className={streaks.dailyStreakDays > 0 ? 'kpi-triangle-down' : 'kpi-dot-muted'} aria-hidden="true">
+                {streaks.dailyStreakDays > 0 ? '▲' : '•'}
+              </span>
+              <strong className="kpi-value">
+                {streaks.dailyStreakDays}
+                <span className="kpi-unit"> day{streaks.dailyStreakDays === 1 ? '' : 's'}</span>
+              </strong>
+              <span className="kpi-label">Current Streak</span>
+            </div>
+            <div className="kpi-item">
+              <span className="kpi-dot-muted" aria-hidden="true">•</span>
+              <strong className="kpi-value">
+                {streaks.bestDailyStreakDays}
+                <span className="kpi-unit">d</span>
+              </strong>
+              <span className="kpi-label">Best Streak</span>
+            </div>
+          </div>
+
+          <div className="streak-cadence-strip" aria-label="Last 7 days practice activity">
+            {streaks.recentDays.map((day) => (
+              <div key={day.key} className="streak-day-cell">
+                <span
+                  className={`streak-day-pill ${day.active ? 'is-active' : ''} ${day.isToday ? 'is-today' : ''}`}
+                  title={`${day.key}${day.active ? ' · Practiced' : ' · No activity'}`}
+                />
+                <span className={`streak-day-label ${day.isToday ? 'is-today' : ''}`}>
+                  {day.label}
+                </span>
+              </div>
+            ))}
           </div>
         </article>
 
-        <article className="streak-stat-card is-correct">
-          <div className="streak-stat-icon is-correct" aria-hidden="true">
-            <TrophyIcon size={20} />
+        <article className="bento-card streak-bento-card is-correct">
+          <div className="bento-card-head">
+            <span className="streak-bento-title">
+              <span className="streak-bento-icon is-correct" aria-hidden="true">
+                <TrophyIcon size={15} />
+              </span>
+              <span className="bento-card-title">Correctness Streak</span>
+            </span>
+            {onOpenLeaderboard && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm streak-action-btn"
+                onClick={() => {
+                  playSound('click');
+                  onOpenLeaderboard();
+                }}
+              >
+                View Leaderboard
+              </button>
+            )}
           </div>
-          <div className="streak-stat-body">
-            <span className="meta-label">Correctness Streak</span>
-            <strong className="streak-stat-value">
-              {streaks.currentCorrectStreak} in a row
-            </strong>
-            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-              Best: {streaks.bestCorrectStreak}
-              {streaks.totalAnswered > 0
-                ? ` · ${streaks.totalCorrect}/${streaks.totalAnswered} correct`
-                : ' · Answer MCQs accurately to build a streak'}
+
+          <div className="kpi-pair">
+            <div className="kpi-item">
+              <span className={streaks.currentCorrectStreak > 0 ? 'kpi-triangle-up' : 'kpi-dot-muted'} aria-hidden="true">
+                {streaks.currentCorrectStreak > 0 ? '▲' : '•'}
+              </span>
+              <strong className="kpi-value">
+                {streaks.currentCorrectStreak}
+                <span className="kpi-unit"> in a row</span>
+              </strong>
+              <span className="kpi-label">Best: {streaks.bestCorrectStreak}</span>
+            </div>
+            <div className="kpi-item">
+              <span className="kpi-dot-muted" aria-hidden="true">•</span>
+              <strong className="kpi-value">
+                {streaks.accuracyPercent !== null ? `${streaks.accuracyPercent}%` : '--'}
+              </strong>
+              <span className="kpi-label">
+                {streaks.totalAnswered > 0
+                  ? `${streaks.totalCorrect}/${streaks.totalAnswered} correct`
+                  : 'No answers yet'}
+              </span>
+            </div>
+          </div>
+
+          <div className="streak-outcomes-row" aria-label="Recent answer streak">
+            <div className="streak-outcomes-bars">
+              {Array.from({ length: 12 }, (_, idx) => {
+                const pad = 12 - streaks.recentOutcomes.length;
+                const val = idx < pad ? null : streaks.recentOutcomes[idx - pad];
+                return (
+                  <span
+                    key={idx}
+                    className={`streak-outcome-bar ${
+                      val === true ? 'is-hit' : val === false ? 'is-miss' : 'is-empty'
+                    }`}
+                    title={val === true ? 'Correct' : val === false ? 'Incorrect' : 'No data'}
+                  />
+                );
+              })}
+            </div>
+            <span className="streak-outcomes-caption">
+              {streaks.recentOutcomes.length > 0 ? `Last ${streaks.recentOutcomes.length}` : 'Last 12'}
             </span>
           </div>
-          {onOpenLeaderboard && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ marginLeft: 'auto', flexShrink: 0 }}
-              onClick={() => {
-                playSound('click');
-                onOpenLeaderboard();
-              }}
-            >
-              View Leaderboard
-            </button>
-          )}
         </article>
       </section>
 

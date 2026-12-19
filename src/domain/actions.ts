@@ -1125,6 +1125,11 @@ export function removeSpeakingParagraph(
 export interface RecordSpeakingAttemptPayload {
   paragraph: SpeakingParagraph;
   spokenTranscript: string;
+  alternativeTranscripts?: string[];
+  recognitionConfidence?: number | null;
+  pauseCount?: number;
+  longestPauseMs?: number;
+  speechLang?: string;
   durationMs: number;
   recognitionUsed: boolean;
   authorship?: SpeakingAttempt['authorship'];
@@ -1145,6 +1150,12 @@ export function recordSpeakingAttempt(
     payload.paragraph.paragraph,
     cleanTranscript,
     safeDuration,
+    {
+      alternativeTranscripts: payload.alternativeTranscripts,
+      recognitionConfidence: payload.recognitionConfidence,
+      pauseCount: payload.pauseCount,
+      longestPauseMs: payload.longestPauseMs,
+    },
   );
   const studentIdNorm = payload.student?.accessId
     ? normalizeAccessId(payload.student.accessId)
@@ -1161,6 +1172,19 @@ export function recordSpeakingAttempt(
     targetWordCount: evalResult.targetWords.length,
     matchedWordCount: evalResult.matchedWordCount,
     accuracyPercent: evalResult.accuracyPercent,
+    pronunciationScore: evalResult.pronunciationScore,
+    fluencyScore: evalResult.fluencyScore,
+    clarityScore: evalResult.clarityScore,
+    paceStatus: evalResult.paceStatus,
+    approxWordCount: evalResult.approxWordCount,
+    missedWordCount: evalResult.missedWordCount,
+    fillerCount: evalResult.fillerWords.length,
+    repeatCount: evalResult.repeatedWords.length,
+    pauseCount: payload.pauseCount ?? 0,
+    longestPauseMs: payload.longestPauseMs ?? 0,
+    recognitionConfidence: payload.recognitionConfidence ?? null,
+    ...(payload.speechLang ? { speechLang: payload.speechLang } : {}),
+    ...(evalResult.stuckWords.length > 0 ? { stuckWords: evalResult.stuckWords.slice(0, 12) } : {}),
     durationMs: safeDuration,
     wordsPerMinute: evalResult.wordsPerMinute,
     recognitionUsed: payload.recognitionUsed,

@@ -913,6 +913,11 @@ export function App() {
   const handleSubmitSpeaking = (payload: {
     paragraph: SpeakingParagraph;
     spokenTranscript: string;
+    alternativeTranscripts?: string[];
+    recognitionConfidence?: number | null;
+    pauseCount?: number;
+    longestPauseMs?: number;
+    speechLang?: string;
     durationMs: number;
     recognitionUsed: boolean;
     authorship?: SpeakingAttempt['authorship'];

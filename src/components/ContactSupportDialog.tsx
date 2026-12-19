@@ -106,7 +106,7 @@ export function ContactSupportDialog({
       <div className="stack-md">
         <div className="row-between" style={{ alignItems: 'flex-start', gap: '12px' }}>
           <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
-            <div className="skill-icon-box" style={{ color: 'var(--accent-lime)' }}>
+            <div className="skill-icon-box">
               <SupportIcon size={18} />
             </div>
             <div>

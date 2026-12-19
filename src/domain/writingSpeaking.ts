@@ -650,8 +650,67 @@ const ORDINAL_SCALES: Record<string, number> = {
   millionth: 1000000,
 };
 
+const UK_TO_US_SPELLING: Record<string, string> = {
+  analyse: 'analyze',
+  analysed: 'analyzed',
+  analysing: 'analyzing',
+  apologise: 'apologize',
+  behaviour: 'behavior',
+  behaviours: 'behaviors',
+  catalogue: 'catalog',
+  centre: 'center',
+  centres: 'centers',
+  colour: 'color',
+  colours: 'colors',
+  defence: 'defense',
+  dialogue: 'dialog',
+  emphasise: 'emphasize',
+  emphasised: 'emphasized',
+  favour: 'favor',
+  favourite: 'favorite',
+  favourites: 'favorites',
+  flavour: 'flavor',
+  honour: 'honor',
+  humour: 'humor',
+  labour: 'labor',
+  learnt: 'learned',
+  licence: 'license',
+  metre: 'meter',
+  neighbour: 'neighbor',
+  neighbours: 'neighbors',
+  organise: 'organize',
+  organised: 'organized',
+  organises: 'organizes',
+  organising: 'organizing',
+  organisation: 'organization',
+  organisations: 'organizations',
+  practise: 'practice',
+  practised: 'practiced',
+  practising: 'practicing',
+  prioritise: 'prioritize',
+  programme: 'program',
+  programmes: 'programs',
+  realise: 'realize',
+  realised: 'realized',
+  recognise: 'recognize',
+  recognised: 'recognized',
+  summarise: 'summarize',
+  summarised: 'summarized',
+  theatre: 'theater',
+  travelled: 'traveled',
+  travelling: 'traveling',
+  traveller: 'traveler',
+};
+
+const SPOKEN_FILLERS = new Set([
+  'um', 'umm', 'uh', 'uhh', 'er', 'erm', 'ah', 'ahh', 'hmm', 'hm', 'mmm',
+]);
+
 export function normalizeSpeechToken(token: string): string {
-  const base = token
+  const trimmedRaw = token.trim();
+  if (trimmedRaw === '&') return 'and';
+
+  const base = trimmedRaw
     .toLowerCase()
     .replace(/^[^a-z0-9']+|[^a-z0-9']+$/gi, '')
     .replace(/['’]/g, '');
@@ -674,18 +733,32 @@ export function normalizeSpeechToken(token: string): string {
   if (base in CARDINAL_TENS) return String(CARDINAL_TENS[base]);
   if (base in ORDINAL_UNITS) return `ord:${ORDINAL_UNITS[base]}`;
   if (base in ORDINAL_TENS) return `ord:${ORDINAL_TENS[base]}`;
+  if (base in UK_TO_US_SPELLING) return UK_TO_US_SPELLING[base];
 
   return base;
 }
 
 function splitSpeechSubtokensRaw(rawToken: string): string[] {
-  const parts = rawToken.split(/[-–—/]+/);
+  const trimmedWhole = rawToken.trim();
+  if (trimmedWhole === '&') return ['and'];
+
+  const parts = trimmedWhole.split(/[-–—/]+/);
   const out: string[] = [];
   for (const part of parts) {
     const trimmedPct = part.trim().replace(/[.,!?;:"'”’)]+$/, '');
     const pctMatch = /^(\d[\d,]*(?:\.\d+)?)%$/.exec(trimmedPct);
     if (pctMatch) {
       out.push(pctMatch[1].toLowerCase(), 'percent');
+      continue;
+    }
+    const currencyMatch = /^\$(\d[\d,]*(?:\.\d+)?)$/.exec(trimmedPct);
+    if (currencyMatch) {
+      out.push(currencyMatch[1].toLowerCase(), 'dollars');
+      continue;
+    }
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(trimmedPct);
+    if (timeMatch) {
+      out.push(String(Number(timeMatch[1])), timeMatch[2] === '00' ? 'oclock' : String(Number(timeMatch[2])));
       continue;
     }
     const clean = part
@@ -951,6 +1024,36 @@ export function tokenizeWordsForSpeech(text: string): string[] {
   return buildCanonicalSpeechSequence(text).map((entry) => entry.word);
 }
 
+export type SpeakingWordStatus = 'exact' | 'approx' | 'missed';
+
+export interface SpeakingWordEvaluation {
+  index: number;
+  raw: string;
+  canonical: string;
+  status: SpeakingWordStatus;
+  heard?: string;
+  syllables: string;
+}
+
+export interface SpeakingWordIssue {
+  index: number;
+  word: string;
+  status: 'approx' | 'missed';
+  heard?: string;
+  syllables: string;
+}
+
+export interface SpeakingEvaluationOptions {
+  /** Additional SpeechRecognition hypotheses (from maxAlternatives > 1) used to rescue misheard words. */
+  alternativeTranscripts?: string[];
+  /** Real average confidence (0..1) reported by SpeechRecognition results when available. */
+  recognitionConfidence?: number | null;
+  /** Real silence hesitation pauses (>1.2s) detected from microphone volume envelope. */
+  pauseCount?: number;
+  /** Longest real silence gap in milliseconds. */
+  longestPauseMs?: number;
+}
+
 export interface SpeakingEvaluation {
   targetWords: string[];
   spokenWords: string[];
@@ -958,28 +1061,190 @@ export interface SpeakingEvaluation {
   matchedWordCount: number;
   accuracyPercent: number | null;
   wordsPerMinute: number | null;
+  wordEvaluations: SpeakingWordEvaluation[];
+  approxWordCount: number;
+  missedWordCount: number;
+  stuckWords: SpeakingWordIssue[];
+  fillerWords: string[];
+  repeatedWords: string[];
+  pronunciationScore: number | null;
+  fluencyScore: number | null;
+  clarityScore: number | null;
+  paceStatus: 'slow' | 'ideal' | 'fast' | 'none';
+}
+
+/**
+ * Merges a newly finalized SpeechRecognition session chunk onto the committed
+ * transcript while trimming overlapping boundary words caused by browser restarts.
+ */
+export function mergeTranscriptOverlap(existing: string, incoming: string): string {
+  const left = existing.trim();
+  const right = incoming.trim();
+  if (!left) return right;
+  if (!right) return left;
+
+  const leftWords = left.split(/\s+/).filter(Boolean);
+  const rightWords = right.split(/\s+/).filter(Boolean);
+  const maxOverlap = Math.min(8, leftWords.length, rightWords.length);
+
+  for (let len = maxOverlap; len >= 1; len--) {
+    let matches = true;
+    for (let k = 0; k < len; k++) {
+      const a = normalizeSpeechToken(leftWords[leftWords.length - len + k]);
+      const b = normalizeSpeechToken(rightWords[k]);
+      if (!a || a !== b) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return [...leftWords, ...rightWords.slice(len)].join(' ');
+    }
+  }
+
+  return `${left} ${right}`;
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  const n = a.length;
+  const m = b.length;
+  if (n === 0) return m;
+  if (m === 0) return n;
+  const prev = new Array<number>(m + 1);
+  const curr = new Array<number>(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= m; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= m; j++) prev[j] = curr[j];
+  }
+  return prev[m];
+}
+
+/**
+ * Lightweight phonetic skeleton that groups acoustically close English spellings
+ * (e.g., "schedules"/"scedule", "retention"/"retension", "ph"/"f", "tion"/"shun").
+ */
+export function phoneticKey(word: string): string {
+  const lower = word.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!lower) return '';
+  if (/^\d+$/.test(lower)) return lower;
+  let s = lower
+    .replace(/^kn/, 'n')
+    .replace(/^wr/, 'r')
+    .replace(/^ps/, 's')
+    .replace(/^wh/, 'w')
+    .replace(/ph/g, 'f')
+    .replace(/tion|sion|cian/g, 'shn')
+    .replace(/ght/g, 't')
+    .replace(/tch/g, 'ch')
+    .replace(/ck/g, 'k')
+    .replace(/qu/g, 'kw')
+    .replace(/x/g, 'ks')
+    .replace(/c([eiy])/g, 's$1')
+    .replace(/c/g, 'k')
+    .replace(/dg/g, 'j')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'f')
+    .replace(/[aeiouy]+/g, 'a')
+    .replace(/(.)\1+/g, '$1');
+  if (s.length > 2 && s.endsWith('a')) {
+    s = s.slice(0, -1);
+  }
+  return s;
+}
+
+function isPhoneticNearMatch(expected: string, spoken: string): boolean {
+  if (!expected || !spoken || expected === spoken) return false;
+  if (/^\d+$/.test(expected) || /^\d+$/.test(spoken)) return false;
+  if (expected.length <= 2 || spoken.length <= 2) return false;
+  const dist = levenshteinDistance(expected, spoken);
+  const maxLen = Math.max(expected.length, spoken.length);
+  const ratio = 1 - dist / maxLen;
+  if (ratio >= 0.62 && dist <= 3) return true;
+  const pkA = phoneticKey(expected);
+  const pkB = phoneticKey(spoken);
+  if (pkA.length >= 2 && pkB.length >= 2) {
+    if (pkA === pkB) return true;
+    const pkDist = levenshteinDistance(pkA, pkB);
+    const pkMax = Math.max(pkA.length, pkB.length);
+    if (1 - pkDist / pkMax >= 0.7 && pkDist <= 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Simple rule-based English syllable splitter for pronunciation coaching pills.
+ */
+export function breakIntoSyllables(rawWord: string): string {
+  const clean = rawWord.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, '');
+  if (!clean) return rawWord;
+  if (/^\d/.test(clean) || clean.length <= 3) return clean.toLowerCase();
+  const lower = clean.toLowerCase();
+  const vowelGroups = lower.match(/[aeiouy]+/g);
+  if (!vowelGroups || vowelGroups.length <= 1) return lower;
+
+  const parts = lower
+    .replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, (m) => m)
+    .match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy](?![aeiouy]))?/g);
+
+  if (!parts || parts.length <= 1) return lower;
+
+  // Merge trailing silent lone "e" syllable back onto the previous chunk.
+  const merged = [...parts];
+  if (
+    merged.length >= 2 &&
+    /^[^aeiouy]e$/.test(merged[merged.length - 1]) &&
+    !/[aeiouy]{2}/.test(merged[merged.length - 1])
+  ) {
+    const tail = merged.pop() ?? '';
+    merged[merged.length - 1] += tail;
+  }
+  return merged.join('·');
+}
+
+function classifyPace(wpm: number | null): 'slow' | 'ideal' | 'fast' | 'none' {
+  if (wpm === null || wpm <= 0) return 'none';
+  if (wpm < 95) return 'slow';
+  if (wpm > 175) return 'fast';
+  return 'ideal';
 }
 
 /**
  * Evaluates spoken transcript against target paragraph using order-preserving LCS
- * with spoken/written number normalization so "7" matches "seven" and repeated
- * filler words cannot inflate word-match accuracy.
+ * with spoken/written number normalization so "7" matches "seven", optional
+ * SpeechRecognition alternative rescue, phonetic near-match detection ("almost"),
+ * filler/stutter analysis, and multi-axis pronunciation/fluency scoring.
  */
 export function evaluateSpeakingReadAloud(
   targetParagraph: string,
   spokenTranscript: string,
   durationMs: number,
+  options?: SpeakingEvaluationOptions,
 ): SpeakingEvaluation {
+  const rawDisplayWords = targetParagraph.trim().split(/\s+/).filter(Boolean);
   const targetEntries = buildCanonicalSpeechSequence(targetParagraph);
   const targetWords = targetEntries.map((e) => e.word);
-  const spokenWords = tokenizeWordsForSpeech(spokenTranscript);
+  const spokenEntries = buildCanonicalSpeechSequence(spokenTranscript);
+  const spokenWords = spokenEntries.map((e) => e.word);
 
   const wordsPerMinute =
     durationMs >= 1000 && spokenWords.length > 0
       ? Math.round(spokenWords.length / (durationMs / 60000))
       : null;
+  const paceStatus = classifyPace(wordsPerMinute);
 
   if (targetWords.length === 0 || spokenWords.length === 0) {
+    const emptyEvals: SpeakingWordEvaluation[] = rawDisplayWords.map((raw, index) => ({
+      index,
+      raw,
+      canonical: normalizeSpeechToken(raw),
+      status: 'missed',
+      syllables: breakIntoSyllables(raw),
+    }));
     return {
       targetWords,
       spokenWords,
@@ -987,9 +1252,20 @@ export function evaluateSpeakingReadAloud(
       matchedWordCount: 0,
       accuracyPercent: null,
       wordsPerMinute,
+      wordEvaluations: emptyEvals,
+      approxWordCount: 0,
+      missedWordCount: rawDisplayWords.length,
+      stuckWords: [],
+      fillerWords: [],
+      repeatedWords: [],
+      pronunciationScore: null,
+      fluencyScore: null,
+      clarityScore: null,
+      paceStatus,
     };
   }
 
+  // Track exact matches per canonical target index + spoken index used.
   const n = targetWords.length;
   const m = spokenWords.length;
   const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
@@ -1005,12 +1281,18 @@ export function evaluateSpeakingReadAloud(
   }
 
   const matchedPositions: number[] = [];
+  const exactCanonicalSet = new Set<number>();
+  const usedSpokenSet = new Set<number>();
+  const exactSpokenByTarget = new Map<number, number>();
   let matchedCount = 0;
   let i = n;
   let j = m;
   while (i > 0 && j > 0) {
     if (targetWords[i - 1] === spokenWords[j - 1]) {
       matchedCount += 1;
+      exactCanonicalSet.add(i - 1);
+      usedSpokenSet.add(j - 1);
+      exactSpokenByTarget.set(i - 1, j - 1);
       for (const tIdx of targetEntries[i - 1].targetIndices) {
         matchedPositions.push(tIdx);
       }
@@ -1022,10 +1304,185 @@ export function evaluateSpeakingReadAloud(
       j -= 1;
     }
   }
-  matchedPositions.sort((a, b) => a - b);
 
+  // Optional SpeechRecognition alternative rescue for unmatched canonical tokens
+  // (only rescues tokens that appear more times in an alternative hypothesis than already matched).
+  if (options?.alternativeTranscripts && options.alternativeTranscripts.length > 0) {
+    const matchedFreq = new Map<string, number>();
+    for (const ti of exactCanonicalSet) {
+      const w = targetWords[ti];
+      matchedFreq.set(w, (matchedFreq.get(w) ?? 0) + 1);
+    }
+    const maxAltFreq = new Map<string, number>();
+    for (const alt of options.alternativeTranscripts) {
+      const freq = new Map<string, number>();
+      for (const tok of tokenizeWordsForSpeech(alt)) {
+        freq.set(tok, (freq.get(tok) ?? 0) + 1);
+      }
+      for (const [tok, count] of freq) {
+        if (count > (maxAltFreq.get(tok) ?? 0)) {
+          maxAltFreq.set(tok, count);
+        }
+      }
+    }
+    for (let ti = 0; ti < n; ti++) {
+      if (exactCanonicalSet.has(ti)) continue;
+      const w = targetWords[ti];
+      if ((maxAltFreq.get(w) ?? 0) > (matchedFreq.get(w) ?? 0)) {
+        exactCanonicalSet.add(ti);
+        matchedFreq.set(w, (matchedFreq.get(w) ?? 0) + 1);
+        matchedCount += 1;
+        for (const tIdx of targetEntries[ti].targetIndices) {
+          matchedPositions.push(tIdx);
+        }
+      }
+    }
+  }
+
+  matchedPositions.sort((a, b) => a - b);
   const matchedTargetIndices = Array.from(new Set(matchedPositions));
+  const matchedTargetSet = new Set(matchedTargetIndices);
+
+  // Detect phonetic near-matches ("approx") in the gaps between exact anchors.
+  const approxByDisplayIdx = new Map<number, string>();
+  const approxCanonicalSet = new Set<number>();
+
+  // Build quick displayIndex -> canonical index mapping.
+  const displayCanonicalIndices: number[][] = Array.from({ length: rawDisplayWords.length }, () => []);
+  for (let ti = 0; ti < targetEntries.length; ti++) {
+    for (const dIdx of targetEntries[ti].targetIndices) {
+      if (dIdx >= 0 && dIdx < rawDisplayWords.length) {
+        displayCanonicalIndices[dIdx].push(ti);
+      }
+    }
+  }
+
+  // Collect unmatched spoken tokens with their position to match near-miss words in order.
+  const unusedSpokenIndices: number[] = [];
+  for (let si = 0; si < m; si++) {
+    if (!usedSpokenSet.has(si)) unusedSpokenIndices.push(si);
+  }
+
+  let lastAnchorSpoken = -1;
+  for (let ti = 0; ti < n; ti++) {
+    if (exactCanonicalSet.has(ti)) {
+      const sPos = exactSpokenByTarget.get(ti);
+      if (sPos !== undefined && sPos > lastAnchorSpoken) {
+        lastAnchorSpoken = sPos;
+      }
+      continue;
+    }
+    let nextAnchorSpoken = m;
+    for (let look = ti + 1; look < n; look++) {
+      const sPos = exactSpokenByTarget.get(look);
+      if (sPos !== undefined) {
+        nextAnchorSpoken = sPos;
+        break;
+      }
+    }
+    const expected = targetWords[ti];
+    const windowSpoken = unusedSpokenIndices.filter(
+      (si) => si > lastAnchorSpoken && si < nextAnchorSpoken,
+    );
+    const candidateSi = windowSpoken.find((si) => isPhoneticNearMatch(expected, spokenWords[si]));
+    if (candidateSi !== undefined) {
+      usedSpokenSet.add(candidateSi);
+      approxCanonicalSet.add(ti);
+      const heard = spokenWords[candidateSi];
+      for (const dIdx of targetEntries[ti].targetIndices) {
+        if (!matchedTargetSet.has(dIdx) && !approxByDisplayIdx.has(dIdx)) {
+          approxByDisplayIdx.set(dIdx, heard);
+        }
+      }
+      lastAnchorSpoken = candidateSi;
+    }
+  }
+
+  // Build display-word evaluations and stuck word list.
+  const wordEvaluations: SpeakingWordEvaluation[] = [];
+  const stuckWords: SpeakingWordIssue[] = [];
+  let approxWordCount = 0;
+  let missedWordCount = 0;
+
+  for (let dIdx = 0; dIdx < rawDisplayWords.length; dIdx++) {
+    const raw = rawDisplayWords[dIdx];
+    const syllables = breakIntoSyllables(raw);
+    const canonical = normalizeSpeechToken(raw);
+    if (matchedTargetSet.has(dIdx)) {
+      wordEvaluations.push({ index: dIdx, raw, canonical, status: 'exact', syllables });
+    } else if (approxByDisplayIdx.has(dIdx)) {
+      const heard = approxByDisplayIdx.get(dIdx);
+      approxWordCount += 1;
+      wordEvaluations.push({ index: dIdx, raw, canonical, status: 'approx', heard, syllables });
+      stuckWords.push({ index: dIdx, word: raw.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, ''), status: 'approx', heard, syllables });
+    } else {
+      missedWordCount += 1;
+      wordEvaluations.push({ index: dIdx, raw, canonical, status: 'missed', syllables });
+      stuckWords.push({ index: dIdx, word: raw.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, ''), status: 'missed', syllables });
+    }
+  }
+
+  // Detect spoken fillers & unexpected consecutive word repeats (stutters).
+  const targetWordSet = new Set(targetWords);
+  const fillerWords: string[] = [];
+  const repeatedWords: string[] = [];
+  const rawSpokenTokens = spokenTranscript
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.toLowerCase().replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, ''))
+    .filter(Boolean);
+
+  for (let si = 0; si < rawSpokenTokens.length; si++) {
+    const tok = rawSpokenTokens[si];
+    if (SPOKEN_FILLERS.has(tok) && !targetWordSet.has(tok)) {
+      fillerWords.push(tok);
+    }
+    if (si > 0 && tok === rawSpokenTokens[si - 1] && tok.length >= 2) {
+      // Only flag consecutive repeat if the target does NOT repeat this word consecutively.
+      let targetHasDouble = false;
+      for (let ti = 1; ti < targetWords.length; ti++) {
+        if (targetWords[ti] === tok && targetWords[ti - 1] === tok) {
+          targetHasDouble = true;
+          break;
+        }
+      }
+      if (!targetHasDouble) {
+        repeatedWords.push(tok);
+      }
+    }
+  }
+
   const accuracyPercent = Math.round((matchedCount / targetWords.length) * 100);
+
+  // Pronunciation score blends exact word hits (1.0) and near-match hits (0.65).
+  const weightedPronunciationHits = exactCanonicalSet.size + approxCanonicalSet.size * 0.65;
+  const rawPronRatio = Math.min(1, weightedPronunciationHits / targetWords.length);
+
+  const hasValidConf =
+    typeof options?.recognitionConfidence === 'number' &&
+    Number.isFinite(options.recognitionConfidence) &&
+    options.recognitionConfidence > 0;
+  const clarityBase = hasValidConf
+    ? Math.round((options!.recognitionConfidence! * 0.45 + rawPronRatio * 0.55) * 100)
+    : Math.round(rawPronRatio * 100);
+  const clarityScore = Math.max(0, Math.min(100, clarityBase));
+
+  const pauseCount = Math.max(0, options?.pauseCount ?? 0);
+  let fluency = 100;
+  fluency -= Math.min(28, fillerWords.length * 7);
+  fluency -= Math.min(24, repeatedWords.length * 8);
+  fluency -= Math.min(28, pauseCount * 6);
+  if (paceStatus === 'slow' && wordsPerMinute !== null) {
+    fluency -= Math.min(18, Math.round((95 - wordsPerMinute) * 0.35));
+  } else if (paceStatus === 'fast' && wordsPerMinute !== null) {
+    fluency -= Math.min(18, Math.round((wordsPerMinute - 175) * 0.3));
+  }
+  const fluencyScore = Math.max(20, Math.min(100, Math.round(fluency)));
+
+  const pronunciationScore = Math.max(
+    0,
+    Math.min(100, Math.round(rawPronRatio * 100 * 0.68 + fluencyScore * 0.17 + clarityScore * 0.15)),
+  );
 
   return {
     targetWords,
@@ -1034,5 +1491,15 @@ export function evaluateSpeakingReadAloud(
     matchedWordCount: matchedCount,
     accuracyPercent,
     wordsPerMinute,
+    wordEvaluations,
+    approxWordCount,
+    missedWordCount,
+    stuckWords,
+    fillerWords,
+    repeatedWords,
+    pronunciationScore,
+    fluencyScore,
+    clarityScore,
+    paceStatus,
   };
 }
