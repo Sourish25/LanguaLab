@@ -13,10 +13,32 @@ export type StudentTab =
   | 'mistakes'
   | 'practice-again'
   | 'assessments'
+  | 'live-battle'
   | 'leaderboard'
   | 'skill'
   | 'writing'
   | 'speaking';
+
+export type BattleSkill = 'vocabulary' | 'grammar' | 'reading';
+
+export interface LiveBattleRecord {
+  id: string;
+  roomCode: string;
+  mode: 'code' | 'random';
+  skill: BattleSkill;
+  studentId?: string;
+  studentName: string;
+  opponentId?: string;
+  opponentName: string;
+  opponentIsLivePeer: boolean;
+  playerScore: number;
+  opponentScore: number;
+  totalQuestions: number;
+  playerTotalMs: number;
+  opponentTotalMs: number;
+  outcome: 'win' | 'loss' | 'draw';
+  completedAt: string;
+}
 
 export type TeacherTab =
   | 'home'
@@ -364,6 +386,7 @@ export interface LanguaLabState {
   speakingAttempts: SpeakingAttempt[];
   progressionDeadlines?: ProgressionDeadline[];
   rewardedLeaderboardCycles?: string[];
+  liveBattleHistory?: LiveBattleRecord[];
 }
 
 export interface SkillLevelReport {

@@ -209,6 +209,9 @@ export function loadWorkspaceState(): LoadStateResult {
     const loadedRewardedLeaderboardCycles = Array.isArray(parsed.rewardedLeaderboardCycles)
       ? parsed.rewardedLeaderboardCycles.filter((k): k is string => typeof k === 'string')
       : [];
+    const loadedLiveBattleHistory = Array.isArray(parsed.liveBattleHistory)
+      ? parsed.liveBattleHistory
+      : [];
     return {
       state: {
         ...fallback,
@@ -229,6 +232,7 @@ export function loadWorkspaceState(): LoadStateResult {
         speakingAttempts: loadedSpeakingAttempts,
         progressionDeadlines: loadedProgressionDeadlines,
         rewardedLeaderboardCycles: loadedRewardedLeaderboardCycles,
+        liveBattleHistory: loadedLiveBattleHistory,
         skillStats: {
           grammar: parsed.skillStats.grammar ?? fallback.skillStats.grammar,
           vocabulary: parsed.skillStats.vocabulary ?? fallback.skillStats.vocabulary,

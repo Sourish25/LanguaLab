@@ -196,12 +196,6 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       const width = rect.width || window.innerWidth || 1;
       const height = rect.height || window.innerHeight || 1;
 
-      const normX = ((pointer.x - rect.left) / width - 0.5) * 2;
-      const normY = ((pointer.y - rect.top) / height - 0.5) * 2;
-      const stageTiltMax = isWorkspace ? 1.5 : 2.2;
-      layer.style.setProperty('--stage-ry', `${(normX * stageTiltMax).toFixed(2)}deg`);
-      layer.style.setProperty('--stage-rx', `${(-normY * stageTiltMax).toFixed(2)}deg`);
-
       const radius = Math.max(190, Math.min(INFLUENCE_RADIUS_PX, width * 0.24));
       const maxLiftY = isWorkspace ? -22 : -28;
       const maxLiftZ = isWorkspace ? 76 : 92;

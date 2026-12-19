@@ -23,6 +23,7 @@ import type {
   Assignment,
   Difficulty,
   LanguaLabState,
+  LiveBattleRecord,
   MistakeRecord,
   ProgressionDeadline,
   Question,
@@ -1193,4 +1194,18 @@ export function reviewSpeakingAttempt(
     return { ...att, teacherFeedback: clean, reviewedAt: now };
   });
   return changed ? { ...state, speakingAttempts: next } : state;
+}
+
+export function recordLiveBattle(
+  state: LanguaLabState,
+  record: LiveBattleRecord,
+): LanguaLabState {
+  const existing = state.liveBattleHistory ?? [];
+  if (existing.some((r) => r.id === record.id)) {
+    return state;
+  }
+  return {
+    ...state,
+    liveBattleHistory: [record, ...existing].slice(0, 100),
+  };
 }

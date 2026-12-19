@@ -4,6 +4,7 @@ import type { StudentTab, TeacherTab, UserSession } from '../types/domain';
 import {
   AssessmentsIcon,
   BankIcon,
+  BattleIcon,
   BellIcon,
   BrandSealIcon,
   ClassroomIcon,
@@ -193,6 +194,18 @@ export function HeaderNav({
                   >
                     <AssessmentsIcon size={16} />
                     <span>Assignments</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={studentTab === 'live-battle' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('live-battle');
+                    }}
+                  >
+                    <BattleIcon size={16} />
+                    <span>Live Battle</span>
                   </button>
                   <button
                     type="button"

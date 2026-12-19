@@ -1,0 +1,1210 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BATTLE_QUESTION_COUNT,
+  BATTLE_SKILLS,
+  battleSkillBlurb,
+  battleSkillLabel,
+  buildLiveBattlePacket,
+  buildSimulatedOpponentPlan,
+  createSeedNumber,
+  deleteLiveBattleRoom,
+  dequeueRandomEntry,
+  determineBattleOutcome,
+  generateBattleCode,
+  getLiveBattleRoom,
+  loadRandomQueue,
+  normalizeBattleCode,
+  pickRandomOpponent,
+  saveLiveBattleRoom,
+  saveRandomQueue,
+  subscribeToBattleEvents,
+  type BattlePacket,
+  type BattlePlayerSnapshot,
+  type LiveBattleRoom,
+} from '../domain/liveBattle';
+import { playSound } from '../domain/soundFx';
+import type {
+  AccessCredential,
+  BattleSkill,
+  LiveBattleRecord,
+  Question,
+  UserSession,
+} from '../types/domain';
+import {
+  BattleIcon,
+  CopyIcon,
+  SkillIcon,
+  TimerIcon,
+  TrophyIcon,
+} from './Icons';
+
+export interface LiveBattleViewProps {
+  session: UserSession;
+  bank: Question[];
+  accessIds: AccessCredential[];
+  battleHistory: LiveBattleRecord[];
+  onRecordBattle: (record: LiveBattleRecord) => void;
+  onBackToHome: () => void;
+}
+
+type BattlePhase = 'lobby' | 'waiting-code' | 'matching-random' | 'battle' | 'results';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+function formatClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function makeSnapshot(id: string, name: string, isBot = false): BattlePlayerSnapshot {
+  return {
+    id,
+    name,
+    ...(isBot ? { isBot: true } : {}),
+    answeredCount: 0,
+    correctCount: 0,
+    totalMs: 0,
+    answers: [],
+    finished: false,
+    updatedAt: Date.now(),
+  };
+}
+
+export function LiveBattleView({
+  session,
+  bank,
+  accessIds,
+  battleHistory,
+  onRecordBattle,
+  onBackToHome,
+}: LiveBattleViewProps) {
+  const playerId = session.accessId ?? `GUEST-${session.displayName}`;
+  const playerName = session.displayName;
+
+  const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
+  const [phase, setPhase] = useState<BattlePhase>('lobby');
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [lobbyError, setLobbyError] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const [room, setRoom] = useState<LiveBattleRoom | null>(null);
+  const [myRole, setMyRole] = useState<'host' | 'guest'>('host');
+  const [packet, setPacket] = useState<BattlePacket | null>(null);
+
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selectedOption, setSelectedOption] = useState<0 | 1 | 2 | 3 | null>(null);
+  const [playerAnswers, setPlayerAnswers] = useState<Array<-1 | 0 | 1 | 2 | 3>>([]);
+  const [playerQuestionMs, setPlayerQuestionMs] = useState<number[]>([]);
+  const [opponentSnapshot, setOpponentSnapshot] = useState<BattlePlayerSnapshot | null>(null);
+  const [forceRevealResults, setForceRevealResults] = useState(false);
+  const [aiPromptVisible, setAiPromptVisible] = useState(false);
+
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const battleStartRef = useRef<number>(0);
+  const questionStartRef = useRef<number>(0);
+  const botTimersRef = useRef<number[]>([]);
+  const recordedRoomRef = useRef<string | null>(null);
+  const randomTimerRef = useRef<number | null>(null);
+  const activeRoomCodeRef = useRef<string | null>(null);
+  const myRoleRef = useRef<'host' | 'guest'>('host');
+
+  activeRoomCodeRef.current = room?.code ?? null;
+  myRoleRef.current = myRole;
+
+  const clearBotTimers = () => {
+    for (const id of botTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    botTimersRef.current = [];
+  };
+
+  const clearRandomTimer = () => {
+    if (randomTimerRef.current !== null) {
+      window.clearTimeout(randomTimerRef.current);
+      randomTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearBotTimers();
+      clearRandomTimer();
+    };
+  }, []);
+
+  // Cross-tab live sync for room code sharing and random queue pairing
+  useEffect(() => {
+    const unsubscribe = subscribeToBattleEvents((event) => {
+      if (event.type !== 'room-updated') return;
+      const incoming = event.room;
+      if (incoming.code !== activeRoomCodeRef.current) return;
+
+      setRoom(incoming);
+      const other = myRoleRef.current === 'host' ? incoming.guest : incoming.host;
+      if (other) {
+        setOpponentSnapshot(other);
+      }
+
+      if (incoming.status === 'active' && incoming.guest) {
+        setPhase((prev) => {
+          if (prev === 'waiting-code' || prev === 'matching-random') {
+            clearRandomTimer();
+            dequeueRandomEntry(incoming.code);
+            const built = buildLiveBattlePacket(incoming.skill, bank, incoming.seed);
+            setPacket(built);
+            setCurrentIndex(0);
+            setSelectedOption(null);
+            setPlayerAnswers([]);
+            setPlayerQuestionMs([]);
+            setForceRevealResults(false);
+            recordedRoomRef.current = null;
+            const now = Date.now();
+            battleStartRef.current = now;
+            questionStartRef.current = now;
+            setElapsedMs(0);
+            playSound('start');
+            return 'battle';
+          }
+          return prev;
+        });
+      }
+    });
+    return unsubscribe;
+  }, [bank]);
+
+  // Live stopwatch timer during battle
+  useEffect(() => {
+    if (phase !== 'battle') return;
+    const interval = window.setInterval(() => {
+      setElapsedMs(Math.max(0, Date.now() - battleStartRef.current));
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [phase]);
+
+  const startSimulatedOpponent = (
+    activePacket: BattlePacket,
+    targetRoom: LiveBattleRoom,
+    opponent: { id: string; name: string },
+  ) => {
+    clearBotTimers();
+    const plan = buildSimulatedOpponentPlan(activePacket.questions, targetRoom.seed);
+    let cumulativeDelay = 0;
+    let answered = 0;
+    let correct = 0;
+    const answers: Array<-1 | 0 | 1 | 2 | 3> = [];
+
+    plan.forEach((step, idx) => {
+      cumulativeDelay += step.delayMs;
+      const delaySnapshot = cumulativeDelay;
+      const timerId = window.setTimeout(() => {
+        answered += 1;
+        if (step.isCorrect) correct += 1;
+        answers.push(step.selectedIndex);
+        const snap: BattlePlayerSnapshot = {
+          id: opponent.id,
+          name: opponent.name,
+          isBot: true,
+          answeredCount: answered,
+          correctCount: correct,
+          totalMs: delaySnapshot,
+          answers: [...answers],
+          finished: idx === plan.length - 1,
+          updatedAt: Date.now(),
+        };
+        setOpponentSnapshot(snap);
+      }, cumulativeDelay);
+      botTimersRef.current.push(timerId);
+    });
+  };
+
+  const launchBattleWithBot = (activeRoom: LiveBattleRoom) => {
+    clearRandomTimer();
+    setAiPromptVisible(false);
+    dequeueRandomEntry(activeRoom.code);
+    const rival = pickRandomOpponent(accessIds, playerId);
+    const botSnap = makeSnapshot(rival.id, `${rival.name} (AI)`, true);
+    const updatedRoom: LiveBattleRoom = {
+      ...activeRoom,
+      status: 'active',
+      startedAt: Date.now(),
+      guest: botSnap,
+    };
+    saveLiveBattleRoom(updatedRoom);
+
+    const built = buildLiveBattlePacket(updatedRoom.skill, bank, updatedRoom.seed);
+    setRoom(updatedRoom);
+    setMyRole('host');
+    setOpponentSnapshot(botSnap);
+    setPacket(built);
+    setCurrentIndex(0);
+    setSelectedOption(null);
+    setPlayerAnswers([]);
+    setPlayerQuestionMs([]);
+    setForceRevealResults(false);
+    recordedRoomRef.current = null;
+    const now = Date.now();
+    battleStartRef.current = now;
+    questionStartRef.current = now;
+    setElapsedMs(0);
+    setPhase('battle');
+    playSound('start');
+    startSimulatedOpponent(built, updatedRoom, rival);
+  };
+
+  const handleCreateCodeRoom = () => {
+    playSound('click');
+    setLobbyError(null);
+    setCopyStatus('idle');
+    const code = generateBattleCode();
+    const seed = createSeedNumber();
+    const built = buildLiveBattlePacket(selectedSkill, bank, seed);
+    if (built.questions.length < BATTLE_QUESTION_COUNT) {
+      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(selectedSkill)} MCQ questions to start a battle.`);
+      return;
+    }
+    const newRoom: LiveBattleRoom = {
+      code,
+      mode: 'code',
+      skill: selectedSkill,
+      seed,
+      status: 'waiting',
+      createdAt: Date.now(),
+      host: makeSnapshot(playerId, playerName),
+    };
+    saveLiveBattleRoom(newRoom);
+    setRoom(newRoom);
+    setMyRole('host');
+    setOpponentSnapshot(null);
+    setPacket(built);
+    setPhase('waiting-code');
+  };
+
+  const handleJoinByCode = (event: React.FormEvent) => {
+    event.preventDefault();
+    playSound('click');
+    setLobbyError(null);
+    const code = normalizeBattleCode(joinCodeInput);
+    if (!code) {
+      setLobbyError('Enter a valid battle code (for example, LL-4K9M).');
+      return;
+    }
+    const found = getLiveBattleRoom(code);
+    if (!found) {
+      setLobbyError(`No active battle room found for code "${code}". Check the code or ask your friend to create a new room.`);
+      return;
+    }
+    if (found.status !== 'waiting') {
+      setLobbyError(`Room "${code}" is already in progress or finished.`);
+      return;
+    }
+    if (found.host.id === playerId) {
+      setLobbyError('You created this room. Share the code with another student, or click Play Random Opponent Now.');
+      return;
+    }
+
+    const built = buildLiveBattlePacket(found.skill, bank, found.seed);
+    if (built.questions.length < BATTLE_QUESTION_COUNT) {
+      setLobbyError(`Not enough ${battleSkillLabel(found.skill)} questions are available.`);
+      return;
+    }
+
+    const guestSnap = makeSnapshot(playerId, playerName);
+    const activeRoom: LiveBattleRoom = {
+      ...found,
+      status: 'active',
+      startedAt: Date.now(),
+      guest: guestSnap,
+    };
+    saveLiveBattleRoom(activeRoom);
+    dequeueRandomEntry(activeRoom.code);
+
+    setSelectedSkill(activeRoom.skill);
+    setRoom(activeRoom);
+    setMyRole('guest');
+    setOpponentSnapshot(activeRoom.host);
+    setPacket(built);
+    setCurrentIndex(0);
+    setSelectedOption(null);
+    setPlayerAnswers([]);
+    setPlayerQuestionMs([]);
+    setForceRevealResults(false);
+    recordedRoomRef.current = null;
+    const now = Date.now();
+    battleStartRef.current = now;
+    questionStartRef.current = now;
+    setElapsedMs(0);
+    setPhase('battle');
+    playSound('start');
+  };
+
+  const handleGoRandom = () => {
+    playSound('click');
+    setLobbyError(null);
+    clearRandomTimer();
+
+    // Check if another student tab is currently queued on the same skill
+    const queue = loadRandomQueue();
+    const matchEntry = queue.find(
+      (entry) => entry.skill === selectedSkill && entry.studentId !== playerId,
+    );
+    if (matchEntry) {
+      const targetRoom = getLiveBattleRoom(matchEntry.roomCode);
+      if (targetRoom && targetRoom.status === 'waiting') {
+        const guestSnap = makeSnapshot(playerId, playerName);
+        const activeRoom: LiveBattleRoom = {
+          ...targetRoom,
+          status: 'active',
+          startedAt: Date.now(),
+          guest: guestSnap,
+        };
+        dequeueRandomEntry(matchEntry.roomCode);
+        saveLiveBattleRoom(activeRoom);
+
+        const built = buildLiveBattlePacket(activeRoom.skill, bank, activeRoom.seed);
+        setRoom(activeRoom);
+        setMyRole('guest');
+        setOpponentSnapshot(activeRoom.host);
+        setPacket(built);
+        setCurrentIndex(0);
+        setSelectedOption(null);
+        setPlayerAnswers([]);
+        setPlayerQuestionMs([]);
+        setForceRevealResults(false);
+        recordedRoomRef.current = null;
+        const now = Date.now();
+        battleStartRef.current = now;
+        questionStartRef.current = now;
+        setElapsedMs(0);
+        setPhase('battle');
+        playSound('start');
+        return;
+      }
+      dequeueRandomEntry(matchEntry.roomCode);
+    }
+
+    // Queue ourselves briefly so a second live tab can pair; otherwise match a random student
+    const code = generateBattleCode();
+    const seed = createSeedNumber();
+    const built = buildLiveBattlePacket(selectedSkill, bank, seed);
+    if (built.questions.length < BATTLE_QUESTION_COUNT) {
+      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(selectedSkill)} MCQ questions to start a battle.`);
+      return;
+    }
+
+    const queuedRoom: LiveBattleRoom = {
+      code,
+      mode: 'random',
+      skill: selectedSkill,
+      seed,
+      status: 'waiting',
+      createdAt: Date.now(),
+      host: makeSnapshot(playerId, playerName),
+    };
+    saveLiveBattleRoom(queuedRoom);
+    saveRandomQueue([
+      ...loadRandomQueue().filter((e) => e.studentId !== playerId),
+      {
+        roomCode: code,
+        studentId: playerId,
+        studentName: playerName,
+        skill: selectedSkill,
+        createdAt: Date.now(),
+      },
+    ]);
+
+    setRoom(queuedRoom);
+    setMyRole('host');
+    setOpponentSnapshot(null);
+    setPacket(built);
+    setAiPromptVisible(false);
+    setPhase('matching-random');
+
+    // Give a real player time to join; if none is found, ask before starting vs AI
+    randomTimerRef.current = window.setTimeout(() => {
+      const latest = getLiveBattleRoom(code);
+      if (latest && latest.status === 'active' && latest.guest) {
+        return;
+      }
+      setAiPromptVisible(true);
+    }, 2800);
+  };
+
+  const handleCopyCode = async () => {
+    if (!room) return;
+    playSound('click');
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopyStatus('copied');
+      window.setTimeout(() => setCopyStatus('idle'), 2000);
+    } catch {
+      setCopyStatus('failed');
+    }
+  };
+
+  const handleCancelWaiting = () => {
+    playSound('click');
+    clearRandomTimer();
+    clearBotTimers();
+    if (room) {
+      dequeueRandomEntry(room.code);
+      if (room.status === 'waiting') {
+        deleteLiveBattleRoom(room.code);
+      }
+    }
+    setRoom(null);
+    setPacket(null);
+    setOpponentSnapshot(null);
+    setAiPromptVisible(false);
+    setPhase('lobby');
+  };
+
+  const handleConfirmAnswer = () => {
+    if (!packet || !room || selectedOption === null) return;
+    const question = packet.questions[currentIndex];
+    if (!question) return;
+
+    const spentMs = Math.max(200, Date.now() - questionStartRef.current);
+    const nextAnswers = [...playerAnswers, selectedOption];
+    const nextTimes = [...playerQuestionMs, spentMs];
+    const correctSoFar = nextAnswers.reduce<number>(
+      (sum, ans, idx) => sum + (ans === packet.questions[idx]?.correctIndex ? 1 : 0),
+      0,
+    );
+    const totalMsSoFar = nextTimes.reduce((sum, t) => sum + t, 0);
+    const isLast = currentIndex >= packet.questions.length - 1;
+
+    setPlayerAnswers(nextAnswers);
+    setPlayerQuestionMs(nextTimes);
+    setSelectedOption(null);
+
+    const updatedSelf: BattlePlayerSnapshot = {
+      id: playerId,
+      name: playerName,
+      answeredCount: nextAnswers.length,
+      correctCount: correctSoFar,
+      totalMs: totalMsSoFar,
+      answers: nextAnswers,
+      finished: isLast,
+      updatedAt: Date.now(),
+    };
+
+    const nextRoom: LiveBattleRoom = {
+      ...room,
+      status: isLast && opponentSnapshot?.finished ? 'finished' : room.status,
+      ...(myRole === 'host' ? { host: updatedSelf } : { guest: updatedSelf }),
+    };
+    setRoom(nextRoom);
+    saveLiveBattleRoom(nextRoom);
+
+    if (isLast) {
+      playSound('success');
+      setElapsedMs(totalMsSoFar);
+      setPhase('results');
+    } else {
+      playSound('click');
+      questionStartRef.current = Date.now();
+      setCurrentIndex((prev) => prev + 1);
+    }
+  };
+
+  // Support pressing Enter after selecting an MCQ option
+  useEffect(() => {
+    if (phase !== 'battle' || selectedOption === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+      event.preventDefault();
+      handleConfirmAnswer();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const playerSummary = useMemo(() => {
+    if (!packet) return { score: 0, totalMs: 0 };
+    const score = playerAnswers.reduce<number>(
+      (sum, ans, idx) => sum + (ans === packet.questions[idx]?.correctIndex ? 1 : 0),
+      0,
+    );
+    const totalMs = playerQuestionMs.reduce((sum, t) => sum + t, 0);
+    return { score, totalMs };
+  }, [packet, playerAnswers, playerQuestionMs]);
+
+  const opponentFinished = Boolean(opponentSnapshot?.finished);
+  const resultsReady = opponentFinished || forceRevealResults;
+
+  const outcome = useMemo(() => {
+    if (!opponentSnapshot || !resultsReady) return null;
+    return determineBattleOutcome(
+      playerSummary.score,
+      opponentSnapshot.correctCount,
+      playerSummary.totalMs,
+      opponentSnapshot.totalMs,
+    );
+  }, [opponentSnapshot, playerSummary, resultsReady]);
+
+  // Persist completed battle once opponent finishes
+  useEffect(() => {
+    if (phase !== 'results' || !room || !packet || !opponentSnapshot || !opponentFinished) return;
+    if (recordedRoomRef.current === room.code) return;
+    recordedRoomRef.current = room.code;
+
+    const record: LiveBattleRecord = {
+      id: `btl-${room.code}-${playerId}-${Date.now()}`,
+      roomCode: room.code,
+      mode: room.mode,
+      skill: room.skill,
+      studentId: session.accessId,
+      studentName: playerName,
+      opponentId: opponentSnapshot.id,
+      opponentName: opponentSnapshot.name,
+      opponentIsLivePeer: !opponentSnapshot.isBot,
+      playerScore: playerSummary.score,
+      opponentScore: opponentSnapshot.correctCount,
+      totalQuestions: packet.questions.length,
+      playerTotalMs: playerSummary.totalMs,
+      opponentTotalMs: opponentSnapshot.totalMs,
+      outcome: determineBattleOutcome(
+        playerSummary.score,
+        opponentSnapshot.correctCount,
+        playerSummary.totalMs,
+        opponentSnapshot.totalMs,
+      ),
+      completedAt: new Date().toISOString(),
+    };
+    onRecordBattle(record);
+  }, [
+    phase,
+    room,
+    packet,
+    opponentSnapshot,
+    opponentFinished,
+    playerId,
+    playerName,
+    playerSummary,
+    session.accessId,
+    onRecordBattle,
+  ]);
+
+  const myHistory = useMemo(
+    () => battleHistory.filter((item) => !item.studentId || item.studentId === session.accessId),
+    [battleHistory, session.accessId],
+  );
+
+  const historyStats = useMemo(() => {
+    const wins = myHistory.filter((b) => b.outcome === 'win').length;
+    const losses = myHistory.filter((b) => b.outcome === 'loss').length;
+    const draws = myHistory.filter((b) => b.outcome === 'draw').length;
+    return { total: myHistory.length, wins, losses, draws };
+  }, [myHistory]);
+
+  const handleReturnToLobby = () => {
+    playSound('click');
+    clearBotTimers();
+    clearRandomTimer();
+    setRoom(null);
+    setPacket(null);
+    setOpponentSnapshot(null);
+    setPlayerAnswers([]);
+    setPlayerQuestionMs([]);
+    setCurrentIndex(0);
+    setSelectedOption(null);
+    setForceRevealResults(false);
+    setPhase('lobby');
+  };
+
+  const handleRematch = () => {
+    playSound('click');
+    clearBotTimers();
+    clearRandomTimer();
+    const skill = room?.skill ?? selectedSkill;
+    setSelectedSkill(skill);
+    handleGoRandom();
+  };
+
+  if (phase === 'lobby') {
+    return (
+      <section className="live-battle-view" aria-labelledby="live-battle-heading">
+        <div className="section-heading-row">
+          <div>
+            <div className="battle-eyebrow-row">
+              <span className="status-tag status-tag-passed">
+                <BattleIcon size={13} /> Live Battle
+              </span>
+              <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                5 MCQ duels · Reading: 1 paragraph only
+              </span>
+            </div>
+            <h1 id="live-battle-heading" className="page-title">
+              Live Battle Practice
+            </h1>
+            <p className="muted-copy">
+              Choose Vocabulary, Grammar, or Reading, then share a room code with a classmate or jump into a random match.
+            </p>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
+            Back to Home
+          </button>
+        </div>
+
+        {/* Strictly 3 skills: Vocabulary, Grammar, Reading */}
+        <div className="panel-card battle-skill-panel">
+          <div className="battle-step-header">
+            <span className="battle-step-pill">1</span>
+            <h2>Select Battle Skill</h2>
+          </div>
+          <div className="battle-skill-grid" role="radiogroup" aria-label="Battle skill selection">
+            {BATTLE_SKILLS.map((skill) => {
+              const active = selectedSkill === skill;
+              const eligibleCount =
+                skill === 'reading' ? 5 : bank.filter((q) => q.skill === skill).length;
+              return (
+                <button
+                  key={skill}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`battle-skill-card${active ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill(skill);
+                    setLobbyError(null);
+                  }}
+                >
+                  <div className="battle-skill-card-top">
+                    <span className="battle-skill-icon">
+                      <SkillIcon skill={skill} size={20} />
+                    </span>
+                    <span className="battle-format-badge">
+                      {skill === 'reading' ? '1 Para · 5 MCQs' : '5 MCQs'}
+                    </span>
+                  </div>
+                  <strong>{battleSkillLabel(skill)}</strong>
+                  <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                    {battleSkillBlurb(skill)}
+                  </span>
+                  {skill !== 'reading' && (
+                    <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {lobbyError && (
+          <div className="status-banner status-banner-warn" role="alert">
+            {lobbyError}
+          </div>
+        )}
+
+        {/* Matchmaking options */}
+        <div className="battle-mode-grid">
+          <div className="panel-card battle-mode-card">
+            <div className="battle-step-header">
+              <span className="battle-step-pill">2A</span>
+              <h2>Share Room Code</h2>
+            </div>
+            <p className="muted-copy">
+              Create a private {battleSkillLabel(selectedSkill)} room to get a shareable code, or enter a friend’s code to battle live across tabs.
+            </p>
+            <div className="battle-code-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleCreateCodeRoom}
+              >
+                <BattleIcon size={15} /> Create Battle Code
+              </button>
+            </div>
+            <form className="battle-join-form" onSubmit={handleJoinByCode}>
+              <label htmlFor="battle-join-code-input" className="visually-hidden">
+                Enter battle room code
+              </label>
+              <input
+                id="battle-join-code-input"
+                type="text"
+                className="text-input battle-code-input"
+                placeholder="Enter code (e.g. LL-4K9M)"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                maxLength={10}
+              />
+              <button type="submit" className="btn btn-secondary">
+                Join Battle
+              </button>
+            </form>
+          </div>
+
+          <div className="panel-card battle-mode-card is-highlight">
+            <div className="battle-step-header">
+              <span className="battle-step-pill is-lime">2B</span>
+              <h2>Go Random</h2>
+            </div>
+            <p className="muted-copy">
+              Queue up for an instant {battleSkillLabel(selectedSkill)} duel against another student. Same 5 MCQs
+              {selectedSkill === 'reading' ? ' on 1 paragraph' : ''}—highest accuracy wins, faster time breaks ties.
+            </p>
+            <div className="battle-code-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleGoRandom}
+              >
+                <TrophyIcon size={15} /> Find Random Opponent
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Recent battle history */}
+        <div className="panel-card battle-history-panel">
+          <div className="battle-history-header">
+            <div>
+              <h2>Your Battle Record</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                Recent Live Battle results saved for {playerName}.
+              </p>
+            </div>
+            <div className="battle-stat-pills">
+              <span className="status-tag status-tag-passed">{historyStats.wins}W</span>
+              <span className="status-tag status-tag-blocked">{historyStats.losses}L</span>
+              <span className="status-tag">{historyStats.draws}D</span>
+            </div>
+          </div>
+          {myHistory.length === 0 ? (
+            <p className="muted-copy" style={{ fontSize: '0.9rem' }}>
+              No battles completed yet. Pick a skill above and start your first duel!
+            </p>
+          ) : (
+            <div className="battle-history-list">
+              {myHistory.slice(0, 6).map((item) => (
+                <div key={item.id} className="battle-history-row">
+                  <div className="battle-history-main">
+                    <span
+                      className={`status-tag ${
+                        item.outcome === 'win'
+                          ? 'status-tag-passed'
+                          : item.outcome === 'loss'
+                            ? 'status-tag-blocked'
+                            : ''
+                      }`}
+                    >
+                      {item.outcome === 'win' ? 'Victory' : item.outcome === 'loss' ? 'Defeat' : 'Draw'}
+                    </span>
+                    <strong>{battleSkillLabel(item.skill)}</strong>
+                    <span className="muted-copy">vs {item.opponentName}</span>
+                  </div>
+                  <div className="battle-history-meta">
+                    <span className="battle-score-chip">
+                      {item.playerScore}/{item.totalQuestions} — {item.opponentScore}/{item.totalQuestions}
+                    </span>
+                    <span className="muted-copy">{formatClock(item.playerTotalMs)}</span>
+                    <span className="battle-mini-code">{item.roomCode}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (phase === 'waiting-code' && room) {
+    return (
+      <section className="live-battle-view" aria-live="polite">
+        <div className="panel-card battle-waiting-card">
+          <span className="status-tag status-tag-passed">
+            {battleSkillLabel(room.skill)} · {room.skill === 'reading' ? '1 Paragraph + 5 MCQs' : '5 MCQs'}
+          </span>
+          <h1>Share This Battle Code</h1>
+          <p className="muted-copy" style={{ maxWidth: '46ch' }}>
+            Send this code to another student so they can join your exact {battleSkillLabel(room.skill)} battle. The duel begins automatically the moment they join.
+          </p>
+
+          <div className="battle-share-code-box" data-testid="battle-room-code">
+            {room.code}
+          </div>
+
+          <div className="battle-waiting-actions">
+            <button type="button" className="btn btn-primary" onClick={handleCopyCode}>
+              <CopyIcon size={15} />
+              <span>
+                {copyStatus === 'copied' ? 'Code Copied!' : copyStatus === 'failed' ? 'Copy Manually' : 'Copy Code'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => launchBattleWithBot(room)}
+            >
+              Compete Against AI Instead
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={handleCancelWaiting}>
+              Cancel Room
+            </button>
+          </div>
+
+          <div className="battle-radar-status">
+            <span className="battle-pulse-dot" aria-hidden="true" />
+            <span>Waiting for opponent to join {room.code}...</span>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (phase === 'matching-random' && room) {
+    return (
+      <section className="live-battle-view" aria-live="polite">
+        <div className="panel-card battle-waiting-card">
+          <span className="status-tag status-tag-passed">
+            Random Match · {battleSkillLabel(room.skill)}
+          </span>
+          <h1>{aiPromptVisible ? 'No Live Player Found' : 'Finding an Opponent...'}</h1>
+          <p className="muted-copy battle-waiting-sub">
+            {aiPromptVisible
+              ? `No other student is currently waiting for a ${battleSkillLabel(room.skill)} battle. Would you like to compete against an AI opponent instead?`
+              : `Matching you with another student for a 5-MCQ ${battleSkillLabel(room.skill)} battle${room.skill === 'reading' ? ' on 1 paragraph' : ''}.`}
+          </p>
+
+          {aiPromptVisible ? (
+            <div className="battle-ai-prompt-box" role="alert">
+              <div className="battle-ai-prompt-copy">
+                <strong>Play Against AI Opponent?</strong>
+                <span>
+                  Same 5 {battleSkillLabel(room.skill)} MCQs
+                  {room.skill === 'reading' ? ' on 1 paragraph' : ''}. Results stay hidden until you finish, and you can also keep waiting for a real player to join.
+                </span>
+              </div>
+              <div className="battle-waiting-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => launchBattleWithBot(room)}
+                >
+                  <BattleIcon size={15} />
+                  <span>Compete Against AI</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('click');
+                    setAiPromptVisible(false);
+                    clearRandomTimer();
+                    randomTimerRef.current = window.setTimeout(() => {
+                      const latest = getLiveBattleRoom(room.code);
+                      if (latest && latest.status === 'active' && latest.guest) {
+                        return;
+                      }
+                      setAiPromptVisible(true);
+                    }, 5000);
+                  }}
+                >
+                  Keep Waiting
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={handleCancelWaiting}>
+                  Cancel Search
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="battle-radar-status">
+                <span className="battle-pulse-dot" aria-hidden="true" />
+                <span>Searching live student queue...</span>
+              </div>
+              <div className="battle-waiting-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => launchBattleWithBot(room)}
+                >
+                  <BattleIcon size={15} />
+                  <span>Compete Against AI Now</span>
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={handleCancelWaiting}>
+                  Cancel Search
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (phase === 'battle' && room && packet) {
+    const currentQuestion = packet.questions[currentIndex];
+    const oppAnswered = opponentSnapshot?.answeredCount ?? 0;
+    const totalQ = packet.questions.length;
+
+    return (
+      <section className="live-battle-view" aria-label="Live battle match">
+        {/* Live VS Scoreboard Bar */}
+        <div className="panel-card battle-vs-bar">
+          <div className="battle-fighter is-you">
+            <div className="battle-fighter-top">
+              <strong>{playerName}</strong>
+              <span className="battle-fighter-tag">You · {playerAnswers.length}/{totalQ}</span>
+            </div>
+            <div className="battle-progress-track">
+              <div
+                className="battle-progress-fill is-lime"
+                style={{ width: `${(playerAnswers.length / totalQ) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="battle-center-meta">
+            <span className="battle-vs-badge">VS</span>
+            <span className="battle-timer-pill">
+              <TimerIcon size={14} /> {formatClock(elapsedMs)}
+            </span>
+            <span className="battle-mini-code">{room.code}</span>
+          </div>
+
+          <div className="battle-fighter is-opponent">
+            <div className="battle-fighter-top">
+              <span className="battle-fighter-tag">
+                {oppAnswered}/{totalQ} {opponentSnapshot?.finished ? 'done' : 'answered'}
+              </span>
+              <strong>{opponentSnapshot?.name ?? 'Opponent'}</strong>
+            </div>
+            <div className="battle-progress-track">
+              <div
+                className="battle-progress-fill is-orange"
+                style={{ width: `${(oppAnswered / totalQ) * 100}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Reading uses strictly 1 paragraph beside/above the 5 MCQs */}
+        <div className={`battle-arena-layout${packet.passage ? ' has-passage' : ''}`}>
+          {packet.passage && (
+            <aside className="panel-card battle-passage-card" aria-label="Reading battle paragraph">
+              <div className="battle-passage-head">
+                <span className="status-tag">{packet.passage.topic}</span>
+                <span className="muted-copy" style={{ fontSize: '0.8rem' }}>1 Paragraph</span>
+              </div>
+              <h2>{packet.passage.title}</h2>
+              <p className="battle-single-paragraph">
+                {packet.passage.paragraphs[0]}
+              </p>
+            </aside>
+          )}
+
+          <div className="panel-card battle-question-card">
+            <div className="battle-question-head">
+              <span className="status-tag status-tag-passed">
+                {battleSkillLabel(room.skill)}
+              </span>
+              <span className="battle-q-counter">
+                Question {currentIndex + 1} of {totalQ}
+              </span>
+            </div>
+
+            {currentQuestion && (
+              <>
+                <h2 className="battle-question-prompt">{currentQuestion.prompt}</h2>
+                <fieldset className="mcq-fieldset battle-mcq-fieldset">
+                  <legend className="visually-hidden">Select your answer</legend>
+                  {currentQuestion.options.map((opt, idx) => {
+                    const optIndex = idx as 0 | 1 | 2 | 3;
+                    const checked = selectedOption === optIndex;
+                    return (
+                      <label
+                        key={optIndex}
+                        className={`mcq-option-label battle-mcq-option${checked ? ' is-selected' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name={`battle-q-${currentIndex}`}
+                          checked={checked}
+                          onChange={() => {
+                            playSound('select');
+                            setSelectedOption(optIndex);
+                          }}
+                        />
+                        <span className="battle-option-badge">{OPTION_LETTERS[optIndex]}</span>
+                        <span className="battle-option-text">{opt}</span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
+
+                <div className="battle-question-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleCancelWaiting}
+                  >
+                    Leave Battle
+                  </button>
+                  <div className="battle-next-cluster">
+                    <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                      {selectedOption !== null ? 'Press Enter or click Next' : 'Answers reveal after battle'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={selectedOption === null}
+                      onClick={handleConfirmAnswer}
+                    >
+                      {currentIndex >= totalQ - 1 ? 'Finish Battle' : 'Next Question'}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Results phase (deferred grading revealed only after completion)
+  if (phase === 'results' && room && packet) {
+    return (
+      <section className="live-battle-view" aria-labelledby="battle-results-heading">
+        {!resultsReady ? (
+          <div className="panel-card battle-waiting-card">
+            <span className="status-tag status-tag-passed">Battle Submitted</span>
+            <h1 id="battle-results-heading">Waiting for {opponentSnapshot?.name ?? 'Opponent'}</h1>
+            <p className="muted-copy">
+              You finished all {packet.questions.length} questions in {formatClock(playerSummary.totalMs)}.
+              {opponentSnapshot
+                ? ` ${opponentSnapshot.name} has answered ${opponentSnapshot.answeredCount}/${packet.questions.length}.`
+                : ''}
+            </p>
+            <div className="battle-radar-status">
+              <span className="battle-pulse-dot" aria-hidden="true" />
+              <span>Results unlock automatically when both players finish...</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setForceRevealResults(true)}
+            >
+              Show My Results Now
+            </button>
+          </div>
+        ) : (
+          <>
+            <div
+              className={`panel-card battle-result-hero is-${outcome ?? 'draw'}`}
+            >
+              <div className="battle-result-badge-row">
+                <span className="status-tag status-tag-passed">
+                  {battleSkillLabel(room.skill)} · {room.code}
+                </span>
+                <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  {opponentSnapshot?.isBot ? 'AI Opponent Match' : 'Live Peer Match'}
+                </span>
+              </div>
+              <h1 id="battle-results-heading">
+                {outcome === 'win'
+                  ? 'Victory!'
+                  : outcome === 'loss'
+                    ? 'Defeat — Good Fight!'
+                    : 'It’s a Draw!'}
+              </h1>
+              {opponentSnapshot && playerSummary.score === opponentSnapshot.correctCount && outcome !== 'draw' && (
+                <p className="muted-copy">
+                  Scores tied at {playerSummary.score}/{packet.questions.length} — decided by faster completion time.
+                </p>
+              )}
+
+              <div className="battle-scoreboard-final">
+                <div className="battle-final-side is-you">
+                  <span className="muted-copy">{playerName} (You)</span>
+                  <strong>
+                    {playerSummary.score}/{packet.questions.length}
+                  </strong>
+                  <span className="battle-time-sub">{formatClock(playerSummary.totalMs)}</span>
+                </div>
+                <span className="battle-vs-badge">VS</span>
+                <div className="battle-final-side is-opponent">
+                  <span className="muted-copy">{opponentSnapshot?.name ?? 'Opponent'}</span>
+                  <strong>
+                    {opponentSnapshot?.correctCount ?? 0}/{packet.questions.length}
+                  </strong>
+                  <span className="battle-time-sub">
+                    {formatClock(opponentSnapshot?.totalMs ?? 0)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="battle-waiting-actions">
+                <button type="button" className="btn btn-primary" onClick={handleRematch}>
+                  <BattleIcon size={15} /> Play Again ({battleSkillLabel(room.skill)})
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={handleReturnToLobby}>
+                  Choose Another Skill
+                </button>
+              </div>
+            </div>
+
+            <div className="panel-card battle-review-panel">
+              <h2>Full 5-Question Breakdown</h2>
+              <div className="battle-review-list">
+                {packet.questions.map((q, idx) => {
+                  const myPick = playerAnswers[idx] ?? -1;
+                  const oppPick = opponentSnapshot?.answers[idx] ?? -1;
+                  const myText =
+                    myPick !== -1 ? `${OPTION_LETTERS[myPick]}. ${q.options[myPick]}` : 'Skipped';
+                  const oppText =
+                    oppPick !== -1 ? `${OPTION_LETTERS[oppPick]}. ${q.options[oppPick]}` : 'Pending';
+                  const isCorrect = myPick === q.correctIndex;
+                  return (
+                    <div
+                      key={q.id}
+                      className={`battle-review-item ${isCorrect ? 'is-correct' : 'is-wrong'}`}
+                    >
+                      <div className="battle-review-head">
+                        <span className="battle-q-counter">Q{idx + 1}</span>
+                        <span
+                          className={`status-tag ${isCorrect ? 'status-tag-passed' : 'status-tag-blocked'}`}
+                        >
+                          {isCorrect ? 'Correct' : 'Incorrect'}
+                        </span>
+                        <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                          {formatClock(playerQuestionMs[idx] ?? 0)}
+                        </span>
+                      </div>
+                      <p className="battle-review-prompt">{q.prompt}</p>
+                      <div className="battle-review-answers">
+                        <div>
+                          <span className="muted-copy">Your answer: </span>
+                          <strong>{myText}</strong>
+                        </div>
+                        <div>
+                          <span className="muted-copy">{opponentSnapshot?.name ?? 'Opponent'}: </span>
+                          <strong>{oppText}</strong>
+                        </div>
+                        <div>
+                          <span className="muted-copy">Correct answer: </span>
+                          <strong className="battle-correct-text">
+                            {OPTION_LETTERS[q.correctIndex]}. {q.options[q.correctIndex]}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    );
+  }
+
+  return null;
+}

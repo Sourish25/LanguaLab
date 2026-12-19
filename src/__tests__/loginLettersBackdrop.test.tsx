@@ -65,6 +65,11 @@ describe('3D English Letters Backdrop (Login & Site-Wide)', () => {
     expect(parseFloat(letterA.style.getPropertyValue('--lift-z'))).toBeGreaterThan(80);
     expect(letterZ.getAttribute('data-near')).toBeNull();
     expect(letterZ.style.getPropertyValue('--lift-y')).toBe('0px');
+    expect(letterZ.style.getPropertyValue('--tilt-x')).toBe('0deg');
+    expect(letterZ.style.getPropertyValue('--tilt-y')).toBe('0deg');
+    // Whole-stage parallax tilt is disabled so distant letters do not move with the cursor
+    expect(backdrop.style.getPropertyValue('--stage-rx') || '0deg').toBe('0deg');
+    expect(backdrop.style.getPropertyValue('--stage-ry') || '0deg').toBe('0deg');
 
     // Leaving the window smoothly resets letter A
     fireEvent.pointerLeave(window);

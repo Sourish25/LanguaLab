@@ -7,6 +7,7 @@ import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
 import { LeaderboardView } from './components/LeaderboardView';
+import { LiveBattleView } from './components/LiveBattleView';
 import { LoginLettersBackdrop } from './components/LoginLettersBackdrop';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
@@ -32,6 +33,7 @@ import {
   markAllTeacherMessagesRead,
   markTeacherMessageRead,
   recordAssessmentSubmission,
+  recordLiveBattle,
   recordMistakeRetry,
   recordSpeakingAttempt,
   recordWritingSubmission,
@@ -102,6 +104,7 @@ import type {
   Assignment,
   Difficulty,
   LanguaLabState,
+  LiveBattleRecord,
   MistakeRecord,
   Question,
   SectionNumber,
@@ -930,6 +933,10 @@ export function App() {
     updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback));
   };
 
+  const handleRecordLiveBattle = useCallback((record: LiveBattleRecord) => {
+    updateState((prev) => recordLiveBattle(prev, record));
+  }, [updateState]);
+
   const handlePracticeTopic = (
     topicName: string,
     options?: { skill?: ActiveSkill; maxLevel?: 1 | 2 | 3 },
@@ -1213,6 +1220,15 @@ export function App() {
               teacherId={activeCredential?.assignedTeacherId}
               currentStudentId={session.accessId}
               searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
+            />
+          ) : studentTab === 'live-battle' ? (
+            <LiveBattleView
+              session={session}
+              bank={state.bank}
+              accessIds={state.accessIds}
+              battleHistory={state.liveBattleHistory ?? []}
+              onRecordBattle={handleRecordLiveBattle}
               onBackToHome={() => handleSelectStudentTab('home')}
             />
           ) : studentTab === 'skill' ? (

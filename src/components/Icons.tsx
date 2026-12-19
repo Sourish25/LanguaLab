@@ -408,3 +408,37 @@ export function TrophyIcon({ size = 16 }: IconProps) {
     </svg>
   );
 }
+
+export function BattleIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4.5 19.5L19.5 4.5M14.5 4.5H19.5V9.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+      <path
+        d="M19.5 19.5L4.5 4.5M9.5 4.5H4.5V9.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+      <path d="M6.5 14.5L9.5 17.5M17.5 14.5L14.5 17.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ size = 15 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="8.5" y="8.5" width="11" height="11" rx="1.5" stroke="currentColor" strokeWidth="1.9" />
+      <path
+        d="M5.5 15.5H4.8C4.1 15.5 3.5 14.9 3.5 14.2V4.8C3.5 4.1 4.1 3.5 4.8 3.5H14.2C14.9 3.5 15.5 4.1 15.5 4.8V5.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}

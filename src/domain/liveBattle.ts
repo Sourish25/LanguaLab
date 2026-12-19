@@ -1,0 +1,360 @@
+import { READING_BATTLE_PACKS } from '../data/liveBattlePassages';
+import type {
+  AccessCredential,
+  BattleSkill,
+  Question,
+  ReadingPassage,
+} from '../types/domain';
+
+export const BATTLE_SKILLS: readonly BattleSkill[] = ['vocabulary', 'grammar', 'reading'] as const;
+export const BATTLE_QUESTION_COUNT = 5;
+
+const BATTLE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOMS_STORAGE_KEY = 'langualab:live-battle:rooms:v1';
+const QUEUE_STORAGE_KEY = 'langualab:live-battle:queue:v1';
+const BATTLE_CHANNEL_NAME = 'langualab:live-battle:v1';
+const STALE_ROOM_MS = 20 * 60 * 1000;
+const STALE_QUEUE_MS = 90 * 1000;
+
+export interface BattlePlayerSnapshot {
+  id: string;
+  name: string;
+  isBot?: boolean;
+  answeredCount: number;
+  correctCount: number;
+  totalMs: number;
+  answers: Array<-1 | 0 | 1 | 2 | 3>;
+  finished: boolean;
+  updatedAt: number;
+}
+
+export interface LiveBattleRoom {
+  code: string;
+  mode: 'code' | 'random';
+  skill: BattleSkill;
+  seed: number;
+  status: 'waiting' | 'countdown' | 'active' | 'finished';
+  createdAt: number;
+  startedAt?: number;
+  host: BattlePlayerSnapshot;
+  guest?: BattlePlayerSnapshot;
+}
+
+export interface RandomQueueEntry {
+  roomCode: string;
+  studentId: string;
+  studentName: string;
+  skill: BattleSkill;
+  createdAt: number;
+}
+
+export interface BattlePacket {
+  skill: BattleSkill;
+  passage: ReadingPassage | null;
+  questions: Question[];
+}
+
+export type BattleBroadcastEvent =
+  | { type: 'room-updated'; room: LiveBattleRoom }
+  | { type: 'queue-updated'; skill: BattleSkill };
+
+export function battleSkillLabel(skill: BattleSkill): string {
+  if (skill === 'vocabulary') return 'Vocabulary';
+  if (skill === 'grammar') return 'Grammar';
+  return 'Reading';
+}
+
+export function battleSkillBlurb(skill: BattleSkill): string {
+  if (skill === 'vocabulary') return '5 rapid-fire MCQ word precision duels.';
+  if (skill === 'grammar') return '5 MCQ rounds on tense, syntax, and usage.';
+  return '1 focused paragraph with 5 MCQ questions.';
+}
+
+export function normalizeBattleCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
+export function generateBattleCode(): string {
+  let suffix = '';
+  for (let i = 0; i < 4; i += 1) {
+    suffix += BATTLE_CODE_CHARS[Math.floor(Math.random() * BATTLE_CODE_CHARS.length)];
+  }
+  return `LL-${suffix}`;
+}
+
+export function createSeedNumber(): number {
+  return Math.floor(Math.random() * 2_000_000_000) + 1;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const copy = [...items];
+  const rand = mulberry32(seed);
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Builds the exact 5-MCQ battle packet deterministically from `seed`
+ * so two players sharing a room code always receive identical questions.
+ */
+export function buildLiveBattlePacket(
+  skill: BattleSkill,
+  bank: Question[],
+  seed: number,
+): BattlePacket {
+  if (skill === 'reading') {
+    // Prefer teacher/bank single-paragraph passages with >= 5 MCQs if present,
+    // combined with our curated 1-paragraph / 5-MCQ Reading Battle packs.
+    const bankByPassage = new Map<string, Question[]>();
+    for (const q of bank) {
+      if (q.skill !== 'reading' || !q.passageId || !q.passage) continue;
+      if (q.passage.paragraphs.length !== 1) continue;
+      const list = bankByPassage.get(q.passageId) ?? [];
+      list.push(q);
+      bankByPassage.set(q.passageId, list);
+    }
+
+    const candidates: Array<{ passage: ReadingPassage; questions: Question[] }> =
+      READING_BATTLE_PACKS.map((pack) => ({
+        passage: pack.passage,
+        questions: [...pack.questions],
+      }));
+
+    for (const list of bankByPassage.values()) {
+      if (list.length >= BATTLE_QUESTION_COUNT && list[0].passage) {
+        candidates.push({
+          passage: {
+            ...list[0].passage,
+            paragraphs: [list[0].passage.paragraphs[0]],
+          },
+          questions: list.slice(0, BATTLE_QUESTION_COUNT),
+        });
+      }
+    }
+
+    const chosen = candidates[Math.abs(seed) % candidates.length];
+    return {
+      skill: 'reading',
+      passage: {
+        ...chosen.passage,
+        paragraphs: [chosen.passage.paragraphs[0]],
+      },
+      questions: chosen.questions.slice(0, BATTLE_QUESTION_COUNT),
+    };
+  }
+
+  const eligible = bank.filter((q) => q.skill === skill);
+  const shuffled = seededShuffle(eligible, seed);
+  return {
+    skill,
+    passage: null,
+    questions: shuffled.slice(0, BATTLE_QUESTION_COUNT),
+  };
+}
+
+export function determineBattleOutcome(
+  playerScore: number,
+  opponentScore: number,
+  playerTotalMs: number,
+  opponentTotalMs: number,
+): 'win' | 'loss' | 'draw' {
+  if (playerScore > opponentScore) return 'win';
+  if (playerScore < opponentScore) return 'loss';
+  if (playerTotalMs < opponentTotalMs) return 'win';
+  if (playerTotalMs > opponentTotalMs) return 'loss';
+  return 'draw';
+}
+
+const FALLBACK_RIVALS: Array<{ id: string; name: string }> = [
+  { id: 'STU-00001-1-2', name: 'Riya Sharma' },
+  { id: 'STU-00001-1-3', name: 'Aarav Patel' },
+  { id: 'STU-00001-1-4', name: 'Kabir Mehta' },
+  { id: 'STU-00001-1-5', name: 'Ananya Verma' },
+];
+
+export function pickRandomOpponent(
+  accessIds: AccessCredential[],
+  currentStudentId?: string,
+): { id: string; name: string } {
+  const pool = accessIds
+    .filter((cred) => cred.role === 'student' && cred.id !== currentStudentId)
+    .map((cred) => ({ id: cred.id, name: cred.label }));
+
+  const source = pool.length > 0 ? pool : FALLBACK_RIVALS;
+  return source[Math.floor(Math.random() * source.length)];
+}
+
+export interface SimulatedAnswerStep {
+  delayMs: number;
+  selectedIndex: 0 | 1 | 2 | 3;
+  isCorrect: boolean;
+}
+
+/**
+ * Generates realistic per-question timing & answer choices for a simulated
+ * random student opponent when no second live browser tab is matched.
+ */
+export function buildSimulatedOpponentPlan(
+  questions: Question[],
+  seed: number,
+): SimulatedAnswerStep[] {
+  const rand = mulberry32(seed + 7919);
+  const accuracyTarget = 0.52 + rand() * 0.34; // 52% - 86%
+  return questions.map((q) => {
+    const isCorrect = rand() < accuracyTarget;
+    let selectedIndex: 0 | 1 | 2 | 3 = q.correctIndex;
+    if (!isCorrect) {
+      const wrongChoices = ([0, 1, 2, 3] as const).filter((i) => i !== q.correctIndex);
+      selectedIndex = wrongChoices[Math.floor(rand() * wrongChoices.length)];
+    }
+    const baseMs = q.skill === 'reading' ? 6200 : 3800;
+    const delayMs = Math.round(baseMs + rand() * 4800);
+    return { delayMs, selectedIndex, isCorrect };
+  });
+}
+
+function readJsonMap<T>(key: string): Record<string, T> {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, T>;
+  } catch {
+    return {};
+  }
+}
+
+function writeJsonMap<T>(key: string, map: Record<string, T>): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors in restricted environments.
+  }
+}
+
+export function loadLiveBattleRooms(): Record<string, LiveBattleRoom> {
+  const now = Date.now();
+  const raw = readJsonMap<LiveBattleRoom>(ROOMS_STORAGE_KEY);
+  const clean: Record<string, LiveBattleRoom> = {};
+  for (const [code, room] of Object.entries(raw)) {
+    if (!room || typeof room.createdAt !== 'number') continue;
+    if (now - room.createdAt > STALE_ROOM_MS) continue;
+    clean[code] = room;
+  }
+  return clean;
+}
+
+export function saveLiveBattleRoom(room: LiveBattleRoom): void {
+  const rooms = loadLiveBattleRooms();
+  rooms[room.code] = room;
+  writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+  broadcastBattleEvent({ type: 'room-updated', room });
+}
+
+export function getLiveBattleRoom(rawCode: string): LiveBattleRoom | null {
+  const code = normalizeBattleCode(rawCode);
+  if (!code) return null;
+  const rooms = loadLiveBattleRooms();
+  return rooms[code] ?? null;
+}
+
+export function deleteLiveBattleRoom(rawCode: string): void {
+  const code = normalizeBattleCode(rawCode);
+  if (!code) return;
+  const rooms = loadLiveBattleRooms();
+  if (!(code in rooms)) return;
+  delete rooms[code];
+  writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+}
+
+export function loadRandomQueue(): RandomQueueEntry[] {
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(QUEUE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is RandomQueueEntry =>
+        Boolean(entry) &&
+        typeof entry.roomCode === 'string' &&
+        typeof entry.createdAt === 'number' &&
+        now - entry.createdAt <= STALE_QUEUE_MS,
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveRandomQueue(entries: RandomQueueEntry[]): void {
+  try {
+    window.localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function dequeueRandomEntry(roomCode: string): void {
+  const next = loadRandomQueue().filter((entry) => entry.roomCode !== roomCode);
+  saveRandomQueue(next);
+}
+
+export function broadcastBattleEvent(event: BattleBroadcastEvent): void {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(BATTLE_CHANNEL_NAME);
+      ch.postMessage(event);
+      ch.close();
+    }
+  } catch {
+    // Ignore broadcast failures.
+  }
+}
+
+export function subscribeToBattleEvents(
+  onEvent: (event: BattleBroadcastEvent) => void,
+): () => void {
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === ROOMS_STORAGE_KEY && event.newValue) {
+      const rooms = loadLiveBattleRooms();
+      for (const room of Object.values(rooms)) {
+        onEvent({ type: 'room-updated', room });
+      }
+    }
+  };
+  window.addEventListener('storage', handleStorage);
+
+  let channel: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      channel = new BroadcastChannel(BATTLE_CHANNEL_NAME);
+      channel.onmessage = (msg: MessageEvent<BattleBroadcastEvent>) => {
+        if (msg.data && typeof msg.data.type === 'string') {
+          onEvent(msg.data);
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    channel?.close();
+  };
+}
