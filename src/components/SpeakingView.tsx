@@ -6,11 +6,15 @@ import {
   isUntrustedBrowserEvent,
 } from '../domain/antiAi';
 import {
+  createLocalAsrStreamer,
   isLocalAsrAvailable,
+  isLocalAsrCancelledError,
+  isLocalAsrReady,
   preloadLocalAsr,
   subscribeLocalAsr,
   transcribeAudioBlobLocally,
   type LocalAsrProgressState,
+  type LocalAsrStreamer,
 } from '../domain/localAsr';
 import { computeSpeakingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
@@ -21,7 +25,7 @@ import {
   mergeTranscriptOverlap,
 } from '../domain/writingSpeaking';
 import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
-import { ArrowLeftIcon, SkillIcon, SpeakingIcon, TimerIcon } from './Icons';
+import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
 
 const ACCENT_OPTIONS = [
   { code: 'en-US', label: 'US English' },
@@ -188,7 +192,6 @@ export function SpeakingView({
   const [isTranscribingLocal, setIsTranscribingLocal] = useState(false);
   const [selectedWordIdx, setSelectedWordIdx] = useState<number | null>(null);
   const [modelWordIdx, setModelWordIdx] = useState<number | null>(null);
-  const [voiceCursorIdx, setVoiceCursorIdx] = useState<number | null>(null);
   const [hasLiveMeter, setHasLiveMeter] = useState(false);
   const [lastSaved, setLastSaved] = useState<SpeakingAttempt | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -214,9 +217,11 @@ export function SpeakingView({
   const silenceStartRef = useRef<number | null>(null);
   const pauseCountRef = useRef(0);
   const longestPauseRef = useRef(0);
-  const activeVoiceMsRef = useRef(0);
-  const lastFrameMsRef = useRef(0);
-  const totalWordsInParagraphRef = useRef(0);
+  const streamerRef = useRef<LocalAsrStreamer | null>(null);
+  const scriptNodeRef = useRef<ScriptProcessorNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
+  const webSpeechCapturedRef = useRef(false);
+  const localTranscriptRef = useRef('');
   const isMountedRef = useRef(true);
   const isReadingRef = useRef(false);
   const sessionSeqRef = useRef(0);
@@ -337,6 +342,23 @@ export function SpeakingView({
   }, [selectedParagraph, selectedId]);
 
   const stopAudioMeter = useCallback(() => {
+    if (scriptNodeRef.current) {
+      try {
+        scriptNodeRef.current.onaudioprocess = null;
+        scriptNodeRef.current.disconnect();
+      } catch {
+        // Ignore disconnect errors.
+      }
+      scriptNodeRef.current = null;
+    }
+    if (silentGainRef.current) {
+      try {
+        silentGainRef.current.disconnect();
+      } catch {
+        // Ignore disconnect errors.
+      }
+      silentGainRef.current = null;
+    }
     if (analyserRafRef.current !== null) {
       window.cancelAnimationFrame(analyserRafRef.current);
       analyserRafRef.current = null;
@@ -408,6 +430,8 @@ export function SpeakingView({
       isMountedRef.current = false;
       sessionSeqRef.current += 1;
       stopSpeakingHold(false);
+      streamerRef.current?.abort();
+      streamerRef.current = null;
       cleanupCaptureResources();
       stopModelAudio();
       if (audioUrlRef.current) {
@@ -427,6 +451,8 @@ export function SpeakingView({
 
   const resetCurrentSession = () => {
     sessionSeqRef.current += 1;
+    streamerRef.current?.abort();
+    streamerRef.current = null;
     cleanupCaptureResources();
     stopModelAudio();
     if (audioUrlRef.current) {
@@ -442,8 +468,8 @@ export function SpeakingView({
     silenceStartRef.current = null;
     pauseCountRef.current = 0;
     longestPauseRef.current = 0;
-    activeVoiceMsRef.current = 0;
-    lastFrameMsRef.current = 0;
+    webSpeechCapturedRef.current = false;
+    localTranscriptRef.current = '';
     fatalRecognitionErrorRef.current = false;
     recognitionRestartCountRef.current = 0;
     keystrokesRef.current = 0;
@@ -463,7 +489,6 @@ export function SpeakingView({
     setLongestPauseMs(0);
     setSelectedWordIdx(null);
     setModelWordIdx(null);
-    setVoiceCursorIdx(null);
     setElapsedMs(0);
     setRecognitionUsed(false);
     setIsTranscribingLocal(false);
@@ -510,6 +535,50 @@ export function SpeakingView({
       source.connect(analyser);
       audioCtxRef.current = ctx;
 
+      // Capture raw mono PCM samples via serialized segment streamer for real-time local Moonshine ASR.
+      if (typeof ctx.createScriptProcessor === 'function' && isLocalAsrAvailable()) {
+        try {
+          const streamer = createLocalAsrStreamer({
+            onUpdate: (update) => {
+              if (
+                !isMountedRef.current ||
+                sessionSeqRef.current !== sessionSeq ||
+                webSpeechCapturedRef.current
+              ) {
+                return;
+              }
+              const clean = update.transcript.trim();
+              if (clean) {
+                localTranscriptRef.current = clean;
+                setTranscript(clean);
+                setRecognitionUsed(true);
+                setSpeechNotice(null);
+              }
+            },
+          });
+          streamerRef.current = streamer;
+          const proc = ctx.createScriptProcessor(4096, 1, 1);
+          const muteGain = ctx.createGain();
+          muteGain.gain.value = 0;
+          proc.onaudioprocess = (evt) => {
+            if (!isReadingRef.current || sessionSeqRef.current !== sessionSeq) return;
+            const channel = evt.inputBuffer.getChannelData(0);
+            if (channel && channel.length > 0) {
+              streamer.pushAudio(new Float32Array(channel), ctx.sampleRate);
+            }
+          };
+          source.connect(proc);
+          proc.connect(muteGain);
+          muteGain.connect(ctx.destination);
+          scriptNodeRef.current = proc;
+          silentGainRef.current = muteGain;
+        } catch {
+          streamerRef.current?.abort();
+          streamerRef.current = null;
+          // Optional live PCM tap; MediaRecorder fallback still runs on stop.
+        }
+      }
+
       const freqData = new Uint8Array(analyser.frequencyBinCount);
       const timeData = new Uint8Array(analyser.fftSize);
       setHasLiveMeter(true);
@@ -530,13 +599,9 @@ export function SpeakingView({
         }
         const rms = Math.sqrt(sumSq / timeData.length);
         const now = Date.now();
-        const frameDelta =
-          lastFrameMsRef.current > 0 ? Math.min(200, now - lastFrameMsRef.current) : 0;
-        lastFrameMsRef.current = now;
 
         if (rms >= SILENCE_THRESHOLD) {
           hasHeardVoiceRef.current = true;
-          activeVoiceMsRef.current += frameDelta;
           if (silenceStartRef.current !== null) {
             const gap = now - silenceStartRef.current;
             if (gap >= PAUSE_MIN_MS) {
@@ -556,13 +621,6 @@ export function SpeakingView({
         // Throttle React bar updates to ~24fps and mirror active voice bands symmetrically from center.
         if (ts - lastUiUpdate >= 42) {
           lastUiUpdate = ts;
-          if (hasHeardVoiceRef.current && totalWordsInParagraphRef.current > 0) {
-            const estWord = Math.min(
-              totalWordsInParagraphRef.current - 1,
-              Math.floor((activeVoiceMsRef.current / 1000) * 2.3),
-            );
-            setVoiceCursorIdx((prev) => (prev === estWord ? prev : estWord));
-          }
           const half = WAVE_BAR_COUNT / 2;
           const voiceBins = Math.max(half, Math.floor(freqData.length * 0.58));
           const mirrored: number[] = new Array<number>(WAVE_BAR_COUNT);
@@ -627,6 +685,13 @@ export function SpeakingView({
         }
 
         const sessionText = primaryParts.join(' ');
+        if (sessionText) {
+          webSpeechCapturedRef.current = true;
+          if (streamerRef.current) {
+            streamerRef.current.abort();
+            streamerRef.current = null;
+          }
+        }
         latestSessionTranscriptRef.current = sessionText;
         const combined = mergeTranscriptOverlap(committedTranscriptRef.current, sessionText);
         setTranscript(combined);
@@ -675,7 +740,9 @@ export function SpeakingView({
         setSpeechNotice(
           code === 'network'
             ? isLocalAsrAvailable()
-              ? 'Browser speech service is unreachable. Your voice recording will be transcribed locally using Moonshine AI when you click Stop & Review.'
+              ? isLocalAsrReady()
+                ? 'Live local Moonshine highlighting is active.'
+                : 'Loading local Moonshine voice model for live highlighting...'
               : 'Live speech-to-text is blocked in this browser ("network"). Official Google Chrome or Microsoft Edge with internet access is needed for live transcription. Your voice recording, waveform, and pause timer are still running, and you can type what you read after stopping to score it.'
             : `Speech recognition reported "${code}". Your read-aloud timer is still running so you can finish your practice.`,
         );
@@ -776,29 +843,47 @@ export function SpeakingView({
             setAudioUrl(nextUrl);
 
             const hasWebSpeechText =
+              webSpeechCapturedRef.current ||
               committedTranscriptRef.current.trim().length > 0 ||
               latestSessionTranscriptRef.current.trim().length > 0;
-            if (!hasWebSpeechText && isLocalAsrAvailable()) {
+            const activeStreamer = streamerRef.current;
+            streamerRef.current = null;
+            if (hasWebSpeechText || !isLocalAsrAvailable()) {
+              activeStreamer?.abort();
+            } else {
+              const job =
+                activeStreamer && activeStreamer.hasSpeech() && isLocalAsrReady()
+                  ? activeStreamer.flush()
+                  : (() => {
+                      activeStreamer?.abort();
+                      return transcribeAudioBlobLocally(blob);
+                    })();
               setIsTranscribingLocal(true);
-              setSpeechNotice('Transcribing your recording locally with Moonshine...');
-              void transcribeAudioBlobLocally(blob)
+              if (!localTranscriptRef.current) {
+                setSpeechNotice('Finalizing local transcript with Moonshine...');
+              }
+              void job
                 .then((text) => {
                   if (!isMountedRef.current || sessionSeqRef.current !== activeSeq) return;
                   const clean = text.trim();
                   if (clean) {
                     committedTranscriptRef.current = clean;
+                    localTranscriptRef.current = clean;
                     setTranscript(clean);
                     setRecognitionUsed(true);
                     setSpeechNotice(null);
                     playSound('click');
-                  } else {
+                  } else if (!localTranscriptRef.current) {
                     setSpeechNotice('No speech detected in the recording. Try reading closer to the mic or type what you read below.');
                   }
                 })
                 .catch((err: unknown) => {
                   if (!isMountedRef.current || sessionSeqRef.current !== activeSeq) return;
-                  const msg = err instanceof Error ? err.message : 'Local transcription failed.';
-                  setSpeechNotice(`Offline transcription failed (${msg}). You can type what you read below to score it.`);
+                  if (isLocalAsrCancelledError(err)) return;
+                  if (!localTranscriptRef.current) {
+                    const msg = err instanceof Error ? err.message : 'Local transcription failed.';
+                    setSpeechNotice(`Offline transcription failed (${msg}). You can type what you read below to score it.`);
+                  }
                 })
                 .finally(() => {
                   if (isMountedRef.current && sessionSeqRef.current === activeSeq) {
@@ -806,11 +891,16 @@ export function SpeakingView({
                   }
                 });
             }
+          } else {
+            streamerRef.current?.abort();
+            streamerRef.current = null;
           }
         };
         recorder.start();
         mediaRecorderRef.current = recorder;
       } catch {
+        streamerRef.current?.abort();
+        streamerRef.current = null;
         // Microphone recording is optional; keep read-aloud practice working without blocking.
       }
     }
@@ -1059,8 +1149,9 @@ export function SpeakingView({
       recognitionConfidence,
       pauseCount,
       longestPauseMs,
+      isReading,
     });
-  }, [selectedParagraph, transcript, elapsedMs, altTranscripts, recognitionConfidence, pauseCount, longestPauseMs]);
+  }, [selectedParagraph, transcript, elapsedMs, altTranscripts, recognitionConfidence, pauseCount, longestPauseMs, isReading]);
 
   const latestAttemptByParagraph = useMemo(() => {
     const map = new Map<string, SpeakingAttempt>();
@@ -1132,10 +1223,11 @@ export function SpeakingView({
     evaluation && selectedWordIdx !== null ? evaluation.wordEvaluations[selectedWordIdx] ?? null : null;
 
   const showReviewPanel = hasCompletedSession && !isReading && evaluation !== null;
-  const ringRadius = 42;
-  const ringCirc = 2 * Math.PI * ringRadius;
-  const ringScore = evaluation?.pronunciationScore ?? evaluation?.accuracyPercent ?? 0;
-  const ringOffset = scoreAnimated ? ringCirc * (1 - Math.max(0, Math.min(100, ringScore)) / 100) : ringCirc;
+  const mainPronScore = evaluation?.pronunciationScore ?? evaluation?.accuracyPercent ?? null;
+  const selectedWords = useMemo(
+    () => (selectedParagraph ? selectedParagraph.paragraph.trim().split(/\s+/).filter(Boolean) : []),
+    [selectedParagraph],
+  );
 
   return (
     <div className="stack-lg">
@@ -1328,27 +1420,36 @@ export function SpeakingView({
                     </div>
                   </div>
 
-                  <div className="spk-pace-capsules">
+                  <div className="spk-pace-stage">
                     {overviewStats.recentPace.length === 0 ? (
                       <p className="sparkline-empty">Pace bars appear after your first session</p>
                     ) : (
-                      overviewStats.recentPace.map((att, idx) => {
-                        const wpm = att.wordsPerMinute ?? 0;
-                        const pct = Math.min(100, Math.max(18, Math.round((wpm / 190) * 100)));
-                        const isGood = wpm >= 95 && wpm <= 175;
-                        return (
-                          <div key={att.id} className="spk-pace-col" title={`${att.title}: ${wpm} WPM`}>
-                            <span className="spk-pace-val">{wpm > 0 ? `${wpm}` : '--'}</span>
-                            <div className="spk-pace-track">
-                              <span
-                                className={`spk-pace-fill ${isGood ? 'is-ideal' : 'is-warn'}`}
-                                style={{ height: `${wpm > 0 ? pct : 14}%` }}
-                              />
-                            </div>
-                            <span className="spk-pace-label">S{idx + 1}</span>
-                          </div>
-                        );
-                      })
+                      <>
+                        <div className="spk-pace-capsules">
+                          {overviewStats.recentPace.map((att) => {
+                            const wpm = att.wordsPerMinute ?? 0;
+                            const pct = Math.min(100, Math.max(18, Math.round((wpm / 190) * 100)));
+                            const isGood = wpm >= 95 && wpm <= 175;
+                            return (
+                              <div key={att.id} className="spk-pace-col" title={`${att.title}: ${wpm} WPM`}>
+                                <span className="spk-pace-val">{wpm > 0 ? `${wpm}` : '--'}</span>
+                                <div className="spk-pace-track">
+                                  <span
+                                    className={`spk-pace-fill ${isGood ? 'is-ideal' : 'is-warn'}`}
+                                    style={{ height: `${wpm > 0 ? pct : 14}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="spk-pace-floor" aria-hidden="true" />
+                        <div className="spk-pace-labels" aria-hidden="true">
+                          {overviewStats.recentPace.map((att, idx) => (
+                            <span key={`lbl-${att.id}`} className="spk-pace-label">S{idx + 1}</span>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </div>
                 </article>
@@ -1542,136 +1643,192 @@ export function SpeakingView({
                       </div>
                     </div>
 
-                    {/* Minimal Solid Audio Stage */}
+                    {/* Architectural Studio Acoustic Console */}
                     <div className={`spk-wave-stage ${isReading ? 'is-recording' : ''} ${isSpeakingModel ? 'is-model' : ''}`}>
-                      <div className="spk-mic-orb-wrap">
-                        <span className="spk-mic-ring ring-1" aria-hidden="true" />
-                        <span className="spk-mic-ring ring-2" aria-hidden="true" />
-                        <button
-                          type="button"
-                          className={`spk-mic-orb ${isReading ? 'is-recording' : ''}`}
-                          disabled={liveExpired}
-                          aria-label={isReading ? 'Stop recording and review' : 'Start microphone reading'}
-                          onClick={isReading ? handleStopReading : handleStartReading}
-                        >
-                          <SpeakingIcon size={22} />
-                        </button>
-                      </div>
+                      <div className="spk-console-cap" aria-hidden="true" />
+                      <div className="spk-console-body">
+                        <div className="spk-mic-bay">
+                          <button
+                            type="button"
+                            className={`spk-mic-orb ${isReading ? 'is-recording' : ''}`}
+                            disabled={liveExpired}
+                            aria-label={isReading ? 'Stop recording and review' : 'Start microphone reading'}
+                            onClick={isReading ? handleStopReading : handleStartReading}
+                          >
+                            {isReading ? <StopIcon size={18} /> : <SpeakingIcon size={21} />}
+                          </button>
+                        </div>
 
-                      <div
-                        className={`spk-eq-bars ${isReading && !hasLiveMeter ? 'is-fallback-wave' : ''} ${isSpeakingModel ? 'is-model-wave' : ''}`}
-                        aria-hidden="true"
-                      >
-                        {waveLevels.map((lvl, idx) => (
-                          <span
-                            key={idx}
-                            className="spk-eq-bar"
-                            style={{
-                              transform: `scaleY(${isReading ? lvl : isSpeakingModel ? 0.45 : 0.16})`,
-                              animationDelay: `${(idx % 7) * 85}ms`,
-                            }}
-                          />
-                        ))}
-                      </div>
+                        <div className="spk-meter-deck" aria-hidden="true">
+                          <div
+                            className={`spk-eq-bars ${isReading && !hasLiveMeter ? 'is-fallback-wave' : ''} ${isSpeakingModel ? 'is-model-wave' : ''}`}
+                          >
+                            {waveLevels.map((lvl, idx) => (
+                              <span
+                                key={idx}
+                                className="spk-eq-bar"
+                                style={{
+                                  transform: `scaleY(${isReading ? lvl : isSpeakingModel ? 0.48 : 0.12})`,
+                                  animationDelay: `${(idx % 7) * 85}ms`,
+                                }}
+                              />
+                            ))}
+                          </div>
+                          <div className="spk-meter-plinth" />
+                        </div>
 
-                      {isReading && (
                         <div className="spk-wave-meta">
-                          <span className="muted-copy">
-                            Pauses: {pauseCount}
-                            {longestPauseMs > 0 ? ` · ${(longestPauseMs / 1000).toFixed(1)}s` : ''}
+                          <span className="spk-console-state">
+                            {isReading ? 'Live' : isSpeakingModel ? 'Model' : 'Ready'}
+                          </span>
+                          <span className="spk-console-sub">
+                            {isReading
+                              ? `Pauses: ${pauseCount}${longestPauseMs > 0 ? ` · ${(longestPauseMs / 1000).toFixed(1)}s` : ''}`
+                              : isSpeakingModel
+                                ? 'Playing audio'
+                                : `${selectedWords.length} words`}
                           </span>
                         </div>
-                      )}
+                      </div>
+                      <div className="spk-console-base" aria-hidden="true" />
                     </div>
 
-                    {/* Interactive Read-Aloud Passage */}
-                    <article
-                      className={`reading-passage-box spk-passage-box ${isReading ? 'is-live' : ''}`}
-                      aria-label={`Read-aloud paragraph: ${selectedParagraph.title}`}
-                    >
-                      <p className="passage-paragraph spk-passage-text">
-                        {(() => {
-                          const words = selectedParagraph.paragraph.trim().split(/\s+/).filter(Boolean);
-                          totalWordsInParagraphRef.current = words.length;
-                          const hasSpoken = Boolean(transcript.trim());
-                          const matchedIndices = evaluation?.matchedTargetIndices ?? [];
-                          const lastMatchedIdx =
-                            matchedIndices.length > 0 ? matchedIndices[matchedIndices.length - 1] : -1;
-                          const activeCursorIdx = isReading
-                            ? hasSpoken && lastMatchedIdx >= 0
-                              ? Math.min(words.length - 1, lastMatchedIdx + 1)
-                              : voiceCursorIdx
-                            : isSpeakingModel
-                              ? modelWordIdx
-                              : null;
+                    {/* Flat Obsidian Teleprompter Deck */}
+                    {(() => {
+                      const hasSpoken = Boolean(transcript.trim());
+                      const lastMatchedIdx = evaluation?.lastMatchedTargetIndex ?? -1;
+                      const activeCursorIdx = isReading
+                        ? hasSpoken
+                          ? lastMatchedIdx < 0
+                            ? 0
+                            : (evaluation?.activeWordIndex ?? -1)
+                          : 0
+                        : isSpeakingModel
+                          ? modelWordIdx
+                          : null;
+                      const totalCount = selectedWords.length;
+                      const railPercent = isSpeakingModel
+                        ? totalCount > 0 && modelWordIdx !== null
+                          ? Math.min(100, Math.round(((modelWordIdx + 1) / totalCount) * 100))
+                          : 0
+                        : isReading
+                          ? hasSpoken
+                            ? (evaluation?.progressPercent ?? 0)
+                            : 0
+                          : hasSpoken
+                            ? evaluation?.accuracyPercent ?? 0
+                            : 0;
+                      const headModeLabel = isReading
+                        ? 'Live Tracking'
+                        : isSpeakingModel
+                          ? 'Model Playback'
+                          : hasSpoken
+                            ? 'Session Review'
+                            : 'Read Aloud';
 
-                          return words.map((word, idx, arr) => {
-                            const we = evaluation?.wordEvaluations[idx];
-                            const status = hasSpoken && we ? we.status : 'idle';
-                            const isSelected = selectedWordIdx === idx;
-                            const isHearingThis = speakingWordKey === `passage-${idx}`;
-                            const isModelActive = isSpeakingModel && modelWordIdx === idx;
-                            const isCursor = isReading && activeCursorIdx === idx && status !== 'exact';
-                            const isPassedByCursor =
-                              isReading &&
-                              !hasSpoken &&
-                              voiceCursorIdx !== null &&
-                              idx < voiceCursorIdx;
-                            return (
-                              <span key={`${idx}-${word}`}>
-                                <button
-                                  type="button"
-                                  className={`spk-word-token is-${status} ${isPassedByCursor ? 'is-spoken-guide' : ''} ${isCursor ? 'is-cursor' : ''} ${isModelActive ? 'is-model-word' : ''} ${isSelected ? 'is-selected' : ''} ${isHearingThis ? 'is-hearing' : ''}`}
-                                  title={
-                                    status === 'approx' && we?.heard
-                                      ? `Heard "${we.heard}" · Click to hear slow (${we.syllables})`
-                                      : status === 'missed'
-                                        ? `Not detected · Click to hear slow (${we?.syllables ?? word})`
-                                        : 'Click to hear word slowly'
-                                  }
-                                  onClick={() => {
-                                    setSelectedWordIdx(idx);
-                                    if (!isReading && canSpeakModel) {
-                                      handleHearWordSlow(word, `passage-${idx}`);
-                                    }
-                                  }}
-                                >
-                                  {word}
-                                </button>
-                                {idx < arr.length - 1 ? ' ' : ''}
-                              </span>
-                            );
-                          });
-                        })()}
-                      </p>
+                      return (
+                        <article
+                          className={`spk-passage-box ${isReading ? 'is-live' : ''}`}
+                          aria-label={`Read-aloud paragraph: ${selectedParagraph.title}`}
+                        >
+                          <div className="spk-teleprompter-rail" aria-hidden="true">
+                            <span
+                              className="spk-teleprompter-fill"
+                              style={{ width: `${railPercent}%` }}
+                            />
+                          </div>
+                          <div className="spk-teleprompter-head">
+                            <span>{headModeLabel}</span>
+                            <span>
+                              {isSpeakingModel && modelWordIdx !== null ? (
+                                <>
+                                  <strong>{modelWordIdx + 1}</strong>/{totalCount}
+                                </>
+                              ) : hasSpoken ? (
+                                <>
+                                  <strong>{evaluation?.matchedWordCount ?? 0}</strong>/{totalCount} Matched
+                                </>
+                              ) : (
+                                `${totalCount} Words`
+                              )}
+                            </span>
+                          </div>
+                          <div className="spk-passage-body">
+                            <p className="passage-paragraph spk-passage-text">
+                              {selectedWords.map((word, idx, arr) => {
+                                const we = evaluation?.wordEvaluations[idx];
+                                const rawStatus = hasSpoken && we ? we.status : 'idle';
+                                const status =
+                                  isReading && idx > lastMatchedIdx && (rawStatus === 'missed' || rawStatus === 'approx')
+                                    ? 'idle'
+                                    : rawStatus;
+                                const isSelected = selectedWordIdx === idx;
+                                const isHearingThis = speakingWordKey === `passage-${idx}`;
+                                const isModelActive = isSpeakingModel && modelWordIdx === idx;
+                                const isCursor = isReading && activeCursorIdx === idx && status !== 'exact';
+                                const isAhead =
+                                  isReading &&
+                                  activeCursorIdx !== null &&
+                                  activeCursorIdx >= 0 &&
+                                  idx > activeCursorIdx &&
+                                  status === 'idle';
+                                return (
+                                  <span key={`${idx}-${word}`}>
+                                    <button
+                                      type="button"
+                                      className={`spk-word-token is-${status} ${isAhead ? 'is-ahead' : ''} ${isCursor ? 'is-cursor' : ''} ${isModelActive ? 'is-model-word' : ''} ${isSelected ? 'is-selected' : ''} ${isHearingThis ? 'is-hearing' : ''}`}
+                                      title={
+                                        status === 'approx' && we?.heard
+                                          ? `Heard "${we.heard}" · Click to hear slow (${we.syllables})`
+                                          : status === 'missed'
+                                            ? `Not detected · Click to hear slow (${we?.syllables ?? word})`
+                                            : 'Click to hear word slowly'
+                                      }
+                                      onClick={() => {
+                                        setSelectedWordIdx(idx);
+                                        if (!isReading && canSpeakModel) {
+                                          handleHearWordSlow(word, `passage-${idx}`);
+                                        }
+                                      }}
+                                    >
+                                      {word}
+                                    </button>
+                                    {idx < arr.length - 1 ? ' ' : ''}
+                                  </span>
+                                );
+                              })}
+                            </p>
 
-                      {activeWordEval && !isReading && (
-                        <div className="spk-word-popover" role="status">
-                          <div className="row-wrap" style={{ gap: '8px' }}>
-                            <strong>{activeWordEval.raw}</strong>
-                            <span className="spk-syllable-chip">{activeWordEval.syllables}</span>
-                            {transcript.trim().length > 0 && (
-                              <span className={`spk-status-mini is-${activeWordEval.status}`}>
-                                {activeWordEval.status === 'exact'
-                                  ? 'Clear'
-                                  : activeWordEval.status === 'approx'
-                                    ? `Almost (heard "${activeWordEval.heard}")`
-                                    : 'Not detected'}
-                              </span>
+                            {activeWordEval && !isReading && (
+                              <div className="spk-word-popover" role="status">
+                                <div className="row-wrap" style={{ gap: '8px' }}>
+                                  <strong>{activeWordEval.raw}</strong>
+                                  <span className="spk-syllable-chip">{activeWordEval.syllables}</span>
+                                  {transcript.trim().length > 0 && (
+                                    <span className={`spk-status-mini is-${activeWordEval.status}`}>
+                                      {activeWordEval.status === 'exact'
+                                        ? 'Clear'
+                                        : activeWordEval.status === 'approx'
+                                          ? `Almost (heard "${activeWordEval.heard}")`
+                                          : 'Not detected'}
+                                    </span>
+                                  )}
+                                </div>
+                                {canSpeakModel && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => handleHearWordSlow(activeWordEval.raw, `pop-${activeWordEval.index}`)}
+                                  >
+                                    Hear Slow
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-                          {canSpeakModel && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleHearWordSlow(activeWordEval.raw, `pop-${activeWordEval.index}`)}
-                            >
-                              Hear Slow
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </article>
+                        </article>
+                      );
+                    })()}
 
                     <div className="row-wrap" style={{ gap: '10px' }}>
                       {!isReading ? (
@@ -1707,117 +1864,117 @@ export function SpeakingView({
                     </div>
 
                     {speechNotice && (
-                      <p
-                        role="status"
-                        className="alert-inline-pass"
-                        style={{
-                          borderColor: 'var(--border-control)',
-                          background: 'var(--bg-card-hover)',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
+                      <p role="status" className="spk-notice-bar">
                         {speechNotice}
                       </p>
                     )}
 
-                    {/* Pronunciation & Fluency Scorecard (only shown once speech/text exists) */}
+                    {/* Sculpted Pronunciation & Fluency Scorecard Pillars */}
                     {showReviewPanel && transcript.trim().length > 0 && (
                       <div className="spk-scorecard" aria-label="Pronunciation and fluency evaluation">
-                        <div className="spk-scorecard-top">
-                          <div className="spk-ring-wrap">
-                            <svg className="spk-score-ring" viewBox="0 0 100 100" aria-hidden="true">
-                              <circle className="spk-ring-track" cx="50" cy="50" r={ringRadius} />
-                              <circle
-                                className={`spk-ring-progress ${scoreToneClass(evaluation.pronunciationScore ?? evaluation.accuracyPercent)}`}
-                                cx="50"
-                                cy="50"
-                                r={ringRadius}
-                                strokeDasharray={ringCirc}
-                                strokeDashoffset={ringOffset}
-                              />
-                            </svg>
-                            <div className="spk-ring-label">
-                              <strong>
+                        <div className="spk-scorecard-grid">
+                          <div className="spk-monument">
+                            <div className={`spk-monument-cap ${scoreToneClass(mainPronScore)}`} aria-hidden="true" />
+                            <div className="spk-monument-body">
+                              <strong className={`spk-monument-score ${scoreToneClass(mainPronScore)}`}>
                                 {evaluation.pronunciationScore !== null
                                   ? evaluation.pronunciationScore
                                   : '--'}
                               </strong>
-                              <span>Score</span>
+                              <span className="spk-monument-label">Score</span>
+                              <span className="spk-monument-sub">Pronunciation</span>
                             </div>
                           </div>
 
-                          <div className="spk-metric-bars">
-                            <div className="spk-metric-row">
-                              <span className="spk-metric-name">Word Match</span>
-                              <div className="spk-metric-track">
-                                <span
-                                  className="spk-metric-fill fill-lime"
-                                  style={{ width: scoreAnimated ? `${evaluation.accuracyPercent ?? 0}%` : '0%' }}
-                                />
-                              </div>
-                              <span className="spk-metric-val">
-                                {evaluation.accuracyPercent !== null
-                                  ? `${evaluation.accuracyPercent}% (${evaluation.matchedWordCount}/${evaluation.targetWords.length})`
-                                  : '--'}
-                              </span>
-                            </div>
-                            <div className="spk-metric-row">
-                              <span className="spk-metric-name">Clarity</span>
-                              <div className="spk-metric-track">
-                                <span
-                                  className="spk-metric-fill fill-lime"
-                                  style={{ width: scoreAnimated ? `${evaluation.clarityScore ?? 0}%` : '0%' }}
-                                />
-                              </div>
-                              <span className="spk-metric-val">
-                                {evaluation.clarityScore !== null ? `${evaluation.clarityScore}%` : '--'}
-                              </span>
-                            </div>
-                            <div className="spk-metric-row">
-                              <span className="spk-metric-name">Fluency</span>
-                              <div className="spk-metric-track">
-                                <span
-                                  className="spk-metric-fill fill-orange"
-                                  style={{ width: scoreAnimated ? `${evaluation.fluencyScore ?? 0}%` : '0%' }}
-                                />
-                              </div>
-                              <span className="spk-metric-val">
-                                {evaluation.fluencyScore !== null ? `${evaluation.fluencyScore}%` : '--'}
-                              </span>
-                            </div>
-                            <div className="spk-metric-chips">
-                              <span className="spk-meta-chip">
-                                {evaluation.wordsPerMinute !== null
-                                  ? `${evaluation.wordsPerMinute} WPM · ${paceStatusLabel(evaluation.paceStatus)}`
-                                  : paceStatusLabel(evaluation.paceStatus)}
-                              </span>
-                              {evaluation.fillerWords.length > 0 && (
-                                <span className="spk-meta-chip is-warn">
-                                  Fillers: {evaluation.fillerWords.length} ({Array.from(new Set(evaluation.fillerWords)).slice(0, 3).join(', ')})
+                          <div className="spk-pillar-stage">
+                            <div className="spk-pillars-row">
+                              <div className="spk-pillar-col">
+                                <span className="spk-pillar-val">
+                                  {evaluation.accuracyPercent !== null
+                                    ? `${evaluation.accuracyPercent}% (${evaluation.matchedWordCount}/${evaluation.targetWords.length})`
+                                    : '--'}
                                 </span>
-                              )}
-                              {evaluation.repeatedWords.length > 0 && (
-                                <span className="spk-meta-chip is-warn">
-                                  Repeats: {evaluation.repeatedWords.length} ({Array.from(new Set(evaluation.repeatedWords)).slice(0, 2).join(', ')})
+                                <div className="spk-pillar-shaft" aria-hidden="true">
+                                  <span className="spk-pillar-tick" style={{ bottom: '25%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '50%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '75%' }} />
+                                  <span
+                                    className="spk-pillar-fill"
+                                    style={{ height: scoreAnimated ? `${evaluation.accuracyPercent ?? 0}%` : '0%' }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="spk-pillar-col">
+                                <span className="spk-pillar-val">
+                                  {evaluation.clarityScore !== null ? `${evaluation.clarityScore}%` : '--'}
                                 </span>
-                              )}
-                              {pauseCount > 0 && (
-                                <span className="spk-meta-chip is-warn">
-                                  Pauses: {pauseCount} (max {(longestPauseMs / 1000).toFixed(1)}s)
+                                <div className="spk-pillar-shaft" aria-hidden="true">
+                                  <span className="spk-pillar-tick" style={{ bottom: '25%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '50%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '75%' }} />
+                                  <span
+                                    className="spk-pillar-fill fill-white"
+                                    style={{ height: scoreAnimated ? `${evaluation.clarityScore ?? 0}%` : '0%' }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="spk-pillar-col">
+                                <span className="spk-pillar-val">
+                                  {evaluation.fluencyScore !== null ? `${evaluation.fluencyScore}%` : '--'}
                                 </span>
-                              )}
+                                <div className="spk-pillar-shaft" aria-hidden="true">
+                                  <span className="spk-pillar-tick" style={{ bottom: '25%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '50%' }} />
+                                  <span className="spk-pillar-tick" style={{ bottom: '75%' }} />
+                                  <span
+                                    className="spk-pillar-fill fill-orange"
+                                    style={{ height: scoreAnimated ? `${evaluation.fluencyScore ?? 0}%` : '0%' }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                            <div className="spk-pillar-floor" aria-hidden="true" />
+                            <div className="spk-pillar-labels" aria-hidden="true">
+                              <span className="spk-pillar-label">Word Match</span>
+                              <span className="spk-pillar-label">Clarity</span>
+                              <span className="spk-pillar-label">Fluency</span>
                             </div>
                           </div>
                         </div>
 
+                        <div className="spk-metric-strip">
+                          <span className="spk-meta-chip">
+                            {evaluation.wordsPerMinute !== null
+                              ? `${evaluation.wordsPerMinute} WPM · ${paceStatusLabel(evaluation.paceStatus)}`
+                              : paceStatusLabel(evaluation.paceStatus)}
+                          </span>
+                          {evaluation.fillerWords.length > 0 && (
+                            <span className="spk-meta-chip is-warn">
+                              Fillers: {evaluation.fillerWords.length} ({Array.from(new Set(evaluation.fillerWords)).slice(0, 3).join(', ')})
+                            </span>
+                          )}
+                          {evaluation.repeatedWords.length > 0 && (
+                            <span className="spk-meta-chip is-warn">
+                              Repeats: {evaluation.repeatedWords.length} ({Array.from(new Set(evaluation.repeatedWords)).slice(0, 2).join(', ')})
+                            </span>
+                          )}
+                          {pauseCount > 0 && (
+                            <span className="spk-meta-chip is-warn">
+                              Pauses: {pauseCount} (max {(longestPauseMs / 1000).toFixed(1)}s)
+                            </span>
+                          )}
+                        </div>
+
                         <div className="spk-coach-box">
-                          <div className="row-between" style={{ marginBottom: '8px' }}>
-                            <strong style={{ fontSize: '0.86rem' }}>
+                          <div className="row-between" style={{ marginBottom: '10px' }}>
+                            <strong className="spk-coach-title">
                               {evaluation.stuckWords.length > 0
                                 ? `Where You Got Stuck (${evaluation.stuckWords.length})`
                                 : 'Clean Delivery'}
                             </strong>
-                            <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                            <span className="muted-copy" style={{ fontSize: '0.76rem', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
                               {evaluation.approxWordCount} almost · {evaluation.missedWordCount} missed
                             </span>
                           </div>
@@ -2150,16 +2307,7 @@ export function SpeakingView({
                         </div>
                       )}
                       {att.spokenTranscript && (
-                        <p
-                          style={{
-                            fontSize: '0.88rem',
-                            color: 'var(--text-primary)',
-                            background: 'var(--bg-card-hover)',
-                            padding: '10px 12px',
-                            borderRadius: 'var(--radius-control)',
-                            border: '1px solid var(--border-subtle)',
-                          }}
-                        >
+                        <p className="spk-history-transcript">
                           <strong>Spoken:</strong> {att.spokenTranscript}
                         </p>
                       )}

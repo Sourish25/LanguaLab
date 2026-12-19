@@ -18,6 +18,10 @@ import {
 } from '../domain/actions';
 import { loadWorkspaceState } from '../domain/storage';
 import {
+  createLocalAsrStreamer,
+  resampleTo16k,
+} from '../domain/localAsr';
+import {
   breakIntoSyllables,
   checkWritingWordLimit,
   countWords,
@@ -805,6 +809,275 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     const box = screen.getByLabelText(/Spoken Transcript Check/i);
     expect(box).not.toHaveAttribute('readonly');
+    expectNoEmDashesInUi();
+  });
+
+  it('merges 30s+ multi-segment overlaps cleanly and resamples 48kHz PCM without aliasing blowup', async () => {
+    const sleepParagraph =
+      'Consistent sleep schedules strengthen memory retention and sharpen morning focus. When students rest for seven to eight hours each night, the brain organizes newly learned vocabulary and prepares for complex problem solving.';
+
+    // Multi-segment overlap stitching with casing, punctuation, number variants, fuzzy seam edge, and duplicate phrase
+    const seg1 = 'Consistent sleep schedules strengthen memory retention';
+    const seg2 = 'Memory retention, and sharpen morning focus. When students rest for 7 to 8 hours';
+    const seg3 = 'seven to eight hours each night, the brain organizes newly';
+    const seg4 = 'When students rest for 7 to 8 hours each night'; // duplicate 4+ word phrase already committed
+    const seg5 = 'brain organizes newly learned vocabulary and prepares for complex problem solving.';
+
+    let merged = '';
+    for (const seg of [seg1, seg2, seg3, seg4, seg5]) {
+      merged = mergeTranscriptOverlap(merged, seg);
+    }
+    const mergedEval = evaluateSpeakingReadAloud(sleepParagraph, merged, 34000);
+    expect(mergedEval.accuracyPercent).toBe(100);
+    expect(mergedEval.missedWordCount).toBe(0);
+    expect(mergedEval.approxWordCount).toBe(0);
+    expect(mergedEval.repeatedWords).toEqual([]);
+
+    // 1-edge phonetic fuzzy seam on a 3+ word boundary
+    expect(
+      mergeTranscriptOverlap(
+        'strengthen memory retention and sharpen',
+        'retension and sharpen morning focus',
+      ),
+    ).toBe('strengthen memory retention and sharpen morning focus');
+
+    // Empty and passthrough edge cases
+    expect(resampleTo16k(new Float32Array(0), 48000)).toHaveLength(0);
+    expect(resampleTo16k(new Float32Array([0.2, -0.2]), 0)).toHaveLength(0);
+    const sameRate = new Float32Array([0.1, -0.3, 0.5]);
+    expect(resampleTo16k(sameRate, 16000)).toEqual(sameRate);
+
+    // 48kHz -> 16kHz anti-aliased resampling: preserve 1kHz speech band, heavily attenuate 12kHz alias tone
+    const sr = 48000;
+    const len = 4800; // 100ms
+    const tone1k = new Float32Array(len);
+    const tone12k = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      tone1k[i] = Math.sin((2 * Math.PI * 1000 * i) / sr);
+      tone12k[i] = Math.sin((2 * Math.PI * 12000 * i) / sr);
+    }
+    const rms = (buf: Float32Array) => {
+      // Skip small boundary window to measure steady-state filter response
+      const start = Math.floor(buf.length * 0.15);
+      const end = Math.ceil(buf.length * 0.85);
+      let sum = 0;
+      for (let i = start; i < end; i++) sum += buf[i] * buf[i];
+      return Math.sqrt(sum / Math.max(1, end - start));
+    };
+
+    const out1k = resampleTo16k(tone1k, sr);
+    const out12k = resampleTo16k(tone12k, sr);
+    expect(out1k).toHaveLength(1600);
+    expect(out12k).toHaveLength(1600);
+    expect(out1k.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.2)).toBe(true);
+    expect(out12k.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.2)).toBe(true);
+    expect(rms(out1k)).toBeGreaterThan(0.6); // input RMS ~0.707
+    expect(rms(out12k)).toBeLessThan(0.02); // >30dB attenuation above 7kHz prevents aliasing into speech band
+
+    // Long 34s streaming session across pause commits + continuous >8.5s forced split stays bounded
+    const commitScripts = [
+      'Consistent sleep schedules strengthen memory retention',
+      'memory retention and sharpen morning focus.',
+      'When students rest for 7 to 8 hours each night,',
+      'each night, the brain organizes newly learned vocabulary and prepares for complex problem solving.',
+    ];
+    let commitCallIdx = 0;
+    const seenAudioLengths: number[] = [];
+    const streamer = createLocalAsrStreamer({
+      isReadyFn: () => true,
+      pauseCommitMs: 520,
+      maxSegmentMs: 8500,
+      transcribeFn: async (audio, meta) => {
+        seenAudioLengths.push(audio.length);
+        if (meta.priority === 'preview') return '';
+        const text = commitScripts[Math.min(commitCallIdx, commitScripts.length - 1)] ?? '';
+        commitCallIdx += 1;
+        return text;
+      },
+    });
+
+    const pushToneMs = (ms: number, amp: number, freqHz = 220) => {
+      const totalSamples = Math.round((sr * ms) / 1000);
+      const chunk = 4096;
+      let offset = 0;
+      while (offset < totalSamples) {
+        const count = Math.min(chunk, totalSamples - offset);
+        const buf = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          buf[i] = amp * Math.sin((2 * Math.PI * freqHz * (offset + i)) / sr);
+        }
+        streamer.pushAudio(buf, sr);
+        offset += count;
+      }
+    };
+
+    // 34s total: voiced phrase + pause + voiced phrase + pause + long 9.5s continuous read + trailing phrase
+    pushToneMs(5000, 0.12);
+    pushToneMs(700, 0.0);
+    pushToneMs(5000, 0.12);
+    pushToneMs(700, 0.0);
+    pushToneMs(9500, 0.12); // triggers maxSegmentMs split with overlap
+    pushToneMs(700, 0.0);
+    pushToneMs(6000, 0.12);
+    pushToneMs(700, 0.0);
+    pushToneMs(5700, 0.12);
+
+    expect(streamer.hasSpeech()).toBe(true);
+    const finalTranscript = await streamer.flush();
+    expect(seenAudioLengths.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...seenAudioLengths)).toBeLessThanOrEqual(16000 * 10);
+    const streamEval = evaluateSpeakingReadAloud(sleepParagraph, finalTranscript, 34000);
+    expect(streamEval.accuracyPercent).toBe(100);
+    expect(streamEval.repeatedWords).toEqual([]);
+
+    // abort() discards buffered audio and resolves empty
+    const abortedStreamer = createLocalAsrStreamer({
+      isReadyFn: () => true,
+      transcribeFn: async () => 'should not persist',
+    });
+    const speechChunk = new Float32Array(4800).fill(0.1);
+    abortedStreamer.pushAudio(speechChunk, sr);
+    abortedStreamer.abort();
+    expect(await abortedStreamer.flush()).toBe('');
+  });
+
+  it('rejects false-positive approx matches far ahead or on unrelated words while preserving retension near-match', () => {
+    const sleepParagraph =
+      'Consistent sleep schedules strengthen memory retention and sharpen morning focus. When students rest for seven to eight hours each night, the brain organizes newly learned vocabulary and prepares for complex problem solving.';
+
+    // Partial reading with unrelated words ("papers", "repairs", "attention") must NOT trigger false approx hits
+    const partialWithNoise = evaluateSpeakingReadAloud(
+      sleepParagraph,
+      'consistent sleep schedules strengthen memory attention and sharpen morning focus when students rest for 7 to 8 hours each night the brain papers repairs',
+      24000,
+      { isReading: true },
+    );
+
+    const statusOf = (word: string) =>
+      partialWithNoise.wordEvaluations.find(
+        (w) => w.raw.toLowerCase().replace(/[^a-z0-9]/g, '') === word,
+      )?.status;
+
+    expect(statusOf('students')).toBe('exact');
+    expect(statusOf('rest')).toBe('exact');
+    expect(statusOf('seven')).toBe('exact');
+    expect(statusOf('eight')).toBe('exact');
+    expect(statusOf('brain')).toBe('exact');
+    expect(statusOf('retention')).not.toBe('approx');
+    expect(statusOf('prepares')).not.toBe('approx');
+    expect(partialWithNoise.stuckWords.some((s) => s.word.toLowerCase() === 'prepares' && s.status === 'approx')).toBe(false);
+
+    // Legitimate near-match "retension" -> "retention" remains approx
+    const nearMatch = evaluateSpeakingReadAloud(
+      'Consistent sleep schedules strengthen memory retention.',
+      'consistent sleep schedules strengthen memory retension',
+      10000,
+    );
+    const retEval = nearMatch.wordEvaluations.find((w) => w.raw.toLowerCase().startsWith('retention'));
+    expect(retEval?.status).toBe('approx');
+    expect(retEval?.heard).toBe('retension');
+
+    // Stopwords must not trigger approx against unrelated target words
+    const stopwordEval = evaluateSpeakingReadAloud(
+      'When students rest quietly.',
+      'them students rest quietly',
+      5000,
+    );
+    expect(stopwordEval.wordEvaluations[0].status).not.toBe('approx');
+  });
+
+  it('keeps unread words ahead of lastMatchedTargetIndex neutral during live isReading alignment', async () => {
+    const sleepParagraph =
+      'Consistent sleep schedules strengthen memory retention and sharpen morning focus. When students rest for seven to eight hours each night, the brain organizes newly learned vocabulary and prepares for complex problem solving.';
+
+    // Unit check: isolated stray match ("solving") far ahead must NOT pull live frontier forward
+    const liveEval = evaluateSpeakingReadAloud(
+      sleepParagraph,
+      'consistent sleep schedules strengthen memory solving',
+      9000,
+      { isReading: true },
+    );
+    expect(liveEval.lastMatchedTargetIndex).toBe(4); // "memory"
+    expect(liveEval.activeWordIndex).toBe(5); // "retention"
+    expect(liveEval.progressPercent).toBe(Math.round((5 / sleepParagraph.split(/\s+/).length) * 100));
+
+    // Trailing approx check in live mode must not mark words far beyond frontier
+    const farApprox = evaluateSpeakingReadAloud(
+      sleepParagraph,
+      'consistent sleep schedules strengthen memory retension prepar',
+      9000,
+      { isReading: true },
+    );
+    expect(farApprox.wordEvaluations.find((w) => w.raw === 'retention')?.status).toBe('approx');
+    expect(farApprox.wordEvaluations.find((w) => w.raw === 'prepares')?.status).not.toBe('approx');
+
+    // UI check in SpeakingView: words ahead of last matched word stay neutral during live reading
+    const user = userEvent.setup({ delay: null });
+    let latestRec: {
+      onresult: ((e: { results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }> }) => void) | null;
+      start: () => void;
+      stop: () => void;
+    } | null = null;
+
+    class LiveTrackSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 1;
+      lang = 'en-US';
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start() {
+        latestRec = this;
+      }
+      stop() {}
+    }
+
+    vi.stubGlobal('SpeechRecognition', LiveTrackSpeechRecognition);
+    const paragraph = createInitialState().speakingParagraphs[0];
+    render(
+      <SpeakingView
+        paragraphs={[paragraph]}
+        attempts={[]}
+        classroomName="Test Lab"
+        initialPracticing
+        onSubmitSpeaking={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
+    act(() => {
+      latestRec?.onresult?.({
+        results: [
+          {
+            isFinal: true,
+            0: { transcript: 'Consistent sleep schedules strengthen memory solving' },
+          },
+        ],
+      });
+    });
+
+    const passageBox = screen.getByLabelText(new RegExp(`Read-aloud paragraph: ${paragraph.title}`, 'i'));
+    const tokenButtons = within(passageBox).getAllByRole('button');
+    // Words 0..4 matched ("Consistent sleep schedules strengthen memory")
+    for (let i = 0; i <= 4; i++) {
+      expect(tokenButtons[i]).toHaveClass('is-exact');
+    }
+    // Index 5 ("retention") is the active cursor, neutral (not missed/approx)
+    expect(tokenButtons[5]).toHaveClass('is-cursor');
+    expect(tokenButtons[5]).not.toHaveClass('is-missed');
+    expect(tokenButtons[5]).not.toHaveClass('is-approx');
+
+    // All words ahead of cursor remain neutral (no premature missed/approx highlights)
+    for (let i = 6; i < tokenButtons.length; i++) {
+      expect(tokenButtons[i]).not.toHaveClass('is-missed');
+      expect(tokenButtons[i]).not.toHaveClass('is-approx');
+    }
+
+    // After Stop & Review, full review statuses apply (including missed markers)
+    await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
+    const reviewTokens = within(passageBox).getAllByRole('button');
+    expect(reviewTokens[5]).toHaveClass('is-missed');
     expectNoEmDashesInUi();
   });
 });

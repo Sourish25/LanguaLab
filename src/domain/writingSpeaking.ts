@@ -1052,6 +1052,8 @@ export interface SpeakingEvaluationOptions {
   pauseCount?: number;
   /** Longest real silence gap in milliseconds. */
   longestPauseMs?: number;
+  /** Enables conservative live-reading cursor anchoring so unread words far ahead stay neutral. */
+  isReading?: boolean;
 }
 
 export interface SpeakingEvaluation {
@@ -1071,11 +1073,18 @@ export interface SpeakingEvaluation {
   fluencyScore: number | null;
   clarityScore: number | null;
   paceStatus: 'slow' | 'ideal' | 'fast' | 'none';
+  /** Furthest display-word index matched reliably (-1 when nothing matched yet). */
+  lastMatchedTargetIndex: number;
+  /** Next display-word index to read aloud (-1 when empty or passage complete). */
+  activeWordIndex: number;
+  /** Reading cursor progress (0..100) based on lastMatchedTargetIndex. */
+  progressPercent: number;
 }
 
 /**
- * Merges a newly finalized SpeechRecognition session chunk onto the committed
- * transcript while trimming overlapping boundary words caused by browser restarts.
+ * Merges a newly finalized or overlapping ASR chunk onto the committed transcript
+ * while trimming overlapping boundary words across segment splits and browser restarts.
+ * Handles casing, punctuation, UK/US spelling, and number-word variants ("seven" vs "7").
  */
 export function mergeTranscriptOverlap(existing: string, incoming: string): string {
   const left = existing.trim();
@@ -1085,20 +1094,71 @@ export function mergeTranscriptOverlap(existing: string, incoming: string): stri
 
   const leftWords = left.split(/\s+/).filter(Boolean);
   const rightWords = right.split(/\s+/).filter(Boolean);
-  const maxOverlap = Math.min(8, leftWords.length, rightWords.length);
+  const leftCanon = buildCanonicalSpeechSequence(left);
+  const rightCanon = buildCanonicalSpeechSequence(right);
 
+  if (leftCanon.length === 0) return right;
+  if (rightCanon.length === 0) return left;
+
+  const maxOverlap = Math.min(48, leftCanon.length, rightCanon.length);
+
+  // Pass 1: exact canonical suffix/prefix overlap (longest first).
   for (let len = maxOverlap; len >= 1; len--) {
     let matches = true;
     for (let k = 0; k < len; k++) {
-      const a = normalizeSpeechToken(leftWords[leftWords.length - len + k]);
-      const b = normalizeSpeechToken(rightWords[k]);
-      if (!a || a !== b) {
+      if (leftCanon[leftCanon.length - len + k].word !== rightCanon[k].word) {
         matches = false;
         break;
       }
     }
     if (matches) {
-      return [...leftWords, ...rightWords.slice(len)].join(' ');
+      const lastMatched = rightCanon[len - 1];
+      const cutRightIdx = Math.max(...lastMatched.targetIndices) + 1;
+      const tail = rightWords.slice(cutRightIdx);
+      return tail.length > 0 ? [...leftWords, ...tail].join(' ') : left;
+    }
+  }
+
+  // Pass 2: allow at most 1 phonetic near-match right on the boundary edge of a 3+ word overlap.
+  if (maxOverlap >= 3) {
+    for (let len = maxOverlap; len >= 3; len--) {
+      let exactCount = 0;
+      let fuzzyEdgeOk = true;
+      for (let k = 0; k < len; k++) {
+        const a = leftCanon[leftCanon.length - len + k].word;
+        const b = rightCanon[k].word;
+        if (a === b) {
+          exactCount += 1;
+        } else if ((k === 0 || k === len - 1) && isPhoneticNearMatch(a, b)) {
+          // Single near-match right on the cut boundary is tolerated.
+        } else {
+          fuzzyEdgeOk = false;
+          break;
+        }
+      }
+      if (fuzzyEdgeOk && exactCount >= len - 1) {
+        const lastMatched = rightCanon[len - 1];
+        const cutRightIdx = Math.max(...lastMatched.targetIndices) + 1;
+        const tail = rightWords.slice(cutRightIdx);
+        return tail.length > 0 ? [...leftWords, ...tail].join(' ') : left;
+      }
+    }
+  }
+
+  // Pass 3: drop a re-decoded 4+ word phrase that already appears verbatim near the end of existing text.
+  if (rightCanon.length >= 4 && leftCanon.length >= rightCanon.length) {
+    const searchStart = Math.max(0, leftCanon.length - Math.max(32, rightCanon.length));
+    for (let s = searchStart; s <= leftCanon.length - rightCanon.length; s++) {
+      let allMatch = true;
+      for (let k = 0; k < rightCanon.length; k++) {
+        if (leftCanon[s + k].word !== rightCanon[k].word) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        return left;
+      }
     }
   }
 
@@ -1124,9 +1184,16 @@ function levenshteinDistance(a: string, b: string): number {
   return prev[m];
 }
 
+const STOPWORDS_NO_APPROX = new Set([
+  'this', 'that', 'these', 'those', 'then', 'than', 'them', 'they', 'their', 'there',
+  'when', 'what', 'where', 'which', 'while', 'with', 'from', 'into', 'onto', 'over',
+  'under', 'each', 'more', 'most', 'some', 'such', 'very', 'just', 'also', 'only',
+  'have', 'were', 'been', 'will', 'does', 'your', 'ours',
+]);
+
 /**
  * Lightweight phonetic skeleton that groups acoustically close English spellings
- * (e.g., "schedules"/"scedule", "retention"/"retension", "ph"/"f", "tion"/"shun").
+ * (e.g., "schedules"/"skedules", "retention"/"retension", "ph"/"f", "tion"/"shun").
  */
 export function phoneticKey(word: string): string {
   const lower = word.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1137,6 +1204,7 @@ export function phoneticKey(word: string): string {
     .replace(/^wr/, 'r')
     .replace(/^ps/, 's')
     .replace(/^wh/, 'w')
+    .replace(/sch/g, 'sk')
     .replace(/ph/g, 'f')
     .replace(/tion|sion|cian/g, 'shn')
     .replace(/ght/g, 't')
@@ -1160,20 +1228,55 @@ export function phoneticKey(word: string): string {
 function isPhoneticNearMatch(expected: string, spoken: string): boolean {
   if (!expected || !spoken || expected === spoken) return false;
   if (/^\d+$/.test(expected) || /^\d+$/.test(spoken)) return false;
-  if (expected.length <= 2 || spoken.length <= 2) return false;
+  if (expected.length < 4 || spoken.length < 4) return false;
+  if (STOPWORDS_NO_APPROX.has(expected) || STOPWORDS_NO_APPROX.has(spoken)) return false;
+  if (Math.abs(expected.length - spoken.length) > 3) return false;
+
   const dist = levenshteinDistance(expected, spoken);
   const maxLen = Math.max(expected.length, spoken.length);
   const ratio = 1 - dist / maxLen;
-  if (ratio >= 0.62 && dist <= 3) return true;
   const pkA = phoneticKey(expected);
   const pkB = phoneticKey(spoken);
-  if (pkA.length >= 2 && pkB.length >= 2) {
-    if (pkA === pkB) return true;
-    const pkDist = levenshteinDistance(pkA, pkB);
-    const pkMax = Math.max(pkA.length, pkB.length);
-    if (1 - pkDist / pkMax >= 0.7 && pkDist <= 2) return true;
+  const sameInitial = expected[0] === spoken[0] || (pkA.length > 0 && pkB.length > 0 && pkA[0] === pkB[0]);
+
+  if (dist === 1 && ratio >= 0.7) return true;
+  if (sameInitial && ratio >= 0.7 && dist <= 2) return true;
+  if (sameInitial && expected.length >= 8 && ratio >= 0.68 && dist <= 3) return true;
+
+  if (
+    sameInitial &&
+    pkA.length >= 4 &&
+    pkB.length >= 4 &&
+    Math.abs(pkA.length - pkB.length) <= 1
+  ) {
+    if (pkA === pkB && ratio >= 0.64) return true;
+    if (pkA.length >= 6 && pkB.length >= 6 && levenshteinDistance(pkA, pkB) === 1 && ratio >= 0.72) {
+      return true;
+    }
   }
   return false;
+}
+
+function computeLiveFrontier(sortedMatchedIndices: readonly number[]): number {
+  if (sortedMatchedIndices.length === 0) return -1;
+  let frontier = -1;
+  for (let idx = 0; idx < sortedMatchedIndices.length; idx++) {
+    const pos = sortedMatchedIndices[idx];
+    const nextPos = sortedMatchedIndices[idx + 1];
+    const supportedByNeighbor = nextPos !== undefined && nextPos - pos <= 3;
+    if (frontier < 0) {
+      if (pos <= 4 || supportedByNeighbor) {
+        frontier = pos;
+      } else {
+        break;
+      }
+    } else if (pos - frontier <= 5 || supportedByNeighbor) {
+      frontier = pos;
+    } else {
+      break;
+    }
+  }
+  return frontier;
 }
 
 /**
@@ -1262,6 +1365,9 @@ export function evaluateSpeakingReadAloud(
       fluencyScore: null,
       clarityScore: null,
       paceStatus,
+      lastMatchedTargetIndex: -1,
+      activeWordIndex: rawDisplayWords.length > 0 ? 0 : -1,
+      progressPercent: 0,
     };
   }
 
@@ -1288,7 +1394,13 @@ export function evaluateSpeakingReadAloud(
   let i = n;
   let j = m;
   while (i > 0 && j > 0) {
-    if (targetWords[i - 1] === spokenWords[j - 1]) {
+    // Prefer the earliest target occurrence when LCS lengths tie so repeated
+    // words ("for", "and", "the", "to") do not jump ahead prematurely.
+    if (
+      targetWords[i - 1] === spokenWords[j - 1] &&
+      dp[i - 1][j - 1] + 1 === dp[i][j] &&
+      dp[i - 1][j] < dp[i][j]
+    ) {
       matchedCount += 1;
       exactCanonicalSet.add(i - 1);
       usedSpokenSet.add(j - 1);
@@ -1342,59 +1454,115 @@ export function evaluateSpeakingReadAloud(
   matchedPositions.sort((a, b) => a - b);
   const matchedTargetIndices = Array.from(new Set(matchedPositions));
   const matchedTargetSet = new Set(matchedTargetIndices);
+  const isLiveReading = Boolean(options?.isReading);
 
-  // Detect phonetic near-matches ("approx") in the gaps between exact anchors.
+  const liveExactFrontier = isLiveReading
+    ? computeLiveFrontier(matchedTargetIndices)
+    : matchedTargetIndices.length > 0
+      ? matchedTargetIndices[matchedTargetIndices.length - 1]
+      : -1;
+
+  // Detect phonetic near-matches ("approx") strictly within gaps between exact anchors.
   const approxByDisplayIdx = new Map<number, string>();
   const approxCanonicalSet = new Set<number>();
 
-  // Build quick displayIndex -> canonical index mapping.
-  const displayCanonicalIndices: number[][] = Array.from({ length: rawDisplayWords.length }, () => []);
-  for (let ti = 0; ti < targetEntries.length; ti++) {
-    for (const dIdx of targetEntries[ti].targetIndices) {
-      if (dIdx >= 0 && dIdx < rawDisplayWords.length) {
-        displayCanonicalIndices[dIdx].push(ti);
-      }
-    }
-  }
-
-  // Collect unmatched spoken tokens with their position to match near-miss words in order.
-  const unusedSpokenIndices: number[] = [];
-  for (let si = 0; si < m; si++) {
-    if (!usedSpokenSet.has(si)) unusedSpokenIndices.push(si);
-  }
-
-  let lastAnchorSpoken = -1;
+  // Build ordered list of exact anchors (canonical index, spoken index).
+  const exactAnchors: Array<{ ti: number; si: number }> = [];
   for (let ti = 0; ti < n; ti++) {
-    if (exactCanonicalSet.has(ti)) {
-      const sPos = exactSpokenByTarget.get(ti);
-      if (sPos !== undefined && sPos > lastAnchorSpoken) {
-        lastAnchorSpoken = sPos;
+    const sPos = exactSpokenByTarget.get(ti);
+    if (sPos !== undefined) {
+      if (isLiveReading) {
+        const displayMax = Math.max(...targetEntries[ti].targetIndices);
+        if (displayMax > liveExactFrontier) continue;
       }
-      continue;
+      exactAnchors.push({ ti, si: sPos });
     }
-    let nextAnchorSpoken = m;
-    for (let look = ti + 1; look < n; look++) {
-      const sPos = exactSpokenByTarget.get(look);
-      if (sPos !== undefined) {
-        nextAnchorSpoken = sPos;
-        break;
+  }
+
+  // Score candidate near-matches inside each exact-anchor gap and assign best non-crossing matches.
+  interface GapCandidate {
+    ti: number;
+    si: number;
+    sim: number;
+  }
+
+  const gapBounds: Array<{ tStart: number; tEnd: number; sStart: number; sEnd: number; isTrailing: boolean }> = [];
+  let prevTi = -1;
+  let prevSi = -1;
+  for (const anchor of exactAnchors) {
+    if (anchor.ti > prevTi + 1 && anchor.si > prevSi + 1) {
+      gapBounds.push({
+        tStart: prevTi + 1,
+        tEnd: anchor.ti,
+        sStart: prevSi + 1,
+        sEnd: anchor.si,
+        isTrailing: false,
+      });
+    }
+    prevTi = anchor.ti;
+    prevSi = anchor.si;
+  }
+  if (prevTi + 1 < n && prevSi + 1 < m) {
+    gapBounds.push({
+      tStart: prevTi + 1,
+      tEnd: n,
+      sStart: prevSi + 1,
+      sEnd: m,
+      isTrailing: true,
+    });
+  }
+
+  for (const gap of gapBounds) {
+    const gapSpokenIndices: number[] = [];
+    for (let si = gap.sStart; si < gap.sEnd; si++) {
+      if (!usedSpokenSet.has(si)) gapSpokenIndices.push(si);
+    }
+    if (gapSpokenIndices.length === 0) continue;
+
+    // For trailing unmatched words, restrict lookahead so stray words never jump ahead of the cursor.
+    const maxTargets = gap.isTrailing
+      ? Math.min(gap.tEnd - gap.tStart, gapSpokenIndices.length + (isLiveReading ? 1 : 2))
+      : gap.tEnd - gap.tStart;
+    const effectiveTEnd = gap.tStart + (isLiveReading && gap.isTrailing ? Math.min(2, maxTargets) : maxTargets);
+
+    const candidates: GapCandidate[] = [];
+    for (let ti = gap.tStart; ti < effectiveTEnd; ti++) {
+      if (exactCanonicalSet.has(ti)) continue;
+      const expected = targetWords[ti];
+      for (const si of gapSpokenIndices) {
+        const heard = spokenWords[si];
+        if (!isPhoneticNearMatch(expected, heard)) continue;
+        const dist = levenshteinDistance(expected, heard);
+        const sim = 1 - dist / Math.max(expected.length, heard.length);
+        candidates.push({ ti, si, sim });
       }
     }
-    const expected = targetWords[ti];
-    const windowSpoken = unusedSpokenIndices.filter(
-      (si) => si > lastAnchorSpoken && si < nextAnchorSpoken,
-    );
-    const candidateSi = windowSpoken.find((si) => isPhoneticNearMatch(expected, spokenWords[si]));
-    if (candidateSi !== undefined) {
-      usedSpokenSet.add(candidateSi);
-      approxCanonicalSet.add(ti);
-      const heard = spokenWords[candidateSi];
-      for (const dIdx of targetEntries[ti].targetIndices) {
+
+    candidates.sort((a, b) => b.sim - a.sim || a.ti - b.ti || a.si - b.si);
+    const chosen: GapCandidate[] = [];
+    const claimedTargets = new Set<number>();
+    const claimedSpoken = new Set<number>();
+    for (const cand of candidates) {
+      if (claimedTargets.has(cand.ti) || claimedSpoken.has(cand.si)) continue;
+      // Preserve reading order relative to already-selected approx matches in this gap.
+      const crosses = chosen.some(
+        (other) => (cand.ti < other.ti && cand.si > other.si) || (cand.ti > other.ti && cand.si < other.si),
+      );
+      if (crosses) continue;
+      chosen.push(cand);
+      claimedTargets.add(cand.ti);
+      claimedSpoken.add(cand.si);
+    }
+
+    for (const match of chosen) {
+      usedSpokenSet.add(match.si);
+      approxCanonicalSet.add(match.ti);
+      const heard = spokenWords[match.si];
+      for (const dIdx of targetEntries[match.ti].targetIndices) {
         if (!matchedTargetSet.has(dIdx) && !approxByDisplayIdx.has(dIdx)) {
           approxByDisplayIdx.set(dIdx, heard);
         }
       }
-      lastAnchorSpoken = candidateSi;
     }
   }
 
@@ -1484,6 +1652,23 @@ export function evaluateSpeakingReadAloud(
     Math.min(100, Math.round(rawPronRatio * 100 * 0.68 + fluencyScore * 0.17 + clarityScore * 0.15)),
   );
 
+  let lastMatchedTargetIndex = liveExactFrontier;
+  for (const dIdx of approxByDisplayIdx.keys()) {
+    if (!isLiveReading) {
+      if (dIdx > lastMatchedTargetIndex) lastMatchedTargetIndex = dIdx;
+    } else if (dIdx <= liveExactFrontier + 2 && dIdx > lastMatchedTargetIndex) {
+      lastMatchedTargetIndex = dIdx;
+    }
+  }
+  const activeWordIndex =
+    rawDisplayWords.length === 0 || lastMatchedTargetIndex >= rawDisplayWords.length - 1
+      ? -1
+      : lastMatchedTargetIndex + 1;
+  const progressPercent =
+    rawDisplayWords.length === 0 || lastMatchedTargetIndex < 0
+      ? 0
+      : Math.min(100, Math.round(((lastMatchedTargetIndex + 1) / rawDisplayWords.length) * 100));
+
   return {
     targetWords,
     spokenWords,
@@ -1501,5 +1686,8 @@ export function evaluateSpeakingReadAloud(
     fluencyScore,
     clarityScore,
     paceStatus,
+    lastMatchedTargetIndex,
+    activeWordIndex,
+    progressPercent,
   };
 }

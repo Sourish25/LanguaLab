@@ -153,6 +153,14 @@ export function SpeakingIcon({ size = 18 }: IconProps) {
   );
 }
 
+export function StopIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function SkillIcon({ skill, size = 18 }: { skill: AllSkill; size?: number }) {
   switch (skill) {
     case 'grammar':
