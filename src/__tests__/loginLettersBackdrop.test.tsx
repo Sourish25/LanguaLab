@@ -102,6 +102,14 @@ describe('3D English Letters Backdrop (Login & Site-Wide)', () => {
     expect(studentBackdrop).toHaveAttribute('aria-hidden', 'true');
     expect(studentBackdrop.className).toContain('is-workspace');
     expect(studentBackdrop.querySelectorAll('.login-letter-slot')).toHaveLength(26);
+    const centerWorkspaceLetters = Array.from(
+      studentBackdrop.querySelectorAll<HTMLElement>('.login-letter-slot'),
+    ).filter((el) => {
+      const x = parseFloat(el.style.left);
+      const y = parseFloat(el.style.top);
+      return x >= 35 && x <= 65 && y >= 25 && y <= 75;
+    });
+    expect(centerWorkspaceLetters.length).toBeGreaterThanOrEqual(4);
 
     vi.spyOn(studentBackdrop, 'getBoundingClientRect').mockReturnValue({
       left: 0,
