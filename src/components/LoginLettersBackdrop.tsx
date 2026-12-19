@@ -56,8 +56,55 @@ const LETTER_SPECS: readonly LetterSpec[] = [
 ];
 
 const INFLUENCE_RADIUS_PX = 250;
-const HOLD_CANCEL_DISTANCE_PX = 28;
+const HOLD_CANCEL_DISTANCE_PX = 34;
+const GRAB_MIN_RADIUS_PX = 64;
 export const BACKGROUND_LETTER_HOLD_MS = 3000;
+
+const BLOCKED_GRAB_SELECTOR = [
+  'button',
+  'a',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  'label',
+  'dialog',
+  'iframe',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="textbox"]',
+  '.login-card',
+  '.panel-card',
+  '.bento-card',
+  '.assignment-card',
+  '.mistake-card',
+  '.question-stage',
+  '.streak-stat-card',
+  '.leaderboard-podium-card',
+  '.assignments-empty-card',
+  '.empty-state-box',
+  '.top-header',
+  '.login-topbar',
+  '.workspace-rail',
+  '.site-corner-btn',
+  '.data-table-wrap',
+  '.filter-toolbar',
+  '.mcq-fieldset',
+].join(', ');
+
+function shouldIgnoreBackgroundGrab(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('.login-letter-slot')) return false;
+  return Boolean(target.closest(BLOCKED_GRAB_SELECTOR));
+}
+
+interface HoldingVisualState {
+  index: number;
+  tone: LetterTone;
+  clientX: number;
+  clientY: number;
+}
 
 interface CarriedLetterState {
   index: number;
@@ -109,6 +156,8 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
     active: false,
   });
   const [carried, setCarried] = useState<CarriedLetterState | null>(null);
+  const [holdingVisual, setHoldingVisual] = useState<HoldingVisualState | null>(null);
+  const beginHoldRef = useRef<(idx: number, rawX: number, rawY: number) => void>(() => {});
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -117,7 +166,6 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
     const prefersReduced =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
 
     const resetLetters = () => {
       layer.style.setProperty('--stage-rx', '0deg');
@@ -137,6 +185,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
 
     const applyFrame = () => {
       rafRef.current = null;
+      if (prefersReduced) return;
       const pointer = pointerRef.current;
       if (!pointer.active) {
         resetLetters();
@@ -211,6 +260,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       window.clearTimeout(hold.timerId);
       slotRefs.current[hold.index]?.removeAttribute('data-holding');
       holdRef.current = null;
+      setHoldingVisual(null);
     };
 
     const releasePicked = () => {
@@ -220,6 +270,104 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       pickedRef.current = null;
       setCarried(null);
       scheduleFrame();
+    };
+
+    beginHoldRef.current = (idx: number, rawX: number, rawY: number) => {
+      if (pickedRef.current) return;
+      if (holdRef.current && holdRef.current.index === idx) return;
+      clearHold();
+
+      const spec = LETTER_SPECS[idx];
+      const pos = positionsRef.current[idx] ?? spec;
+      const rectInit = layer.getBoundingClientRect();
+      const initW = rectInit.width || window.innerWidth || 1;
+      const initH = rectInit.height || window.innerHeight || 1;
+      const initCx = rectInit.left + (pos.x / 100) * initW;
+      const initCy = rectInit.top + (pos.y / 100) * initH;
+      const startX = Number.isFinite(rawX) ? rawX : initCx;
+      const startY = Number.isFinite(rawY) ? rawY : initCy;
+
+      slotRefs.current[idx]?.setAttribute('data-holding', 'true');
+      setHoldingVisual({
+        index: idx,
+        tone: spec.tone,
+        clientX: initCx,
+        clientY: initCy,
+      });
+
+      const timerId = window.setTimeout(() => {
+        const currentHold = holdRef.current;
+        if (!currentHold || currentHold.index !== idx) return;
+        holdRef.current = null;
+        setHoldingVisual(null);
+
+        const currentPos = positionsRef.current[idx] ?? spec;
+        const rect = layer.getBoundingClientRect();
+        const width = rect.width || window.innerWidth || 1;
+        const height = rect.height || window.innerHeight || 1;
+        const letterCx = rect.left + (currentPos.x / 100) * width;
+        const letterCy = rect.top + (currentPos.y / 100) * height;
+
+        slotRefs.current[idx]?.removeAttribute('data-holding');
+        slotRefs.current[idx]?.setAttribute('data-picked', 'true');
+        pickedRef.current = {
+          index: idx,
+          offsetX: letterCx - currentHold.lastX,
+          offsetY: letterCy - currentHold.lastY,
+        };
+        playSound('select');
+        setCarried({
+          index: idx,
+          char: spec.char,
+          tone: spec.tone,
+          size: spec.size,
+          clientX: letterCx,
+          clientY: letterCy,
+        });
+      }, BACKGROUND_LETTER_HOLD_MS);
+
+      holdRef.current = {
+        index: idx,
+        startX,
+        startY,
+        lastX: startX,
+        lastY: startY,
+        timerId,
+      };
+    };
+
+    const findNearestLetterIndex = (clientX: number, clientY: number): number => {
+      const rect = layer.getBoundingClientRect();
+      const width = rect.width || window.innerWidth || 1;
+      const height = rect.height || window.innerHeight || 1;
+      let bestIdx = -1;
+      let bestDist = Infinity;
+
+      for (let i = 0; i < LETTER_SPECS.length; i += 1) {
+        const spec = LETTER_SPECS[i];
+        const pos = positionsRef.current[i] ?? spec;
+        const cx = rect.left + (pos.x / 100) * width;
+        const cy = rect.top + (pos.y / 100) * height;
+        const grabRadius = Math.max(GRAB_MIN_RADIUS_PX, spec.size * 12);
+        const dist = Math.hypot(clientX - cx, clientY - cy);
+        if (dist <= grabRadius && dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+
+      return bestIdx;
+    };
+
+    const handleBackgroundPointerDown = (event: MouseEvent) => {
+      if (event.button !== 0 && event.button !== undefined) return;
+      if (holdRef.current || pickedRef.current) return;
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      if (shouldIgnoreBackgroundGrab(event.target)) return;
+
+      const idx = findNearestLetterIndex(event.clientX, event.clientY);
+      if (idx === -1) return;
+      beginHoldRef.current(idx, event.clientX, event.clientY);
     };
 
     const movePickedTo = (clientX: number, clientY: number) => {
@@ -283,6 +431,8 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
       scheduleFrame();
     };
 
+    window.addEventListener('pointerdown', handleBackgroundPointerDown);
+    window.addEventListener('mousedown', handleBackgroundPointerDown);
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('pointerup', handlePointerUp);
@@ -295,6 +445,8 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
     return () => {
       clearHold();
       releasePicked();
+      window.removeEventListener('pointerdown', handleBackgroundPointerDown);
+      window.removeEventListener('mousedown', handleBackgroundPointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
@@ -315,64 +467,7 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
     event: React.PointerEvent<HTMLSpanElement>,
   ) => {
     if (event.button !== 0 && event.button !== undefined) return;
-    const layer = layerRef.current;
-    if (!layer) return;
-
-    if (holdRef.current) {
-      window.clearTimeout(holdRef.current.timerId);
-      slotRefs.current[holdRef.current.index]?.removeAttribute('data-holding');
-      holdRef.current = null;
-    }
-
-    const slot = slotRefs.current[idx];
-    slot?.setAttribute('data-holding', 'true');
-
-    const spec = LETTER_SPECS[idx];
-    const pos = positionsRef.current[idx] ?? spec;
-    const rectInit = layer.getBoundingClientRect();
-    const initW = rectInit.width || window.innerWidth || 1;
-    const initH = rectInit.height || window.innerHeight || 1;
-    const initCx = rectInit.left + (pos.x / 100) * initW;
-    const initCy = rectInit.top + (pos.y / 100) * initH;
-    const startX = Number.isFinite(event.clientX) ? event.clientX : initCx;
-    const startY = Number.isFinite(event.clientY) ? event.clientY : initCy;
-    const timerId = window.setTimeout(() => {
-      const currentHold = holdRef.current;
-      if (!currentHold || currentHold.index !== idx) return;
-      holdRef.current = null;
-      const currentPos = positionsRef.current[idx] ?? spec;
-      const rect = layer.getBoundingClientRect();
-      const width = rect.width || window.innerWidth || 1;
-      const height = rect.height || window.innerHeight || 1;
-      const letterCx = rect.left + (currentPos.x / 100) * width;
-      const letterCy = rect.top + (currentPos.y / 100) * height;
-
-      slotRefs.current[idx]?.removeAttribute('data-holding');
-      slotRefs.current[idx]?.setAttribute('data-picked', 'true');
-      pickedRef.current = {
-        index: idx,
-        offsetX: letterCx - currentHold.lastX,
-        offsetY: letterCy - currentHold.lastY,
-      };
-      playSound('select');
-      setCarried({
-        index: idx,
-        char: spec.char,
-        tone: spec.tone,
-        size: spec.size,
-        clientX: letterCx,
-        clientY: letterCy,
-      });
-    }, BACKGROUND_LETTER_HOLD_MS);
-
-    holdRef.current = {
-      index: idx,
-      startX,
-      startY,
-      lastX: startX,
-      lastY: startY,
-      timerId,
-    };
+    beginHoldRef.current(idx, event.clientX, event.clientY);
   };
 
   return (
@@ -415,6 +510,23 @@ export function LoginLettersBackdrop({ variant = 'login' }: LoginLettersBackdrop
           ))}
         </div>
       </div>
+
+      {holdingVisual && (
+        <div
+          aria-hidden="true"
+          data-testid="letter-hold-ring"
+          className={`letter-hold-ring-wrap tone-${holdingVisual.tone}`}
+          style={{
+            left: `${holdingVisual.clientX}px`,
+            top: `${holdingVisual.clientY}px`,
+          }}
+        >
+          <svg width="86" height="86" viewBox="0 0 86 86" className="letter-hold-ring-svg">
+            <circle cx="43" cy="43" r="36" className="letter-hold-ring-track" />
+            <circle cx="43" cy="43" r="36" className="letter-hold-ring-fill" />
+          </svg>
+        </div>
+      )}
 
       {carried && (
         <span

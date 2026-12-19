@@ -107,9 +107,9 @@ describe('Student 10-Minute Idle Timeout & Interactive Colliding Letters Playgro
     render(<App />);
     expect(screen.getByRole('heading', { name: /Skill Lab/i })).toBeInTheDocument();
 
-    // Advance 9 minutes -> still signed in
+    // Advance 9m 59s -> still signed in
     act(() => {
-      vi.advanceTimersByTime(STUDENT_IDLE_TIMEOUT_MS - 60_000);
+      vi.advanceTimersByTime(STUDENT_IDLE_TIMEOUT_MS - 1_000);
     });
     expect(screen.getByRole('heading', { name: /Skill Lab/i })).toBeInTheDocument();
     expect(screen.queryByTestId('idle-letters-playground')).not.toBeInTheDocument();

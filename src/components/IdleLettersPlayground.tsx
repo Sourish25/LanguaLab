@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { playSound } from '../domain/soundFx';
-import { BrandSealIcon } from './Icons';
+import { BrandSealIcon, PracticeAgainIcon } from './Icons';
 
 export interface FloatingLetterBody {
   char: string;
@@ -234,6 +234,8 @@ export function IdleLettersPlayground({
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number | null>(null);
   const [grabbedIndex, setGrabbedIndex] = useState<number | null>(null);
+  const [scatterBurst, setScatterBurst] = useState(false);
+  const scatterTimerRef = useRef<number | null>(null);
   const [initialBodies] = useState<FloatingLetterBody[]>(() =>
     createInitialLetterBodies(
       typeof window !== 'undefined' ? window.innerWidth : 1200,
@@ -250,9 +252,11 @@ export function IdleLettersPlayground({
       if (!el) continue;
       const b = bodies[i];
       const isGrabbed = dragRef.current?.index === i;
-      const scale = isGrabbed ? 1.18 : 1 + b.flash * 0.08;
-      const zLift = isGrabbed ? 72 : b.flash * 26;
-      el.style.transform = `translate3d(${(b.x - b.radius).toFixed(1)}px, ${(b.y - b.radius).toFixed(1)}px, ${zLift.toFixed(1)}px) rotateZ(${b.rotZ.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      const scale = isGrabbed ? 1.24 : 1 + b.flash * 0.14;
+      const zLift = isGrabbed ? 84 : b.flash * 34;
+      const rotX = clamp(-b.vy * 0.045, -18, 18);
+      const rotY = clamp(b.vx * 0.045, -18, 18);
+      el.style.transform = `translate3d(${(b.x - b.radius).toFixed(1)}px, ${(b.y - b.radius).toFixed(1)}px, ${zLift.toFixed(1)}px) rotateX(${rotX.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg) rotateZ(${b.rotZ.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       if (b.flash > 0.15) {
         el.setAttribute('data-colliding', 'true');
       } else {
@@ -344,6 +348,10 @@ export function IdleLettersPlayground({
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
+      if (scatterTimerRef.current !== null) {
+        window.clearTimeout(scatterTimerRef.current);
+        scatterTimerRef.current = null;
+      }
       lastFrameRef.current = null;
     };
   }, []);
@@ -384,17 +392,51 @@ export function IdleLettersPlayground({
     const stage = stageRef.current;
     const width = stage?.getBoundingClientRect().width || window.innerWidth || 1200;
     const height = stage?.getBoundingClientRect().height || window.innerHeight || 800;
-    bodiesRef.current = createInitialLetterBodies(width, height).map((b, idx) => {
-      const angle = ((idx * 89 + Math.random() * 60) * Math.PI) / 180;
-      const speed = 130 + Math.random() * 140;
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const current = bodiesRef.current;
+
+    // Launch an energetic radial burst outward from the center with organic spin & glow.
+    bodiesRef.current = current.map((b, idx) => {
+      const dx = b.x - centerX;
+      const dy = b.y - centerY;
+      const dist = Math.hypot(dx, dy);
+      const fallbackAngle = ((idx / current.length) * Math.PI * 2) + Math.random() * 0.35;
+      const baseAngle = dist > 12 ? Math.atan2(dy, dx) : fallbackAngle;
+      const jitteredAngle = baseAngle + (Math.random() - 0.5) * 0.55;
+      const speed = 260 + Math.random() * 240;
+      const ringDist = Math.min(width, height) * (0.28 + Math.random() * 0.16);
+      const nextX = clamp(
+        dist > 12 ? b.x : centerX + Math.cos(baseAngle) * ringDist,
+        b.radius + 6,
+        Math.max(b.radius + 6, width - b.radius - 6),
+      );
+      const nextY = clamp(
+        dist > 12 ? b.y : centerY + Math.sin(baseAngle) * ringDist,
+        b.radius + 6,
+        Math.max(b.radius + 6, height - b.radius - 6),
+      );
       return {
         ...b,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        vRot: (Math.random() - 0.5) * 60,
-        flash: 0.65,
+        x: nextX,
+        y: nextY,
+        vx: Math.cos(jitteredAngle) * speed,
+        vy: Math.sin(jitteredAngle) * speed,
+        vRot: (Math.random() > 0.5 ? 1 : -1) * (42 + Math.random() * 68),
+        flash: 0.9,
       };
     });
+
+    if (scatterTimerRef.current !== null) {
+      window.clearTimeout(scatterTimerRef.current);
+    }
+    setScatterBurst(false);
+    window.requestAnimationFrame(() => setScatterBurst(true));
+    scatterTimerRef.current = window.setTimeout(() => {
+      setScatterBurst(false);
+      scatterTimerRef.current = null;
+    }, 380);
+
     paintBodies();
   };
 
@@ -423,7 +465,7 @@ export function IdleLettersPlayground({
             style={{
               width: `${body.radius * 2}px`,
               height: `${body.radius * 2}px`,
-              fontSize: `${Math.round(body.radius * 1.45)}px`,
+              fontSize: `${Math.round(body.radius * 2.15)}px`,
             }}
             onPointerDown={(e) => handleGrabStart(idx, e)}
           >
@@ -457,10 +499,11 @@ export function IdleLettersPlayground({
             </button>
             <button
               type="button"
-              className="btn btn-secondary"
+              className={`btn btn-secondary idle-scatter-btn${scatterBurst ? ' is-bursting' : ''}`}
               onClick={handleScatterLetters}
             >
-              Scatter Letters
+              <PracticeAgainIcon size={15} />
+              <span>Scatter Letters</span>
             </button>
           </div>
         </div>

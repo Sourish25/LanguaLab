@@ -152,18 +152,23 @@ describe('3D English Letters Backdrop (Login & Site-Wide)', () => {
       // Releasing before 3 seconds does NOT pick up the letter
       fireEvent.pointerDown(letterA, { clientX: 70, clientY: 160, button: 0 });
       expect(letterA.getAttribute('data-holding')).toBe('true');
+      expect(screen.getByTestId('letter-hold-ring')).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(BACKGROUND_LETTER_HOLD_MS - 500);
       });
       expect(screen.queryByTestId('carried-letter')).not.toBeInTheDocument();
       fireEvent.pointerUp(window);
       expect(letterA.getAttribute('data-holding')).toBeNull();
+      expect(screen.queryByTestId('letter-hold-ring')).not.toBeInTheDocument();
 
-      // Holding for full 3 seconds picks up the letter and lets the user move & drop it
-      fireEvent.pointerDown(letterA, { clientX: 70, clientY: 160, button: 0 });
+      // Holding for full 3 seconds via empty background hit-test (simulating z-index overlay above backdrop)
+      fireEvent.mouseDown(document.body, { clientX: 70, clientY: 160, button: 0 });
+      expect(letterA.getAttribute('data-holding')).toBe('true');
+      expect(screen.getByTestId('letter-hold-ring')).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(BACKGROUND_LETTER_HOLD_MS);
       });
+      expect(screen.queryByTestId('letter-hold-ring')).not.toBeInTheDocument();
       expect(letterA.getAttribute('data-picked')).toBe('true');
       const ghost = screen.getByTestId('carried-letter');
       expect(ghost.textContent).toBe('A');
