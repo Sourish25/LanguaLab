@@ -69,6 +69,7 @@ import {
   resolveAccessCredential,
   type AllocateStudentsInput,
   type IssueTeacherInput,
+  type ProvisionedAccountReceipt,
   type RegisterInstituteInput,
 } from './domain/accessIds';
 import {
@@ -106,13 +107,33 @@ import {
 import { useCopyPasteGuard } from './hooks/useCopyPasteGuard';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
-  fetchCurrentSupabaseProfile,
+  cancelPendingWorkspacePush,
+  clearWorkspaceDeletions,
+  fetchCurrentSupabaseProfileStatus,
+  flushWorkspacePush,
+  getPendingWorkspaceDeletions,
   provisionUserViaSupabase,
   pullWorkspaceSnapshotFromSupabase,
   pushWorkspaceSnapshotToSupabase,
+  recordWorkspaceDeletions,
+  resetWorkspaceSyncState,
+  revokeUserViaSupabase,
+  scheduleWorkspacePush,
   signOutSupabase,
+  subscribeSupabaseAuthState,
+  subscribeWorkspaceRealtime,
   updatePasswordViaSupabase,
+  updateProfileDisplayNameInSupabase,
+  type PushWorkspaceResult,
 } from './lib/supabaseData';
+import {
+  diffAddedWorkspaceIds,
+  diffDeletedWorkspaceIds,
+  mergeTombstones,
+  mergeWorkspaceStates,
+  subtractTombstones,
+  type WorkspaceTombstones,
+} from './lib/syncMerge';
 import type {
   ActiveSkill,
   AllSkill,
@@ -148,13 +169,98 @@ interface ClearanceRequest {
 type PendingExitAction = 'exit-test' | 'sign-out' | null;
 
 export const STUDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const LOCAL_TOMBSTONES_KEY = 'langualab:tombstones:v1';
+
+function loadLocalTombstones(): WorkspaceTombstones {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_TOMBSTONES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as WorkspaceTombstones;
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalTombstones(tombstones: WorkspaceTombstones): void {
+  try {
+    window.localStorage.setItem(LOCAL_TOMBSTONES_KEY, JSON.stringify(tombstones));
+  } catch {
+    // Ignore storage quota errors for tombstone cache.
+  }
+}
+
+function hasAnyTombstones(tombstones: WorkspaceTombstones): boolean {
+  return Object.values(tombstones).some((list) => Array.isArray(list) && list.length > 0);
+}
+
+function filterStateByTombstones(
+  baseState: LanguaLabState,
+  tombstones: WorkspaceTombstones,
+): LanguaLabState {
+  if (!hasAnyTombstones(tombstones)) return baseState;
+  const bankSet = new Set(tombstones.bank ?? []);
+  const assignSet = new Set(tombstones.assignments ?? []);
+  const accessSet = new Set((tombstones.accessIds ?? []).map((id) => normalizeAccessId(id)));
+  const writingSet = new Set(tombstones.writingPrompts ?? []);
+  const speakingSet = new Set(tombstones.speakingParagraphs ?? []);
+  const msgSet = new Set(tombstones.teacherMessages ?? []);
+  const deadlineSet = new Set(tombstones.progressionDeadlines ?? []);
+
+  return {
+    ...baseState,
+    ...(bankSet.size > 0
+      ? { bank: baseState.bank.filter((q) => !bankSet.has(q.id)) }
+      : {}),
+    ...(assignSet.size > 0
+      ? { assignments: baseState.assignments.filter((a) => !assignSet.has(a.id)) }
+      : {}),
+    ...(accessSet.size > 0
+      ? {
+          accessIds: baseState.accessIds.filter(
+            (c) => c.isDemo || c.role === 'admin' || !accessSet.has(normalizeAccessId(c.id)),
+          ),
+        }
+      : {}),
+    ...(writingSet.size > 0
+      ? { writingPrompts: (baseState.writingPrompts ?? []).filter((w) => !writingSet.has(w.id)) }
+      : {}),
+    ...(speakingSet.size > 0
+      ? {
+          speakingParagraphs: (baseState.speakingParagraphs ?? []).filter(
+            (p) => !speakingSet.has(p.id),
+          ),
+        }
+      : {}),
+    ...(msgSet.size > 0
+      ? { teacherMessages: (baseState.teacherMessages ?? []).filter((m) => !msgSet.has(m.id)) }
+      : {}),
+    ...(deadlineSet.size > 0
+      ? {
+          progressionDeadlines: (baseState.progressionDeadlines ?? []).filter(
+            (d) => !deadlineSet.has(d.id),
+          ),
+        }
+      : {}),
+  };
+}
 
 export function App() {
-  const [{ state, storageWarning }, setWorkspace] = useState(() => loadWorkspaceState());
+  const localTombstonesRef = useRef<WorkspaceTombstones>(loadLocalTombstones());
+  const [{ state, storageWarning }, setWorkspace] = useState(() => {
+    const loaded = loadWorkspaceState();
+    return {
+      ...loaded,
+      state: filterStateByTombstones(loaded.state, localTombstonesRef.current),
+    };
+  });
   const stateRef = useRef(state);
   stateRef.current = state;
   const runnerSeqRef = useRef(1);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
   const [session, setSession] = useState<UserSession | null>(() => loadSession());
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -190,105 +296,420 @@ export function App() {
   const [isScrolled, setIsScrolled] = useState(false);
   const mainContainerRef = useRef<HTMLElement | null>(null);
   const cloudHydratedRef = useRef<boolean>(false);
-  const cloudPushTimerRef = useRef<number | null>(null);
+  const authEpochRef = useRef<number>(0);
+  const hydrateInFlightRef = useRef<Promise<void> | null>(null);
+  const hydrateQueuedRef = useRef<boolean>(false);
+  const localDirtyRef = useRef<boolean>(false);
+  const realtimeDebounceRef = useRef<number | null>(null);
 
-  const scheduleCloudPush = useCallback((nextState: LanguaLabState) => {
-    if (!isSupabaseConfigured || !sessionRef.current || !cloudHydratedRef.current) return;
-    if (cloudPushTimerRef.current !== null) {
-      window.clearTimeout(cloudPushTimerRef.current);
-    }
-    cloudPushTimerRef.current = window.setTimeout(() => {
-      cloudPushTimerRef.current = null;
-      void pushWorkspaceSnapshotToSupabase(nextState);
-    }, 500);
+  const applyCloudState = useCallback((nextState: LanguaLabState) => {
+    stateRef.current = nextState;
+    const err = saveWorkspaceState(nextState);
+    if (err) setSaveError(err);
+    broadcastWorkspaceUpdate();
+    setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
   }, []);
 
-  const hydrateFromCloud = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase) return;
-    cloudHydratedRef.current = false;
-    const { data: authData } = await supabase.auth.getSession();
-    if (!authData.session) {
-      return;
-    }
-    const [snapRes, profile] = await Promise.all([
-      pullWorkspaceSnapshotFromSupabase(),
-      fetchCurrentSupabaseProfile(),
-    ]);
+  const performSignOut = useCallback(
+    (options?: { skipFlush?: boolean; revokedReason?: string }) => {
+      const shouldFlush =
+        !options?.skipFlush &&
+        isSupabaseConfigured &&
+        cloudHydratedRef.current &&
+        localDirtyRef.current &&
+        Boolean(sessionRef.current);
+      const flushState = stateRef.current;
+      const flushTombstones = localTombstonesRef.current;
 
-    if (snapRes.state) {
-      stateRef.current = snapRes.state;
-      saveWorkspaceState(snapRes.state);
-      setWorkspace((prevWrap) => ({ ...prevWrap, state: snapRes.state! }));
-    } else if (!snapRes.hasSnapshot && !snapRes.error) {
-      await pushWorkspaceSnapshotToSupabase(stateRef.current);
-    }
+      authEpochRef.current += 1;
+      const signOutEpoch = authEpochRef.current;
+      cloudHydratedRef.current = false;
+      hydrateInFlightRef.current = null;
+      hydrateQueuedRef.current = false;
+      localDirtyRef.current = false;
+      if (realtimeDebounceRef.current !== null) {
+        window.clearTimeout(realtimeDebounceRef.current);
+        realtimeDebounceRef.current = null;
+      }
+      setSyncError(null);
+      if (options?.revokedReason) {
+        setRevokedNotice(options.revokedReason);
+      }
 
-    if (profile && sessionRef.current) {
-      const updatedSession: UserSession = {
-        ...sessionRef.current,
-        displayName: profile.display_name || sessionRef.current.displayName,
-        ...(profile.avatar_url ? { avatarUrl: profile.avatar_url } : {}),
-        ...(profile.institute_id ? { instituteId: profile.institute_id } : {}),
-        ...(profile.teacher_code ? { teacherCode: profile.teacher_code } : {}),
+      sessionRef.current = null;
+      const err = saveSession(null);
+      setSaveError(err);
+      setSession(null);
+      setSearchQuery('');
+      setRunner(null);
+      setActiveLiveSkillAssignment(null);
+      setStudentTab('home');
+      setIsSkillPracticing(false);
+      setTeacherTab('home');
+      setNotificationsOpen(false);
+      setPasswordModalOpen(false);
+      setQuickAnnounceOpen(false);
+      setPendingClearancePrompt({ open: false });
+      setPendingExitAction(null);
+
+      if (shouldFlush) {
+        void flushWorkspacePush(flushState, { deletedIds: flushTombstones }).finally(() => {
+          if (signOutEpoch !== authEpochRef.current) return;
+          resetWorkspaceSyncState();
+          void signOutSupabase();
+        });
+      } else {
+        cancelPendingWorkspacePush();
+        resetWorkspaceSyncState();
+        void signOutSupabase();
+      }
+    },
+    [],
+  );
+
+  const handlePushResult = useCallback(
+    (res: PushWorkspaceResult | null, epoch: number, pushedStateSnapshot?: LanguaLabState) => {
+      if (!res || epoch !== authEpochRef.current) return;
+      if (res.revoked) {
+        performSignOut({
+          skipFlush: true,
+          revokedReason: 'Your account session was revoked or expired. Sign in again to continue.',
+        });
+        return;
+      }
+      if (!res.ok) {
+        setSyncError(
+          res.error ?? 'Cloud sync failed. Changes are saved locally and will retry automatically.',
+        );
+        return;
+      }
+      setSyncError(null);
+      if (res.tombstones) {
+        const mergedTombstones = mergeTombstones(localTombstonesRef.current, res.tombstones);
+        localTombstonesRef.current = mergedTombstones;
+        saveLocalTombstones(mergedTombstones);
+      }
+      if (!pushedStateSnapshot || stateRef.current === pushedStateSnapshot) {
+        localDirtyRef.current = false;
+      }
+      if (res.mergedState) {
+        const nextMerged =
+          !pushedStateSnapshot || stateRef.current === pushedStateSnapshot
+            ? res.mergedState
+            : mergeWorkspaceStates(stateRef.current, res.mergedState, {
+                deletedIds: localTombstonesRef.current,
+              });
+        applyCloudState(nextMerged);
+      }
+    },
+    [applyCloudState, performSignOut],
+  );
+
+  const syncMutationToCloud = useCallback(
+    (prevState: LanguaLabState, nextState: LanguaLabState, immediate = false) => {
+      const deletedIds = diffDeletedWorkspaceIds(prevState, nextState);
+      const addedIds = diffAddedWorkspaceIds(prevState, nextState);
+      if (hasAnyTombstones(deletedIds)) {
+        recordWorkspaceDeletions(deletedIds);
+        localTombstonesRef.current = mergeTombstones(localTombstonesRef.current, deletedIds);
+        saveLocalTombstones(localTombstonesRef.current);
+      }
+      if (hasAnyTombstones(addedIds)) {
+        clearWorkspaceDeletions(addedIds);
+        localTombstonesRef.current = subtractTombstones(localTombstonesRef.current, addedIds);
+        saveLocalTombstones(localTombstonesRef.current);
+      }
+      if (!isSupabaseConfigured || !sessionRef.current) return;
+      localDirtyRef.current = true;
+      if (!cloudHydratedRef.current) return;
+
+      const epoch = authEpochRef.current;
+      const options = {
+        deletedIds,
+        clearedDeletedIds: addedIds,
+        baseState: prevState,
       };
-      saveSession(updatedSession);
-      setSession(updatedSession);
-    }
+      if (immediate) {
+        void pushWorkspaceSnapshotToSupabase(nextState, options).then((res) =>
+          handlePushResult(res, epoch, nextState),
+        );
+      } else {
+        scheduleWorkspacePush(nextState, {
+          ...options,
+          delayMs: 400,
+          onResult: (res) => handlePushResult(res, epoch, nextState),
+        });
+      }
+    },
+    [handlePushResult],
+  );
 
-    cloudHydratedRef.current = true;
-  }, []);
+  const hydrateFromCloud = useCallback(
+    async (options?: { background?: boolean }) => {
+      if (!isSupabaseConfigured || !supabase || !sessionRef.current) return;
+      if (hydrateInFlightRef.current) {
+        hydrateQueuedRef.current = true;
+        return hydrateInFlightRef.current;
+      }
+
+      const epoch = authEpochRef.current;
+      const isBackground = Boolean(options?.background);
+      if (!isBackground) {
+        cloudHydratedRef.current = false;
+      }
+
+      const run = async () => {
+        try {
+          const { data: authData } = await supabase!.auth.getSession();
+          if (epoch !== authEpochRef.current) return;
+          if (!authData.session) {
+            performSignOut({
+              skipFlush: true,
+              revokedReason: 'Your sign-in session expired. Sign in again to continue.',
+            });
+            return;
+          }
+
+          const [snapRes, profileStatus] = await Promise.all([
+            pullWorkspaceSnapshotFromSupabase(),
+            fetchCurrentSupabaseProfileStatus(),
+          ]);
+
+          if (epoch !== authEpochRef.current) return;
+
+          if (profileStatus.status === 'revoked') {
+            performSignOut({
+              skipFlush: true,
+              revokedReason:
+                profileStatus.error ||
+                'Your account has been revoked. Contact your administrator for access.',
+            });
+            return;
+          }
+
+          if (snapRes.error) {
+            setSyncError(`Cloud sync unavailable: ${snapRes.error}`);
+            return;
+          }
+
+          const combinedTombstones = mergeTombstones(
+            mergeTombstones(localTombstonesRef.current, getPendingWorkspaceDeletions()),
+            snapRes.tombstones ?? {},
+          );
+          localTombstonesRef.current = combinedTombstones;
+          saveLocalTombstones(combinedTombstones);
+
+          const hadPendingDeletions = hasAnyTombstones(getPendingWorkspaceDeletions());
+          const hadLocalDirty = localDirtyRef.current;
+
+          if (snapRes.state) {
+            const nextState =
+              !hadLocalDirty && !hadPendingDeletions
+                ? filterStateByTombstones(snapRes.state, combinedTombstones)
+                : mergeWorkspaceStates(stateRef.current, snapRes.state, {
+                    deletedIds: combinedTombstones,
+                  });
+            applyCloudState(nextState);
+            if (hadLocalDirty || hadPendingDeletions) {
+              const pushRes = await pushWorkspaceSnapshotToSupabase(nextState, {
+                deletedIds: getPendingWorkspaceDeletions(),
+              });
+              handlePushResult(pushRes, epoch, nextState);
+            }
+          } else if (!snapRes.hasSnapshot) {
+            const pushRes = await pushWorkspaceSnapshotToSupabase(stateRef.current, {
+              deletedIds: combinedTombstones,
+            });
+            handlePushResult(pushRes, epoch, stateRef.current);
+          }
+
+          if (epoch !== authEpochRef.current) return;
+
+          if (profileStatus.status === 'ok' && sessionRef.current) {
+            const p = profileStatus.profile;
+            const cur = sessionRef.current;
+            const nextDisplayName = p.display_name || cur.displayName;
+            const nextAvatarUrl = p.avatar_url ?? undefined;
+            const nextInstituteId = p.institute_id || cur.instituteId;
+            const nextTeacherCode = p.teacher_code || cur.teacherCode;
+            const changed =
+              nextDisplayName !== cur.displayName ||
+              nextAvatarUrl !== cur.avatarUrl ||
+              nextInstituteId !== cur.instituteId ||
+              nextTeacherCode !== cur.teacherCode;
+            if (changed) {
+              const updatedSession: UserSession = {
+                ...cur,
+                displayName: nextDisplayName,
+                ...(nextAvatarUrl ? { avatarUrl: nextAvatarUrl } : {}),
+                ...(nextInstituteId ? { instituteId: nextInstituteId } : {}),
+                ...(nextTeacherCode ? { teacherCode: nextTeacherCode } : {}),
+              };
+              if (!nextAvatarUrl) {
+                delete updatedSession.avatarUrl;
+              }
+              sessionRef.current = updatedSession;
+              saveSession(updatedSession);
+              setSession(updatedSession);
+            }
+          }
+
+          if (snapRes.profileError) {
+            setSyncError(`Profile sync warning: ${snapRes.profileError}`);
+          } else if (profileStatus.status === 'error') {
+            setSyncError(`Profile check warning: ${profileStatus.error}`);
+          } else {
+            setSyncError(null);
+          }
+
+          cloudHydratedRef.current = true;
+        } catch (err) {
+          if (epoch !== authEpochRef.current) return;
+          const message = err instanceof Error ? err.message : 'Unable to sync with cloud.';
+          setSyncError(`Cloud sync unavailable: ${message}`);
+        }
+      };
+
+      const p = run().finally(() => {
+        if (hydrateInFlightRef.current === p) {
+          hydrateInFlightRef.current = null;
+        }
+        if (hydrateQueuedRef.current && epoch === authEpochRef.current && sessionRef.current) {
+          hydrateQueuedRef.current = false;
+          void hydrateFromCloud({ background: true });
+        }
+      });
+      hydrateInFlightRef.current = p;
+      return p;
+    },
+    [applyCloudState, handlePushResult, performSignOut],
+  );
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
     if (!sessionRef.current) return undefined;
+    const epoch = authEpochRef.current;
     let cancelled = false;
     void (async () => {
       const { data } = await supabase.auth.getSession();
-      if (cancelled) return;
+      if (cancelled || epoch !== authEpochRef.current) return;
       if (!data.session) {
-        saveSession(null);
-        setSession(null);
+        performSignOut({ skipFlush: true });
         return;
       }
-      await hydrateFromCloud();
+      await hydrateFromCloud({ background: false });
     })();
     return () => {
       cancelled = true;
     };
-  }, [hydrateFromCloud]);
+  }, [hydrateFromCloud, performSignOut]);
+
+  const isAuthenticated = Boolean(session);
 
   useEffect(() => {
-    return () => {
-      if (cloudPushTimerRef.current !== null) {
-        window.clearTimeout(cloudPushTimerRef.current);
-        cloudPushTimerRef.current = null;
+    if (!isSupabaseConfigured || !isAuthenticated) return undefined;
+    const triggerBackgroundPull = () => {
+      if (realtimeDebounceRef.current !== null) {
+        window.clearTimeout(realtimeDebounceRef.current);
+      }
+      realtimeDebounceRef.current = window.setTimeout(() => {
+        realtimeDebounceRef.current = null;
+        void hydrateFromCloud({ background: true });
+      }, 150);
+    };
+
+    const unsubscribeRealtime = subscribeWorkspaceRealtime({
+      onSnapshotChange: triggerBackgroundPull,
+      onProfileChange: triggerBackgroundPull,
+      onStatusChange: (status) => {
+        if (status === 'SUBSCRIBED' && cloudHydratedRef.current) {
+          setSyncError((prev) => (prev && /unavailable|failed/i.test(prev) ? null : prev));
+        }
+      },
+    });
+
+    const unsubscribeAuth = subscribeSupabaseAuthState((event, info) => {
+      if (event === 'SIGNED_OUT' || !info.hasSession) {
+        performSignOut({
+          skipFlush: true,
+          revokedReason: 'Your sign-in session ended. Sign in again to continue.',
+        });
+      } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        void hydrateFromCloud({ background: true });
+      }
+    });
+
+    const handleFocus = () => {
+      void hydrateFromCloud({ background: true });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void hydrateFromCloud({ background: true });
       }
     };
-  }, []);
+    const handleOnline = () => {
+      const epoch = authEpochRef.current;
+      if (cloudHydratedRef.current && localDirtyRef.current) {
+        void flushWorkspacePush(stateRef.current, {
+          deletedIds: localTombstonesRef.current,
+        }).then((res) => handlePushResult(res, epoch, stateRef.current));
+      }
+      void hydrateFromCloud({ background: true });
+    };
+    const handlePageHide = () => {
+      if (cloudHydratedRef.current && localDirtyRef.current) {
+        void flushWorkspacePush(stateRef.current, {
+          deletedIds: localTombstonesRef.current,
+        });
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+
+    return () => {
+      if (realtimeDebounceRef.current !== null) {
+        window.clearTimeout(realtimeDebounceRef.current);
+        realtimeDebounceRef.current = null;
+      }
+      unsubscribeRealtime();
+      unsubscribeAuth();
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+    };
+  }, [session?.accessId, isAuthenticated, hydrateFromCloud, handlePushResult, performSignOut]);
 
   const commitState = useCallback(
-    (nextState: LanguaLabState) => {
+    (nextState: LanguaLabState, options?: { immediate?: boolean }) => {
+      const prevState = stateRef.current;
       stateRef.current = nextState;
       const err = saveWorkspaceState(nextState);
       setSaveError(err);
       broadcastWorkspaceUpdate();
       setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
-      scheduleCloudPush(nextState);
+      syncMutationToCloud(prevState, nextState, Boolean(options?.immediate));
     },
-    [scheduleCloudPush],
+    [syncMutationToCloud],
   );
 
   const updateState = useCallback(
-    (updater: (prev: LanguaLabState) => LanguaLabState) => {
-      const nextState = updater(stateRef.current);
+    (updater: (prev: LanguaLabState) => LanguaLabState, options?: { immediate?: boolean }) => {
+      const prevState = stateRef.current;
+      const nextState = updater(prevState);
       stateRef.current = nextState;
       const err = saveWorkspaceState(nextState);
       setSaveError(err);
       broadcastWorkspaceUpdate();
       setWorkspace((prevWrap) => ({ ...prevWrap, state: nextState }));
-      scheduleCloudPush(nextState);
+      syncMutationToCloud(prevState, nextState, Boolean(options?.immediate));
     },
-    [scheduleCloudPush],
+    [syncMutationToCloud],
   );
 
   const handleBlockedIntegrityAttempt = useCallback(() => {
@@ -417,9 +838,12 @@ export function App() {
 
   useEffect(() => {
     return createSyncChannel(() => {
+      const latestTombstones = loadLocalTombstones();
+      localTombstonesRef.current = latestTombstones;
       const reloaded = loadWorkspaceState();
-      stateRef.current = reloaded.state;
-      setWorkspace(reloaded);
+      const filtered = filterStateByTombstones(reloaded.state, latestTombstones);
+      stateRef.current = filtered;
+      setWorkspace({ ...reloaded, state: filtered });
     });
   }, []);
 
@@ -515,6 +939,13 @@ export function App() {
   }, [commitState]);
 
   const handleSignIn = (nextSession: UserSession) => {
+    authEpochRef.current += 1;
+    cancelPendingWorkspacePush();
+    hydrateInFlightRef.current = null;
+    localDirtyRef.current = false;
+    hydrateQueuedRef.current = false;
+    setSyncError(null);
+    setRevokedNotice(null);
     const err = saveSession(nextSession);
     setSaveError(err);
     setSession(nextSession);
@@ -531,31 +962,8 @@ export function App() {
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
     sessionRef.current = nextSession;
-    void hydrateFromCloud();
+    void hydrateFromCloud({ background: false });
   };
-
-  const performSignOut = useCallback(() => {
-    cloudHydratedRef.current = false;
-    if (cloudPushTimerRef.current !== null) {
-      window.clearTimeout(cloudPushTimerRef.current);
-      cloudPushTimerRef.current = null;
-    }
-    void signOutSupabase();
-    const err = saveSession(null);
-    setSaveError(err);
-    setSession(null);
-    setSearchQuery('');
-    setRunner(null);
-    setActiveLiveSkillAssignment(null);
-    setStudentTab('home');
-    setIsSkillPracticing(false);
-    setTeacherTab('home');
-    setNotificationsOpen(false);
-    setPasswordModalOpen(false);
-    setQuickAnnounceOpen(false);
-    setPendingClearancePrompt({ open: false });
-    setPendingExitAction(null);
-  }, []);
 
   // Terminate idle student sessions after 10 minutes and launch the interactive floating letters screen.
   useEffect(() => {
@@ -786,6 +1194,7 @@ export function App() {
     if (!runner || runner.kind !== 'assessment') {
       throw new Error('No active assessment session.');
     }
+    const activeSession = sessionRef.current;
     const res = recordAssessmentSubmission(stateRef.current, {
       assignmentId: runner.built.assignmentId,
       assignmentTitle: runner.built.assignmentTitle,
@@ -795,15 +1204,15 @@ export function App() {
       questionTimingsMs: timing?.questionTimingsMs,
       totalDurationMs: timing?.totalDurationMs,
       integrityFlags: timing?.integrityFlags,
-      student: session
+      student: activeSession
         ? {
-            accessId: session.accessId,
-            displayName: session.displayName,
-            handle: session.handle,
+            accessId: activeSession.accessId,
+            displayName: activeSession.displayName,
+            handle: activeSession.handle,
           }
         : undefined,
     });
-    commitState(res.nextState);
+    commitState(res.nextState, { immediate: true });
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
     setRunner((prev) =>
@@ -816,49 +1225,52 @@ export function App() {
 
   const handleRetrySingleMistake = (mistakeId: string, chosenIndex: 0 | 1 | 2 | 3) => {
     const res = recordMistakeRetry(stateRef.current, mistakeId, chosenIndex);
-    commitState(res.nextState);
+    commitState(res.nextState, { immediate: true });
     return { cleared: res.cleared };
   };
 
   const handleAddQuestions = (questions: Question[]) => {
-    updateState((prev) => addQuestionsToBank(prev, questions));
+    updateState((prev) => addQuestionsToBank(prev, questions), { immediate: true });
   };
 
   const handleUpdateQuestion = (question: Question) => {
-    updateState((prev) => updateQuestionInBank(prev, question));
+    updateState((prev) => updateQuestionInBank(prev, question), { immediate: true });
   };
 
   const handleDeleteQuestion = (questionId: string) => {
-    updateState((prev) => removeQuestionFromBank(prev, questionId));
+    updateState((prev) => removeQuestionFromBank(prev, questionId), { immediate: true });
   };
 
   const handlePublishAssignment = (assignment: Assignment) => {
-    updateState((prev) => {
-      const withAssignment = addAssignment(prev, assignment);
-      if (assignment.createdBy !== 'teacher' || !assignment.teacherId) {
-        return withAssignment;
-      }
-      const dueLabel = assignment.dueDate ? formatDueDateLabel(assignment.dueDate) : null;
-      const duePart = dueLabel ? ` · Due ${dueLabel}` : '';
-      const livePart = assignment.liveSchedule
-        ? ` · Live (${assignment.liveSchedule.durationMinutes} min)`
-        : '';
-      return sendTeacherAnnouncement(withAssignment, {
-        teacherId: assignment.teacherId,
-        teacherName: assignment.teacherName ?? 'Teacher',
-        assignmentId: assignment.id,
-        assignmentTitle: assignment.title,
-        message: `New assignment published: "${assignment.title}"${livePart}${duePart}.`,
-      }).nextState;
-    });
+    updateState(
+      (prev) => {
+        const withAssignment = addAssignment(prev, assignment);
+        if (assignment.createdBy !== 'teacher' || !assignment.teacherId) {
+          return withAssignment;
+        }
+        const dueLabel = assignment.dueDate ? formatDueDateLabel(assignment.dueDate) : null;
+        const duePart = dueLabel ? ` · Due ${dueLabel}` : '';
+        const livePart = assignment.liveSchedule
+          ? ` · Live (${assignment.liveSchedule.durationMinutes} min)`
+          : '';
+        return sendTeacherAnnouncement(withAssignment, {
+          teacherId: assignment.teacherId,
+          teacherName: assignment.teacherName ?? 'Teacher',
+          assignmentId: assignment.id,
+          assignmentTitle: assignment.title,
+          message: `New assignment published: "${assignment.title}"${livePart}${duePart}.`,
+        }).nextState;
+      },
+      { immediate: true },
+    );
   };
 
   const handleDeleteAssignment = (assignmentId: string) => {
-    updateState((prev) => removeAssignment(prev, assignmentId));
+    updateState((prev) => removeAssignment(prev, assignmentId), { immediate: true });
   };
 
   const handleUpdateAssignmentDueDate = (assignmentId: string, dueDate?: string) => {
-    updateState((prev) => updateAssignmentDueDate(prev, assignmentId, dueDate));
+    updateState((prev) => updateAssignmentDueDate(prev, assignmentId, dueDate), { immediate: true });
   };
 
   const handleUpsertProgressionDeadline = (payload: {
@@ -867,11 +1279,11 @@ export function App() {
     difficulty?: Difficulty;
     dueDate?: string;
   }) => {
-    updateState((prev) => upsertProgressionDeadline(prev, payload));
+    updateState((prev) => upsertProgressionDeadline(prev, payload), { immediate: true });
   };
 
   const handleRemoveProgressionDeadline = (deadlineId: string) => {
-    updateState((prev) => removeProgressionDeadline(prev, deadlineId));
+    updateState((prev) => removeProgressionDeadline(prev, deadlineId), { immediate: true });
   };
 
   const handleResetSeenCycle = (skills?: ActiveSkill[]) => {
@@ -879,37 +1291,119 @@ export function App() {
     updateState((prev) => resetSeenHistory(prev, skills, studentId));
   };
 
-  const handleRemoveAccessId = (credentialId: string) => {
-    updateState((prev) => removeAccessCredential(prev, credentialId));
+  const handleRemoveAccessId = async (
+    credentialId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const normId = normalizeAccessId(credentialId);
+    const target = stateRef.current.accessIds.find((c) => normalizeAccessId(c.id) === normId);
+    if (!target) {
+      return { ok: false, error: `ID "${normId}" was not found.` };
+    }
+    if (target.isDemo || target.role === 'admin') {
+      return { ok: false, error: 'Demo and administrator accounts cannot be revoked.' };
+    }
+    if (
+      sessionRef.current?.accessId &&
+      normalizeAccessId(sessionRef.current.accessId) === normId
+    ) {
+      return { ok: false, error: 'You cannot revoke the account you are currently signed in as.' };
+    }
+    if (isSupabaseConfigured) {
+      const cloudRes = await revokeUserViaSupabase(normId);
+      if (!cloudRes.ok) {
+        return {
+          ok: false,
+          error: cloudRes.error ?? `Could not revoke ${normId} in Supabase.`,
+        };
+      }
+    }
+    updateState((prev) => removeAccessCredential(prev, normId), { immediate: true });
+    return { ok: true };
   };
 
   const handleResetCredentialPassword = async (
     credentialId: string,
     newPassword: string,
   ): Promise<{ ok: boolean; error?: string }> => {
-    const res = updateCredentialPassword(stateRef.current, credentialId, newPassword);
+    const normId = normalizeAccessId(credentialId);
+    const actor = sessionRef.current;
+    if (!actor) {
+      return { ok: false, error: 'Sign in required before resetting passwords.' };
+    }
+    const actorId = normalizeAccessId(actor.accessId ?? '');
+    if (actor.role === 'student' && actorId !== normId) {
+      return { ok: false, error: 'Students can only update their own password.' };
+    }
+    if (actor.role === 'teacher' && actorId !== normId) {
+      const allowedIds = new Set(
+        getStudentsForTeacher(stateRef.current.accessIds, actorId || DEMO_TEACHER_ID).map((s) =>
+          normalizeAccessId(s.id),
+        ),
+      );
+      if (!allowedIds.has(normId)) {
+        return { ok: false, error: 'Teachers can only reset passwords for their own assigned students.' };
+      }
+    }
+
+    const res = updateCredentialPassword(stateRef.current, normId, newPassword);
     if ('error' in res) {
       return { ok: false, error: res.error };
     }
     if (isSupabaseConfigured) {
-      const cloudRes = await updatePasswordViaSupabase(credentialId, newPassword);
+      const cloudRes = await updatePasswordViaSupabase(normId, newPassword);
       if (!cloudRes.ok) {
         return { ok: false, error: cloudRes.error ?? 'Could not update password in Supabase.' };
       }
     }
-    commitState(res.nextState);
+    updateState(
+      (prev) => {
+        const applied = updateCredentialPassword(prev, normId, newPassword);
+        return 'error' in applied ? prev : applied.nextState;
+      },
+      { immediate: true },
+    );
     return { ok: true };
   };
 
-  const handleUpdateCredentialLabel = (
+  const handleUpdateCredentialLabel = async (
     credentialId: string,
     newLabel: string,
-  ): { ok: boolean; error?: string } => {
-    const res = updateCredentialLabel(stateRef.current, credentialId, newLabel);
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const normId = normalizeAccessId(credentialId);
+    const cleanLabel = newLabel.trim();
+    const res = updateCredentialLabel(stateRef.current, normId, cleanLabel);
     if ('error' in res) {
       return { ok: false, error: res.error };
     }
-    commitState(res.nextState);
+    if (isSupabaseConfigured) {
+      const cloudRes = await updateProfileDisplayNameInSupabase(normId, cleanLabel);
+      if (!cloudRes.ok) {
+        return {
+          ok: false,
+          error:
+            cloudRes.error ??
+            (cloudRes.rlsBlocked
+              ? 'Display name update was blocked by database permissions.'
+              : 'Could not update display name in Supabase.'),
+        };
+      }
+    }
+    updateState(
+      (prev) => {
+        const applied = updateCredentialLabel(prev, normId, cleanLabel);
+        return 'error' in applied ? prev : applied.nextState;
+      },
+      { immediate: true },
+    );
+    if (
+      sessionRef.current?.accessId &&
+      normalizeAccessId(sessionRef.current.accessId) === normId
+    ) {
+      const updatedSession = { ...sessionRef.current, displayName: cleanLabel };
+      sessionRef.current = updatedSession;
+      saveSession(updatedSession);
+      setSession(updatedSession);
+    }
     return { ok: true };
   };
 
@@ -920,7 +1414,7 @@ export function App() {
     if ('error' in res) {
       return { ok: false, error: res.error };
     }
-    commitState(res.nextState);
+    commitState(res.nextState, { immediate: true });
     return { ok: true };
   };
 
@@ -947,7 +1441,18 @@ export function App() {
         };
       }
     }
-    commitState(res.nextState);
+    const issuedCred = res.nextState.accessIds.find(
+      (c) => normalizeAccessId(c.id) === normalizeAccessId(res.receipt.id),
+    );
+    if (issuedCred) {
+      updateState(
+        (prev) =>
+          prev.accessIds.some((c) => normalizeAccessId(c.id) === normalizeAccessId(issuedCred.id))
+            ? prev
+            : { ...prev, accessIds: [...prev.accessIds, issuedCred] },
+        { immediate: true },
+      );
+    }
     return { ok: true as const, receipt: res.receipt };
   };
 
@@ -956,7 +1461,17 @@ export function App() {
     if ('error' in res) {
       return { ok: false as const, error: res.error };
     }
+    const prevIdSet = new Set(stateRef.current.accessIds.map((c) => normalizeAccessId(c.id)));
+    const createdCreds = res.nextState.accessIds.filter(
+      (c) => !prevIdSet.has(normalizeAccessId(c.id)),
+    );
+    const createdById = new Map(createdCreds.map((c) => [normalizeAccessId(c.id), c]));
+
     if (isSupabaseConfigured) {
+      const provisionedReceipts: ProvisionedAccountReceipt[] = [];
+      let failedError: string | null = null;
+      let failedId: string | null = null;
+
       for (const receipt of res.receipts) {
         const parsed = parseAccessId(receipt.id);
         const cloudRes = await provisionUserViaSupabase({
@@ -970,26 +1485,65 @@ export function App() {
           assignedTeacherId: receipt.assignedTeacherId ?? input.teacherId,
         });
         if (!cloudRes.ok) {
-          return {
-            ok: false as const,
-            error: cloudRes.error ?? `Could not provision ${receipt.id} in Supabase.`,
-          };
+          failedId = receipt.id;
+          failedError = cloudRes.error ?? `Could not provision ${receipt.id} in Supabase.`;
+          break;
         }
+        provisionedReceipts.push(receipt);
       }
+
+      if (provisionedReceipts.length > 0) {
+        const toAdd = provisionedReceipts
+          .map((r) => createdById.get(normalizeAccessId(r.id)))
+          .filter((c): c is NonNullable<typeof c> => Boolean(c));
+        updateState(
+          (prev) => {
+            const existing = new Set(prev.accessIds.map((c) => normalizeAccessId(c.id)));
+            const fresh = toAdd.filter((c) => !existing.has(normalizeAccessId(c.id)));
+            return fresh.length > 0 ? { ...prev, accessIds: [...prev.accessIds, ...fresh] } : prev;
+          },
+          { immediate: true },
+        );
+      }
+
+      if (failedError) {
+        const partialMsg =
+          provisionedReceipts.length > 0
+            ? `Provisioned ${provisionedReceipts.length} account(s) (${provisionedReceipts
+                .map((r) => r.id)
+                .join(', ')}), then stopped at ${failedId}: ${failedError}`
+            : failedError;
+        return {
+          ok: false as const,
+          error: partialMsg,
+          ...(provisionedReceipts.length > 0 ? { partialReceipts: provisionedReceipts } : {}),
+        };
+      }
+      return { ok: true as const, receipts: provisionedReceipts };
     }
-    commitState(res.nextState);
+
+    if (createdCreds.length > 0) {
+      updateState(
+        (prev) => {
+          const existing = new Set(prev.accessIds.map((c) => normalizeAccessId(c.id)));
+          const fresh = createdCreds.filter((c) => !existing.has(normalizeAccessId(c.id)));
+          return fresh.length > 0 ? { ...prev, accessIds: [...prev.accessIds, ...fresh] } : prev;
+        },
+        { immediate: true },
+      );
+    }
     return { ok: true as const, receipts: res.receipts };
   };
 
   const handleUpsertTopicMaterial = (material: TopicMaterial) => {
-    updateState((prev) => upsertTopicMaterial(prev, material));
+    updateState((prev) => upsertTopicMaterial(prev, material), { immediate: true });
   };
 
   const handleAddTopicQuestionSet = (payload: {
     material?: TopicMaterial;
     questions: Question[];
   }) => {
-    updateState((prev) => addTopicQuestionSet(prev, payload));
+    updateState((prev) => addTopicQuestionSet(prev, payload), { immediate: true });
   };
 
   const handleMarkMessageRead = (messageId: string) => {
@@ -1003,27 +1557,27 @@ export function App() {
   };
 
   const handleSendTeacherMessage = (payload: SendTeacherMessagePayload) => {
-    updateState((prev) => sendTeacherMessage(prev, payload));
+    updateState((prev) => sendTeacherMessage(prev, payload), { immediate: true });
   };
 
   const handleSendTeacherAnnouncement = (payload: SendTeacherAnnouncementPayload): number => {
     const res = sendTeacherAnnouncement(stateRef.current, payload);
     if (res.sentCount > 0) {
-      commitState(res.nextState);
+      commitState(res.nextState, { immediate: true });
     }
     return res.sentCount;
   };
 
   const handleRemoveTeacherMessage = (messageId: string) => {
-    updateState((prev) => removeTeacherMessage(prev, messageId));
+    updateState((prev) => removeTeacherMessage(prev, messageId), { immediate: true });
   };
 
   const handleAddWritingPrompt = (prompt: WritingPrompt) => {
-    updateState((prev) => addWritingPrompt(prev, prompt));
+    updateState((prev) => addWritingPrompt(prev, prompt), { immediate: true });
   };
 
   const handleRemoveWritingPrompt = (promptId: string) => {
-    updateState((prev) => removeWritingPrompt(prev, promptId));
+    updateState((prev) => removeWritingPrompt(prev, promptId), { immediate: true });
   };
 
   const handleSubmitWriting = (payload: {
@@ -1032,30 +1586,33 @@ export function App() {
     timeSpentMs: number;
     authorship?: WritingSubmission['authorship'];
   }) => {
+    const activeSession = sessionRef.current;
     const res = recordWritingSubmission(stateRef.current, {
       ...payload,
-      student: session
+      student: activeSession
         ? {
-            accessId: session.accessId,
-            displayName: session.displayName,
-            handle: session.handle,
+            accessId: activeSession.accessId,
+            displayName: activeSession.displayName,
+            handle: activeSession.handle,
           }
         : undefined,
     });
-    commitState(res.nextState);
+    commitState(res.nextState, { immediate: true });
     return res.submission;
   };
 
   const handleReviewWritingSubmission = (submissionId: string, feedback: string) => {
-    updateState((prev) => reviewWritingSubmission(prev, submissionId, feedback));
+    updateState((prev) => reviewWritingSubmission(prev, submissionId, feedback), {
+      immediate: true,
+    });
   };
 
   const handleAddSpeakingParagraph = (paragraph: SpeakingParagraph) => {
-    updateState((prev) => addSpeakingParagraph(prev, paragraph));
+    updateState((prev) => addSpeakingParagraph(prev, paragraph), { immediate: true });
   };
 
   const handleRemoveSpeakingParagraph = (paragraphId: string) => {
-    updateState((prev) => removeSpeakingParagraph(prev, paragraphId));
+    updateState((prev) => removeSpeakingParagraph(prev, paragraphId), { immediate: true });
   };
 
   const handleSubmitSpeaking = (payload: {
@@ -1070,30 +1627,31 @@ export function App() {
     recognitionUsed: boolean;
     authorship?: SpeakingAttempt['authorship'];
   }) => {
+    const activeSession = sessionRef.current;
     const res = recordSpeakingAttempt(stateRef.current, {
       ...payload,
-      student: session
+      student: activeSession
         ? {
-            accessId: session.accessId,
-            displayName: session.displayName,
-            handle: session.handle,
+            accessId: activeSession.accessId,
+            displayName: activeSession.displayName,
+            handle: activeSession.handle,
           }
         : undefined,
     });
-    commitState(res.nextState);
+    commitState(res.nextState, { immediate: true });
     return res.attempt;
   };
 
   const handleReviewSpeakingAttempt = (attemptId: string, feedback: string) => {
-    updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback));
+    updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback), { immediate: true });
   };
 
   const handleRecordLiveBattle = useCallback((record: LiveBattleRecord) => {
-    updateState((prev) => recordLiveBattle(prev, record));
+    updateState((prev) => recordLiveBattle(prev, record), { immediate: true });
   }, [updateState]);
 
   const handleRecordLiveArenaSession = useCallback((record: LiveArenaSessionRecord) => {
-    updateState((prev) => recordLiveArenaSession(prev, record));
+    updateState((prev) => recordLiveArenaSession(prev, record), { immediate: true });
   }, [updateState]);
 
   const handlePracticeTopic = (
@@ -1157,6 +1715,32 @@ export function App() {
   if (session === null) {
     return (
       <>
+        {revokedNotice && !idlePlayground.active && (
+          <div
+            role="alert"
+            className="alert-inline-error"
+            style={{
+              position: 'fixed',
+              top: '16px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 60,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              maxWidth: 'min(560px, calc(100vw - 32px))',
+            }}
+          >
+            <span>{revokedNotice}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setRevokedNotice(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {idlePlayground.active ? (
           <IdleLettersPlayground
             studentLabel={idlePlayground.studentLabel}
@@ -1239,6 +1823,29 @@ export function App() {
           {(storageWarning || saveError) && (
             <div role="alert" className="alert-inline-error">
               {saveError ?? storageWarning}
+            </div>
+          )}
+
+          {isSupabaseConfigured && syncError && (
+            <div
+              role="alert"
+              className="alert-inline-error"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>{syncError}</span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSyncError(null)}
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -1329,6 +1936,7 @@ export function App() {
               onSendTeacherMessage={handleSendTeacherMessage}
               onSendTeacherAnnouncement={handleSendTeacherAnnouncement}
               onRemoveTeacherMessage={handleRemoveTeacherMessage}
+              onResetStudentPassword={handleResetCredentialPassword}
             />
           ) : runner ? (
             runner.kind === 'assessment' ? (
@@ -1703,12 +2311,13 @@ export function App() {
             : { ok: false, error: 'Account not found.' }
         }
         onUpdateAvatar={(avatarUrl) => {
-          setSession((prev) => {
-            if (!prev) return prev;
-            const updated = { ...prev, avatarUrl };
-            saveSession(updated);
-            return updated;
-          });
+          const cur = sessionRef.current;
+          if (!cur) return;
+          const updated = { ...cur, avatarUrl };
+          sessionRef.current = updated;
+          const err = saveSession(updated);
+          if (err) setSaveError(err);
+          setSession(updated);
         }}
         onClose={() => setPasswordModalOpen(false)}
       />

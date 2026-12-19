@@ -94,6 +94,10 @@ export interface TeacherStudioProps {
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
   onSendTeacherAnnouncement: (payload: SendTeacherAnnouncementPayload) => number;
   onRemoveTeacherMessage: (messageId: string) => void;
+  onResetStudentPassword?: (
+    studentId: string,
+    newPassword: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
 
 interface DraftSetQuestion {
@@ -186,6 +190,7 @@ export function TeacherStudio({
   onSendTeacherMessage,
   onSendTeacherAnnouncement,
   onRemoveTeacherMessage,
+  onResetStudentPassword,
 }: TeacherStudioProps) {
   const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
@@ -4423,6 +4428,7 @@ export function TeacherStudio({
               onSendTeacherMessage={onSendTeacherMessage}
               onSendTeacherAnnouncement={onSendTeacherAnnouncement}
               onRemoveTeacherMessage={onRemoveTeacherMessage}
+              onResetStudentPassword={onResetStudentPassword}
             />
           </div>
         )}

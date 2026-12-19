@@ -28,14 +28,22 @@ export interface StartupAdminConsoleProps {
     input: AllocateStudentsInput,
   ) =>
     | { ok: true; receipts: ProvisionedAccountReceipt[] }
-    | { ok: false; error: string }
-    | Promise<{ ok: true; receipts: ProvisionedAccountReceipt[] } | { ok: false; error: string }>;
+    | { ok: false; error: string; partialReceipts?: ProvisionedAccountReceipt[] }
+    | Promise<
+        | { ok: true; receipts: ProvisionedAccountReceipt[] }
+        | { ok: false; error: string; partialReceipts?: ProvisionedAccountReceipt[] }
+      >;
   onResetPassword: (
     credentialId: string,
     newPassword: string,
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
-  onUpdateLabel: (credentialId: string, newLabel: string) => { ok: boolean; error?: string };
-  onRevokeCredential: (credentialId: string) => void;
+  onUpdateLabel: (
+    credentialId: string,
+    newLabel: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onRevokeCredential: (
+    credentialId: string,
+  ) => void | { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
 
 export function StartupAdminConsole({
@@ -86,9 +94,15 @@ export function StartupAdminConsole({
   const [resetTargetId, setResetTargetId] = useState<string | null>(null);
   const [resetPwDraft, setResetPwDraft] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [allocBusy, setAllocBusy] = useState(false);
+  const [renameBusyId, setRenameBusyId] = useState<string | null>(null);
+  const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [directoryNotice, setDirectoryNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const normalizedSessionId = normalizeAccessId(session.accessId ?? '');
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -135,6 +149,7 @@ export function StartupAdminConsole({
 
   const handleIssueTeacherSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (issueBusy) return;
     setTeacherFeedback(null);
 
     const quota = Number(teacherSeatQuota);
@@ -144,34 +159,43 @@ export function StartupAdminConsole({
       return;
     }
 
-    const res = await onIssueTeacher({
-      instituteId: effectiveTeacherInst,
-      customId: teacherCustomId || undefined,
-      label: teacherLabel || undefined,
-      password: teacherPassword || undefined,
-      studentSeatLimit: quota,
-    });
+    setIssueBusy(true);
+    try {
+      const res = await onIssueTeacher({
+        instituteId: effectiveTeacherInst,
+        customId: teacherCustomId || undefined,
+        label: teacherLabel || undefined,
+        password: teacherPassword || undefined,
+        studentSeatLimit: quota,
+      });
 
-    if (!res.ok) {
+      if (!res.ok) {
+        playSound('error');
+        setTeacherFeedback({ ok: false, text: res.error });
+        return;
+      }
+
+      playSound('success');
+      setReceipts((prev) => [res.receipt, ...prev]);
+      setAllocTeacherId(res.receipt.id);
+      setTeacherLabel('');
+      setTeacherCustomId('');
+      setTeacherPassword('');
+      setTeacherFeedback({
+        ok: true,
+        text: `Issued Teacher ID "${res.receipt.id}" (${res.receipt.label}) with password "${res.receipt.password}".`,
+      });
+    } catch {
       playSound('error');
-      setTeacherFeedback({ ok: false, text: res.error });
-      return;
+      setTeacherFeedback({ ok: false, text: 'Could not issue Teacher ID right now. Check your connection and retry.' });
+    } finally {
+      setIssueBusy(false);
     }
-
-    playSound('success');
-    setReceipts((prev) => [res.receipt, ...prev]);
-    setAllocTeacherId(res.receipt.id);
-    setTeacherLabel('');
-    setTeacherCustomId('');
-    setTeacherPassword('');
-    setTeacherFeedback({
-      ok: true,
-      text: `Issued Teacher ID "${res.receipt.id}" (${res.receipt.label}) with password "${res.receipt.password}".`,
-    });
   };
 
   const handleAllocateStudentsSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (allocBusy) return;
     setAllocFeedback(null);
 
     const count = Number(allocCount);
@@ -181,26 +205,99 @@ export function StartupAdminConsole({
       return;
     }
 
-    const res = await onAllocateStudents({
-      teacherId: effectiveAllocTeacher,
-      count,
-      studentPassword: allocPassword || undefined,
-      labelPrefix: allocPrefix || undefined,
-    });
-    if (!res.ok) {
-      playSound('error');
-      setAllocFeedback({ ok: false, text: res.error });
-      return;
-    }
+    setAllocBusy(true);
+    try {
+      const res = await onAllocateStudents({
+        teacherId: effectiveAllocTeacher,
+        count,
+        studentPassword: allocPassword || undefined,
+        labelPrefix: allocPrefix || undefined,
+      });
+      if (!res.ok) {
+        if (res.partialReceipts && res.partialReceipts.length > 0) {
+          setReceipts((prev) => [...res.partialReceipts!, ...prev]);
+        }
+        playSound('error');
+        setAllocFeedback({ ok: false, text: res.error });
+        return;
+      }
 
-    playSound('success');
-    setReceipts((prev) => [...res.receipts, ...prev]);
-    setAllocPrefix('');
-    setAllocPassword('');
-    setAllocFeedback({
-      ok: true,
-      text: `Allocated ${res.receipts.length} Student ID(s) directly to ${effectiveAllocTeacher}.`,
-    });
+      playSound('success');
+      setReceipts((prev) => [...res.receipts, ...prev]);
+      setAllocPrefix('');
+      setAllocPassword('');
+      setAllocFeedback({
+        ok: true,
+        text: `Allocated ${res.receipts.length} Student ID(s) directly to ${effectiveAllocTeacher}.`,
+      });
+    } catch {
+      playSound('error');
+      setAllocFeedback({ ok: false, text: 'Could not allocate Student IDs right now. Check your connection and retry.' });
+    } finally {
+      setAllocBusy(false);
+    }
+  };
+
+  const handleRevokeAction = async (credentialId: string) => {
+    if (revokeBusyId) return;
+    const normId = normalizeAccessId(credentialId);
+    setRevokeBusyId(normId);
+    try {
+      const res = await onRevokeCredential(normId);
+      if (res && !res.ok) {
+        playSound('error');
+        setDirectoryNotice({
+          ok: false,
+          text: res.error ?? `Could not revoke account ${normId}.`,
+        });
+        return;
+      }
+      playSound('success');
+      if (resetTargetId === normId) {
+        setResetTargetId(null);
+        setResetPwDraft('');
+      }
+      if (renameTargetId === normId) {
+        setRenameTargetId(null);
+      }
+      setDirectoryNotice({
+        ok: true,
+        text: `Revoked account ${normId}.`,
+      });
+    } catch {
+      playSound('error');
+      setDirectoryNotice({
+        ok: false,
+        text: `Could not revoke account ${normId}. Check your connection and retry.`,
+      });
+    } finally {
+      setRevokeBusyId(null);
+    }
+  };
+
+  const handleRenameAction = async (credentialId: string) => {
+    if (renameBusyId) return;
+    const normId = normalizeAccessId(credentialId);
+    setRenameBusyId(normId);
+    try {
+      const res = await onUpdateLabel(normId, renameDraft);
+      if (!res.ok) {
+        playSound('error');
+        setDirectoryNotice({ ok: false, text: res.error ?? 'Could not update name.' });
+        return;
+      }
+      playSound('success');
+      setRenameTargetId(null);
+      setDirectoryNotice({
+        ok: true,
+        text: `Updated display name for ${normId}.`,
+      });
+    } catch {
+      playSound('error');
+      setDirectoryNotice({ ok: false, text: 'Could not update display name. Check your connection and retry.' });
+    } finally {
+      setRenameBusyId(null);
+    }
   };
 
   const handleCopyReceipts = async () => {
@@ -449,8 +546,12 @@ export function StartupAdminConsole({
             )}
 
             <div>
-              <button type="submit" className="btn btn-primary" disabled={institutes.length === 0}>
-                Issue Teacher ID
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={institutes.length === 0 || issueBusy}
+              >
+                {issueBusy ? 'Issuing...' : 'Issue Teacher ID'}
               </button>
             </div>
           </form>
@@ -531,8 +632,12 @@ export function StartupAdminConsole({
           )}
 
           <div>
-            <button type="submit" className="btn btn-primary" disabled={teachers.length === 0}>
-              Allocate Student IDs
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={teachers.length === 0 || allocBusy}
+            >
+              {allocBusy ? 'Allocating...' : 'Allocate Student IDs'}
             </button>
           </div>
         </form>
@@ -673,6 +778,7 @@ export function StartupAdminConsole({
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
+                                  disabled={resetBusy || renameBusyId !== null}
                                   onClick={() => {
                                     setRenameTargetId((prev) => (prev === teacher.id ? null : teacher.id));
                                     setRenameDraft(teacher.label);
@@ -684,6 +790,7 @@ export function StartupAdminConsole({
                                 <button
                                   type="button"
                                   className="btn btn-secondary btn-sm"
+                                  disabled={resetBusy || renameBusyId !== null}
                                   onClick={() => {
                                     setResetTargetId((prev) => (prev === teacher.id ? null : teacher.id));
                                     setResetPwDraft('');
@@ -692,21 +799,20 @@ export function StartupAdminConsole({
                                 >
                                   Reset Password
                                 </button>
-                                {!teacher.isDemo && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={() => {
-                                      onRevokeCredential(teacher.id);
-                                      setDirectoryNotice({
-                                        ok: true,
-                                        text: `Revoked account ${teacher.id}.`,
-                                      });
-                                    }}
-                                  >
-                                    Revoke
-                                  </button>
-                                )}
+                                {!teacher.isDemo &&
+                                  teacher.role !== 'admin' &&
+                                  normalizeAccessId(teacher.id) !== normalizedSessionId && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      disabled={revokeBusyId !== null || resetBusy}
+                                      onClick={() => void handleRevokeAction(teacher.id)}
+                                    >
+                                      {revokeBusyId === normalizeAccessId(teacher.id)
+                                        ? 'Revoking...'
+                                        : 'Revoke'}
+                                    </button>
+                                  )}
                               </div>
                             </div>
 
@@ -726,20 +832,12 @@ export function StartupAdminConsole({
                                 <button
                                   type="button"
                                   className="btn btn-primary btn-sm"
-                                  onClick={() => {
-                                    const res = onUpdateLabel(teacher.id, renameDraft);
-                                    if (!res.ok) {
-                                      setDirectoryNotice({ ok: false, text: res.error ?? 'Could not update name.' });
-                                      return;
-                                    }
-                                    setRenameTargetId(null);
-                                    setDirectoryNotice({
-                                      ok: true,
-                                      text: `Updated display name for ${teacher.id}.`,
-                                    });
-                                  }}
+                                  disabled={renameBusyId !== null}
+                                  onClick={() => void handleRenameAction(teacher.id)}
                                 >
-                                  Save Name
+                                  {renameBusyId === normalizeAccessId(teacher.id)
+                                    ? 'Saving...'
+                                    : 'Save Name'}
                                 </button>
                               </div>
                             )}
@@ -764,25 +862,31 @@ export function StartupAdminConsole({
                                   className="btn btn-primary btn-sm"
                                   disabled={resetBusy}
                                   onClick={async () => {
+                                    if (resetBusy) return;
                                     setResetBusy(true);
                                     try {
                                       const res = await onResetPassword(teacher.id, resetPwDraft);
                                       if (!res.ok) {
+                                        playSound('error');
                                         setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
                                         return;
                                       }
+                                      playSound('success');
                                       setDirectoryNotice({
                                         ok: true,
                                         text: `Password updated for ${teacher.id} ("${resetPwDraft}").`,
                                       });
                                       setResetTargetId(null);
                                       setResetPwDraft('');
+                                    } catch {
+                                      playSound('error');
+                                      setDirectoryNotice({ ok: false, text: 'Could not reset password right now. Check your connection and retry.' });
                                     } finally {
                                       setResetBusy(false);
                                     }
                                   }}
                                 >
-                                  Save Password
+                                  {resetBusy ? 'Saving...' : 'Save Password'}
                                 </button>
                               </div>
                             )}
@@ -811,6 +915,7 @@ export function StartupAdminConsole({
                                         <button
                                           type="button"
                                           className="btn btn-secondary btn-sm"
+                                          disabled={resetBusy || renameBusyId !== null}
                                           onClick={() => {
                                             setRenameTargetId((prev) => (prev === stu.id ? null : stu.id));
                                             setRenameDraft(stu.label);
@@ -822,6 +927,7 @@ export function StartupAdminConsole({
                                         <button
                                           type="button"
                                           className="btn btn-secondary btn-sm"
+                                          disabled={resetBusy || renameBusyId !== null}
                                           onClick={() => {
                                             setResetTargetId((prev) => (prev === stu.id ? null : stu.id));
                                             setResetPwDraft('');
@@ -830,21 +936,20 @@ export function StartupAdminConsole({
                                         >
                                           Reset Password
                                         </button>
-                                        {!stu.isDemo && (
-                                          <button
-                                            type="button"
-                                            className="btn btn-secondary btn-sm"
-                                            onClick={() => {
-                                              onRevokeCredential(stu.id);
-                                              setDirectoryNotice({
-                                                ok: true,
-                                                text: `Revoked account ${normalizeAccessId(stu.id)}.`,
-                                              });
-                                            }}
-                                          >
-                                            Revoke
-                                          </button>
-                                        )}
+                                        {!stu.isDemo &&
+                                          stu.role !== 'admin' &&
+                                          normalizeAccessId(stu.id) !== normalizedSessionId && (
+                                            <button
+                                              type="button"
+                                              className="btn btn-secondary btn-sm"
+                                              disabled={revokeBusyId !== null || resetBusy}
+                                              onClick={() => void handleRevokeAction(stu.id)}
+                                            >
+                                              {revokeBusyId === normalizeAccessId(stu.id)
+                                                ? 'Revoking...'
+                                                : 'Revoke'}
+                                            </button>
+                                          )}
                                       </div>
                                     </div>
 
@@ -864,20 +969,12 @@ export function StartupAdminConsole({
                                         <button
                                           type="button"
                                           className="btn btn-primary btn-sm"
-                                          onClick={() => {
-                                            const res = onUpdateLabel(stu.id, renameDraft);
-                                            if (!res.ok) {
-                                              setDirectoryNotice({ ok: false, text: res.error ?? 'Could not update name.' });
-                                              return;
-                                            }
-                                            setRenameTargetId(null);
-                                            setDirectoryNotice({
-                                              ok: true,
-                                              text: `Updated display name for ${stu.id}.`,
-                                            });
-                                          }}
+                                          disabled={renameBusyId !== null}
+                                          onClick={() => void handleRenameAction(stu.id)}
                                         >
-                                          Save Name
+                                          {renameBusyId === normalizeAccessId(stu.id)
+                                            ? 'Saving...'
+                                            : 'Save Name'}
                                         </button>
                                       </div>
                                     )}
@@ -902,25 +999,31 @@ export function StartupAdminConsole({
                                           className="btn btn-primary btn-sm"
                                           disabled={resetBusy}
                                           onClick={async () => {
+                                            if (resetBusy) return;
                                             setResetBusy(true);
                                             try {
                                               const res = await onResetPassword(stu.id, resetPwDraft);
                                               if (!res.ok) {
+                                                playSound('error');
                                                 setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
                                                 return;
                                               }
+                                              playSound('success');
                                               setDirectoryNotice({
                                                 ok: true,
                                                 text: `Password updated for ${stu.id} ("${resetPwDraft}").`,
                                               });
                                               setResetTargetId(null);
                                               setResetPwDraft('');
+                                            } catch {
+                                              playSound('error');
+                                              setDirectoryNotice({ ok: false, text: 'Could not reset password right now. Check your connection and retry.' });
                                             } finally {
                                               setResetBusy(false);
                                             }
                                           }}
                                         >
-                                          Save Password
+                                          {resetBusy ? 'Saving...' : 'Save Password'}
                                         </button>
                                       </div>
                                     )}

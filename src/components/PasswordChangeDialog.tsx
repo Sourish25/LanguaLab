@@ -49,18 +49,22 @@ export function PasswordChangeDialog({
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const openSeqRef = useRef(0);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
+      openSeqRef.current += 1;
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setErrorMsg(null);
       setSuccessMsg(null);
       setAvatarStatus(null);
+      setPwBusy(false);
+      setAvatarBusy(false);
       if (!dialog.open) {
         if (typeof dialog.showModal === 'function') {
           dialog.showModal();
@@ -141,11 +145,15 @@ export function PasswordChangeDialog({
       return;
     }
 
+    const activeSeq = openSeqRef.current;
+    const targetId = credential.id;
     setPwBusy(true);
     try {
       const currentValid = isSupabaseConfigured
-        ? await verifyCurrentPasswordViaSupabase(credential.id, currentPassword)
+        ? await verifyCurrentPasswordViaSupabase(targetId, currentPassword)
         : verifyPassword(currentPassword, credential.passwordHash);
+
+      if (activeSeq !== openSeqRef.current) return;
 
       if (!currentValid) {
         playSound('error');
@@ -154,6 +162,7 @@ export function PasswordChangeDialog({
       }
 
       const res = await onUpdatePassword(newPassword);
+      if (activeSeq !== openSeqRef.current) return;
       if (!res.ok) {
         playSound('error');
         setErrorMsg(res.error ?? 'Could not update password.');
@@ -164,28 +173,46 @@ export function PasswordChangeDialog({
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setSuccessMsg(`Password updated for ${credential.id}.`);
+      setSuccessMsg(`Password updated for ${targetId}.`);
+    } catch {
+      if (activeSeq !== openSeqRef.current) return;
+      playSound('error');
+      setErrorMsg('Could not reach the password service right now. Check your connection and retry.');
     } finally {
-      setPwBusy(false);
+      if (activeSeq === openSeqRef.current) {
+        setPwBusy(false);
+      }
     }
   };
 
   const handleAvatarSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || avatarBusy) return;
+    const activeSeq = openSeqRef.current;
     setAvatarBusy(true);
     setAvatarStatus(null);
-    const { url, error } = await uploadProfileAvatar(file);
-    setAvatarBusy(false);
-    if (error || !url) {
+    try {
+      const { url, error } = await uploadProfileAvatar(file);
+      if (error || !url) {
+        if (activeSeq !== openSeqRef.current) return;
+        playSound('error');
+        setAvatarStatus({ ok: false, text: error ?? 'Could not upload avatar.' });
+        return;
+      }
+      onUpdateAvatar?.(url);
+      if (activeSeq !== openSeqRef.current) return;
+      playSound('success');
+      setAvatarStatus({ ok: true, text: 'Profile photo updated.' });
+    } catch {
+      if (activeSeq !== openSeqRef.current) return;
       playSound('error');
-      setAvatarStatus({ ok: false, text: error ?? 'Could not upload avatar.' });
-      return;
+      setAvatarStatus({ ok: false, text: 'Could not upload profile photo. Check your connection and retry.' });
+    } finally {
+      if (activeSeq === openSeqRef.current) {
+        setAvatarBusy(false);
+      }
     }
-    playSound('success');
-    onUpdateAvatar?.(url);
-    setAvatarStatus({ ok: true, text: 'Profile photo updated.' });
   };
 
   const roleLabel =

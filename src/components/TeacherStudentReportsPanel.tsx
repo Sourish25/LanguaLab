@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEMO_TEACHER_ID,
   getStudentsForTeacher,
@@ -52,6 +52,10 @@ export interface TeacherStudentReportsPanelProps {
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
   onSendTeacherAnnouncement: (payload: SendTeacherAnnouncementPayload) => number;
   onRemoveTeacherMessage: (messageId: string) => void;
+  onResetStudentPassword?: (
+    studentId: string,
+    newPassword: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
 
 type DetailSection = AllSkill | 'assignments' | 'live-battle';
@@ -130,6 +134,7 @@ export function TeacherStudentReportsPanel({
   onSendTeacherMessage,
   onSendTeacherAnnouncement,
   onRemoveTeacherMessage,
+  onResetStudentPassword,
 }: TeacherStudentReportsPanelProps) {
   const teacherId = session.accessId ?? DEMO_TEACHER_ID;
   const normTeacherId = normalizeAccessId(teacherId);
@@ -161,6 +166,14 @@ export function TeacherStudentReportsPanel({
     ok: boolean;
     text: string;
   } | null>(null);
+  const [resetOpenStudentId, setResetOpenStudentId] = useState<string | null>(null);
+  const [resetPwDraft, setResetPwDraft] = useState('');
+  const [resetPwBusy, setResetPwBusy] = useState(false);
+  const [resetPwNotice, setResetPwNotice] = useState<
+    Record<string, { ok: boolean; text: string }>
+  >({});
+  const selectedStudentIdRef = useRef<string | null>(null);
+  selectedStudentIdRef.current = selectedStudentId;
 
   useEffect(() => {
     setSelectedStudentId(null);
@@ -172,6 +185,10 @@ export function TeacherStudentReportsPanel({
     setAnnouncementOpen(false);
     setAnnouncementDraft('');
     setAnnouncementNotice(null);
+    setResetOpenStudentId(null);
+    setResetPwDraft('');
+    setResetPwBusy(false);
+    setResetPwNotice({});
   }, [normTeacherId]);
 
   const studentRoster = useMemo(() => {
@@ -380,6 +397,10 @@ export function TeacherStudentReportsPanel({
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
+    setResetOpenStudentId(null);
+    setResetPwDraft('');
+    setResetPwBusy(false);
+    setResetPwNotice({});
     setExportNotice(null);
   };
 
@@ -392,7 +413,102 @@ export function TeacherStudentReportsPanel({
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
+    setResetOpenStudentId(null);
+    setResetPwDraft('');
+    setResetPwBusy(false);
+    setResetPwNotice({});
     setExportNotice(null);
+  };
+
+  const handleToggleResetPassword = (studentId: string) => {
+    if (resetPwBusy) return;
+    playSound('click');
+    setResetPwNotice((prev) => {
+      if (!prev[studentId]) return prev;
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    if (resetOpenStudentId === studentId) {
+      setResetOpenStudentId(null);
+      setResetPwDraft('');
+      return;
+    }
+    setActiveComposerStudentId(null);
+    setResetOpenStudentId(studentId);
+    setResetPwDraft('');
+  };
+
+  const handleSubmitResetPassword = async (
+    event: React.FormEvent,
+    student: StudentExcelExportRow,
+  ) => {
+    event.preventDefault();
+    if (!onResetStudentPassword || resetPwBusy) return;
+    const normTarget = normalizeAccessId(student.studentId);
+    if (!assignedIdSet.has(normTarget) || normTarget === normTeacherId) {
+      playSound('error');
+      setResetPwNotice((prev) => ({
+        ...prev,
+        [normTarget]: {
+          ok: false,
+          text: 'You can only reset passwords for students assigned to you.',
+        },
+      }));
+      return;
+    }
+    if (resetPwDraft.trim().length < 6) {
+      playSound('error');
+      setResetPwNotice((prev) => ({
+        ...prev,
+        [normTarget]: {
+          ok: false,
+          text: 'Password must be at least 6 characters (non-whitespace).',
+        },
+      }));
+      return;
+    }
+
+    setResetPwBusy(true);
+    try {
+      const res = await onResetStudentPassword(normTarget, resetPwDraft);
+      if (selectedStudentIdRef.current !== normTarget) return;
+      if (!res.ok) {
+        playSound('error');
+        setResetPwNotice((prev) => ({
+          ...prev,
+          [normTarget]: {
+            ok: false,
+            text: res.error ?? `Could not reset password for ${normTarget}.`,
+          },
+        }));
+        return;
+      }
+      playSound('success');
+      setResetPwDraft('');
+      setResetOpenStudentId(null);
+      setResetPwNotice((prev) => ({
+        ...prev,
+        [normTarget]: {
+          ok: true,
+          text: `Password updated for ${student.displayName} (${normTarget}).`,
+        },
+      }));
+    } catch {
+      if (selectedStudentIdRef.current !== normTarget) return;
+      playSound('error');
+      setResetPwNotice((prev) => ({
+        ...prev,
+        [normTarget]: {
+          ok: false,
+          text: `Could not reset password for ${normTarget}. Check your connection and retry.`,
+        },
+      }));
+    } finally {
+      if (selectedStudentIdRef.current === normTarget) {
+        setResetPwBusy(false);
+      }
+    }
   };
 
   const handleDownloadExcelForStudents = (
@@ -992,12 +1108,34 @@ export function TeacherStudentReportsPanel({
                 : 'btn-secondary'
             }`}
             aria-expanded={activeComposerStudentId === selectedStudent.studentId}
-            onClick={() => handleOpenComposer(selectedStudent.studentId)}
+            onClick={() => {
+              setResetOpenStudentId(null);
+              handleOpenComposer(selectedStudent.studentId);
+            }}
           >
             {activeComposerStudentId === selectedStudent.studentId
               ? 'Close Remark / Warning'
               : 'Send Remark / Warning'}
           </button>
+          {onResetStudentPassword &&
+            assignedIdSet.has(normalizeAccessId(selectedStudent.studentId)) &&
+            normalizeAccessId(selectedStudent.studentId) !== normTeacherId && (
+              <button
+                type="button"
+                className={`btn btn-sm ${
+                  resetOpenStudentId === selectedStudent.studentId
+                    ? 'btn-primary'
+                    : 'btn-secondary'
+                }`}
+                aria-expanded={resetOpenStudentId === selectedStudent.studentId}
+                disabled={resetPwBusy}
+                onClick={() => handleToggleResetPassword(selectedStudent.studentId)}
+              >
+                {resetOpenStudentId === selectedStudent.studentId
+                  ? 'Close Password Reset'
+                  : 'Reset Password'}
+              </button>
+            )}
         </div>
       </div>
 
@@ -1133,6 +1271,76 @@ export function TeacherStudentReportsPanel({
             {composerNotice[selectedStudent.studentId].text}
           </p>
         )}
+
+        {resetPwNotice[selectedStudent.studentId] && (
+          <p
+            role="status"
+            className={
+              resetPwNotice[selectedStudent.studentId].ok
+                ? 'alert-inline-pass'
+                : 'alert-inline-error'
+            }
+          >
+            {resetPwNotice[selectedStudent.studentId].text}
+          </p>
+        )}
+
+        {onResetStudentPassword &&
+          resetOpenStudentId === selectedStudent.studentId &&
+          assignedIdSet.has(normalizeAccessId(selectedStudent.studentId)) &&
+          normalizeAccessId(selectedStudent.studentId) !== normTeacherId && (
+            <form
+              onSubmit={(e) => void handleSubmitResetPassword(e, selectedStudent)}
+              data-teacher-editor="true"
+              style={{
+                padding: '12px',
+                borderRadius: 'var(--radius-control)',
+                border: '1px solid var(--border-control)',
+                background: 'var(--bg-card)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div className="field-group">
+                <label htmlFor={`student-reset-pw-${selectedStudent.studentId}`}>
+                  New Password for {selectedStudent.displayName} ({selectedStudent.studentId})
+                </label>
+                <input
+                  id={`student-reset-pw-${selectedStudent.studentId}`}
+                  type="password"
+                  className="field-control"
+                  value={resetPwDraft}
+                  onChange={(e) => setResetPwDraft(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  autoComplete="new-password"
+                  disabled={resetPwBusy}
+                  required
+                />
+              </div>
+              <div className="row-wrap">
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={resetPwBusy}
+                >
+                  {resetPwBusy ? 'Updating...' : 'Save Password'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={resetPwBusy}
+                  onClick={() => {
+                    playSound('click');
+                    setResetOpenStudentId(null);
+                    setResetPwDraft('');
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
 
         {activeComposerStudentId === selectedStudent.studentId && (
           <form

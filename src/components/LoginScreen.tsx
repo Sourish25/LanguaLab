@@ -182,28 +182,40 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
 
     if (isSupabaseConfigured) {
       setIsSigningIn(true);
-      const cloudRes = await signInSupabaseAccessIdWithBootstrap(normalizedId, passwordInput);
-      setIsSigningIn(false);
-      if (!cloudRes.ok) {
-        const nextFailures = failedAttempts + 1;
-        setFailedAttempts(nextFailures);
-        if (nextFailures >= 3) {
-          setGateActive(true);
-          setGateReason('Repeated invalid sign-in attempts detected');
-          setHumanVerified(false);
-          setHoldProgress(0);
+      try {
+        const cloudRes = await signInSupabaseAccessIdWithBootstrap(normalizedId, passwordInput);
+        if (!cloudRes.ok) {
+          const isCredentialFailure = !cloudRes.revoked && !cloudRes.unreachable;
+          if (isCredentialFailure) {
+            const nextFailures = failedAttempts + 1;
+            setFailedAttempts(nextFailures);
+            if (nextFailures >= 3) {
+              setGateActive(true);
+              setGateReason('Repeated invalid sign-in attempts detected');
+              setHumanVerified(false);
+              setHoldProgress(0);
+            }
+          }
+          playSound('error');
+          setErrorState({
+            field: cloudRes.unreachable ? 'security' : 'password',
+            message: cloudRes.error,
+          });
+          return;
         }
+
+        setErrorState(null);
+        playSound('signin');
+        onSignIn(cloudRes.session);
+      } catch {
         playSound('error');
         setErrorState({
-          field: 'password',
-          message: cloudRes.error,
+          field: 'security',
+          message: 'Unable to reach the sign-in service right now. Check your connection and try again.',
         });
-        return;
+      } finally {
+        setIsSigningIn(false);
       }
-
-      setErrorState(null);
-      playSound('signin');
-      onSignIn(cloudRes.session);
       return;
     }
 

@@ -9,6 +9,17 @@ function accessIdToAuthEmail(accessId: string): string {
   return `${slug}@auth.langualab.internal`;
 }
 
+function normalizeAccessId(raw: string): string {
+  return raw.trim().toUpperCase().replace(/\s+/g, '');
+}
+
+function isAlreadyExistsError(message: string, status?: number): boolean {
+  if (status === 422 || status === 409) {
+    return /already|exist|duplicate|registered/i.test(message) || status === 422;
+  }
+  return /already.*registered|already.*exists|duplicate/i.test(message);
+}
+
 interface DemoSeedSpec {
   id: string;
   role: 'admin' | 'teacher' | 'student';
@@ -109,83 +120,203 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
   },
 ];
 
+const DEMO_IDS = DEMO_ACCOUNTS.map((spec) => spec.id);
+const LIST_USERS_PER_PAGE = 200;
+const MAX_LIST_PAGES = 25;
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Method not allowed.' });
+    return res.status(405).json({ ok: false, error: 'Method not allowed.' });
   }
 
   const supabaseUrl = (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '').trim();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
   if (!supabaseUrl || !serviceKey) {
-    return res.status(503).json({ error: 'SUPABASE_SERVICE_ROLE_KEY is not configured.' });
+    return res.status(503).json({
+      ok: false,
+      error: 'SUPABASE_SERVICE_ROLE_KEY is not configured.',
+    });
   }
 
-  const adminClient = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  try {
+    const adminClient = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
-  await adminClient.from('institutes').upsert(
-    {
-      id: '00001',
-      name: 'LanguaLab Flagship Institute',
-      purchased_teacher_seats: 5,
-      purchased_student_seats: 100,
-    },
-    { onConflict: 'id' },
-  );
+    // Fast path: check all 7 demo profiles in a single query.
+    // Never overwrites customized profiles, institutes, or changed passwords.
+    const { data: existingProfiles, error: profilesErr } = await adminClient
+      .from('profiles')
+      .select('access_id')
+      .in('access_id', DEMO_IDS);
 
-  // Idempotent: ONLY creates missing demo accounts. Never overwrites existing passwords.
-  const { data: existingList } = await adminClient.auth.admin.listUsers({ perPage: 200 });
-  const existingByEmail = new Map<string, string>();
-  for (const user of existingList?.users ?? []) {
-    if (user.email) {
-      existingByEmail.set(user.email.toLowerCase(), user.id);
+    if (profilesErr) {
+      return res.status(500).json({ ok: false, error: 'Could not verify demo account profiles.' });
     }
-  }
 
-  let createdCount = 0;
-  for (const spec of DEMO_ACCOUNTS) {
-    const email = accessIdToAuthEmail(spec.id).toLowerCase();
-    let userId = existingByEmail.get(email);
-    if (!userId) {
-      const { data: created, error } = await adminClient.auth.admin.createUser({
-        email,
-        password: spec.password,
-        email_confirm: true,
-        user_metadata: {
+    const existingAccessIds = new Set<string>();
+    for (const row of existingProfiles ?? []) {
+      if (typeof row.access_id === 'string') {
+        existingAccessIds.add(normalizeAccessId(row.access_id));
+      }
+    }
+
+    const missingSpecs = DEMO_ACCOUNTS.filter((spec) => !existingAccessIds.has(normalizeAccessId(spec.id)));
+    if (missingSpecs.length === 0) {
+      return res.status(200).json({ ok: true, createdCount: 0, alreadyReady: true });
+    }
+
+    // Respect explicit accessIds tombstones in workspace_snapshots so revoked non-demo
+    // seeded accounts (TCH-00001-2, STU-00001-1-2, etc.) are never resurrected.
+    const tombstonedAccessIds = new Set<string>();
+    const hasMissingNonDemo = missingSpecs.some((spec) => !spec.isDemo);
+    if (hasMissingNonDemo) {
+      const { data: snapRow } = await adminClient
+        .from('workspace_snapshots')
+        .select('state_json')
+        .eq('institute_id', '00001')
+        .maybeSingle();
+      const rawJson = snapRow?.state_json as
+        | { meta?: { tombstones?: { accessIds?: unknown } } }
+        | null
+        | undefined;
+      const tombList = rawJson?.meta?.tombstones?.accessIds;
+      if (Array.isArray(tombList)) {
+        for (const id of tombList) {
+          if (typeof id === 'string') {
+            tombstonedAccessIds.add(normalizeAccessId(id));
+          }
+        }
+      }
+    }
+
+    const specsToEnsure = missingSpecs.filter(
+      (spec) => spec.isDemo || !tombstonedAccessIds.has(normalizeAccessId(spec.id)),
+    );
+    if (specsToEnsure.length === 0) {
+      return res.status(200).json({ ok: true, createdCount: 0, alreadyReady: true });
+    }
+
+    // Ensure flagship institute exists without overwriting customized name or seat counts.
+    const { error: instErr } = await adminClient.from('institutes').upsert(
+      {
+        id: '00001',
+        name: 'LanguaLab Flagship Institute',
+        purchased_teacher_seats: 5,
+        purchased_student_seats: 100,
+      },
+      { onConflict: 'id', ignoreDuplicates: true },
+    );
+
+    if (instErr) {
+      return res.status(500).json({ ok: false, error: 'Could not initialize default institute.' });
+    }
+
+    // Paginate Auth users only for missing profiles, stopping early once all targets are located.
+    const neededEmails = new Set(specsToEnsure.map((spec) => accessIdToAuthEmail(spec.id).toLowerCase()));
+    const existingByEmail = new Map<string, string>();
+
+    for (let page = 1; page <= MAX_LIST_PAGES && existingByEmail.size < neededEmails.size; page += 1) {
+      const { data: listData, error: listErr } = await adminClient.auth.admin.listUsers({
+        page,
+        perPage: LIST_USERS_PER_PAGE,
+      });
+
+      if (listErr) {
+        return res.status(502).json({ ok: false, error: 'Could not verify existing Auth accounts.' });
+      }
+
+      const users = listData?.users ?? [];
+      for (const user of users) {
+        const email = user.email?.toLowerCase();
+        if (email && neededEmails.has(email)) {
+          existingByEmail.set(email, user.id);
+        }
+      }
+
+      if (users.length < LIST_USERS_PER_PAGE) {
+        break;
+      }
+    }
+
+    let createdCount = 0;
+    let repairedCount = 0;
+    let failedCount = 0;
+
+    for (const spec of specsToEnsure) {
+      const email = accessIdToAuthEmail(spec.id).toLowerCase();
+      let userId = existingByEmail.get(email);
+      let newlyCreated = false;
+
+      if (!userId) {
+        const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
+          email,
+          password: spec.password,
+          email_confirm: true,
+          user_metadata: {
+            access_id: spec.id,
+            role: spec.role,
+            display_name: spec.label,
+          },
+        });
+
+        if (createErr || !created.user) {
+          if (createErr && !isAlreadyExistsError(createErr.message, createErr.status)) {
+            failedCount += 1;
+          }
+          continue;
+        }
+
+        userId = created.user.id;
+        newlyCreated = true;
+      }
+
+      // Insert missing profile without overwriting customized display_name/avatar_url.
+      const { error: upsertErr } = await adminClient.from('profiles').upsert(
+        {
+          user_id: userId,
           access_id: spec.id,
           role: spec.role,
+          institute_id: spec.instituteId,
+          teacher_code: spec.teacherCode,
+          student_code: spec.studentCode,
+          assigned_teacher_id: spec.assignedTeacherId,
+          student_seat_limit: spec.studentSeatLimit,
           display_name: spec.label,
+          is_demo: spec.isDemo,
         },
-      });
-      if (error || !created.user) {
+        { onConflict: 'access_id', ignoreDuplicates: true },
+      );
+
+      if (upsertErr) {
+        if (newlyCreated) {
+          await adminClient.auth.admin.deleteUser(userId).catch(() => undefined);
+        }
+        failedCount += 1;
         continue;
       }
-      userId = created.user.id;
-      createdCount += 1;
+
+      if (newlyCreated) {
+        createdCount += 1;
+      } else {
+        repairedCount += 1;
+      }
     }
 
-    // Ensure profile row exists without overwriting customized display_name/avatar_url.
-    await adminClient.from('profiles').upsert(
-      {
-        user_id: userId,
-        access_id: spec.id,
-        role: spec.role,
-        institute_id: spec.instituteId,
-        teacher_code: spec.teacherCode,
-        student_code: spec.studentCode,
-        assigned_teacher_id: spec.assignedTeacherId,
-        student_seat_limit: spec.studentSeatLimit,
-        display_name: spec.label,
-        is_demo: spec.isDemo,
-      },
-      { onConflict: 'access_id', ignoreDuplicates: true },
-    );
-  }
+    if (createdCount === 0 && repairedCount === 0 && failedCount > 0) {
+      return res.status(502).json({ ok: false, error: 'Could not seed missing demo accounts.' });
+    }
 
-  return res.status(200).json({ ok: true, createdCount });
+    return res.status(200).json({
+      ok: true,
+      createdCount,
+      ...(repairedCount > 0 ? { repairedCount } : {}),
+    });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Could not bootstrap demo accounts.' });
+  }
 }
