@@ -8132,3 +8132,413 @@ body.is-dragging-letter * {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================================================
+   Mobile / Phone Responsiveness Polish (<= 768px)
+   Desktop layout remains completely unchanged.
+   ================================================== */
+
+@media (max-width: 768px) {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /* Snappier touch taps on buttons and interactive pills */
+  button,
+  .btn,
+  .nav-tab-btn,
+  .mcq-option-label,
+  .battle-skill-card,
+  .rp-scenario-card,
+  .rp-role-card {
+    touch-action: manipulation;
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing form fields */
+  input:not([type='radio']):not([type='checkbox']),
+  select,
+  textarea,
+  .field-control,
+  .text-input,
+  .search-pill-input {
+    font-size: 16px !important;
+  }
+
+  /* Safe-area padding for notched phones */
+  .app-shell,
+  .login-shell {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Leave room at bottom so fixed About Us / Contact Support never cover content */
+  .main-container {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .site-corner-layer {
+    padding: 0 max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .toast-stack {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  /* Keep header compact: single-row horizontally scrollable nav pill bar */
+  .header-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .header-left-cluster {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .brand-lockup {
+    align-self: flex-start;
+  }
+
+  .nav-tabs,
+  .tablist-bar {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px 2px 4px;
+  }
+
+  .nav-tabs::-webkit-scrollbar,
+  .tablist-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-tab-btn,
+  .nav-pill-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-block-size: 38px;
+    padding: 0 12px;
+    font-size: 0.82rem;
+  }
+
+  .header-controls {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 8px; /* Keeps top-right avatar rank crown unclipped */
+    flex-wrap: nowrap;
+  }
+
+  .profile-chip {
+    margin-right: auto;
+    min-width: 0;
+  }
+
+  .profile-meta {
+    min-width: 0;
+    align-items: flex-end;
+  }
+
+  .profile-name,
+  .profile-handle {
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .signout-btn {
+    min-block-size: 38px;
+    padding: 0 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .search-pill-wrap {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+
+  .search-pill-wrap.is-open {
+    width: 100%;
+  }
+
+  .search-pill-wrap.is-open .search-pill-input {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  /* Compact workspace rail on mobile */
+  .workspace-rail {
+    gap: 8px;
+    padding: 0 0 6px;
+  }
+
+  .rail-icon-btn,
+  .rail-plus-btn {
+    min-inline-size: 38px;
+    min-block-size: 38px;
+  }
+
+  /* Smooth scrolling data tables */
+  .data-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 10px 11px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+
+  /* Clean mobile modals/dialogs */
+  dialog.modal-dialog,
+  dialog.modal-dialog.profile-dialog,
+  .about-modal-dialog {
+    width: calc(100dvw - 20px);
+    max-width: calc(100dvw - 20px);
+    max-height: calc(100dvh - 28px);
+    padding: 18px 16px;
+    border-radius: 14px;
+    overflow-y: auto;
+  }
+
+  dialog.modal-dialog.profile-dialog {
+    padding: 0;
+  }
+
+  .profile-hero {
+    padding: 18px 16px;
+    flex-wrap: wrap;
+  }
+
+  /* Section headers & action rows */
+  .page-header-row,
+  .section-heading-row {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .page-header-row h1,
+  .section-heading-row h1,
+  .page-title {
+    font-size: clamp(1.5rem, 6.2vw, 2rem);
+    line-height: 1.08;
+  }
+
+  /* Live Battle / Role Play / Debates mobile comfort */
+  .battle-hub-switcher,
+  .battle-skill-grid,
+  .battle-mode-grid,
+  .rp-scenario-grid,
+  .rp-role-grid,
+  .battle-arena-layout.has-passage,
+  .battle-review-answers,
+  .debate-scorecard-grid,
+  .teacher-live-split-grid,
+  .wotd-phonetics-row,
+  .wotd-rel-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .battle-hub-tab {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .battle-waiting-card {
+    padding: 24px 18px;
+    margin: 12px auto;
+  }
+
+  .battle-share-code-box {
+    font-size: clamp(1.5rem, 7.5vw, 2.25rem);
+    letter-spacing: 0.12em;
+    padding: 14px 16px;
+    max-width: 100%;
+    word-break: break-all;
+  }
+
+  .battle-vs-bar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .battle-center-meta {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
+    order: -1;
+  }
+
+  .battle-scoreboard-final {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .battle-question-card,
+  .battle-passage-card,
+  .battle-skill-panel,
+  .battle-mode-card,
+  .battle-history-panel,
+  .battle-review-panel,
+  .rp-booth-card,
+  .wotd-card {
+    padding: 16px;
+  }
+
+  .battle-question-prompt {
+    font-size: 1.04rem;
+  }
+
+  .battle-mcq-option {
+    padding: 12px;
+    gap: 10px;
+    min-block-size: 50px;
+  }
+
+  .battle-option-text {
+    font-size: 0.94rem;
+  }
+
+  .rp-transcript {
+    max-height: 290px;
+    padding: 10px;
+  }
+
+  .rp-bubble {
+    max-width: 96%;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+
+  /* Word of the Day mobile polish */
+  .wotd-word {
+    font-size: clamp(1.7rem, 8vw, 2.25rem);
+  }
+
+  .wotd-meaning {
+    font-size: 0.96rem;
+  }
+
+  /* Student idle screen mobile fit */
+  .idle-session-card {
+    width: calc(100vw - 24px);
+    max-width: 420px;
+    padding: 22px 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Hide tagline under logo on very small phones to keep top clean */
+  .brand-sub {
+    display: none;
+  }
+
+  .brand-title {
+    font-size: 1.08rem;
+  }
+
+  .brand-disc svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .profile-meta {
+    display: none;
+  }
+
+  .profile-chip {
+    margin-right: 0;
+  }
+
+  .header-controls {
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Stack footer action rows cleanly with full-width tap targets */
+  .battle-question-footer,
+  .battle-waiting-actions,
+  .battle-code-actions,
+  .dialog-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .battle-next-cluster {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .battle-question-footer .btn,
+  .battle-waiting-actions .btn,
+  .battle-code-actions .btn,
+  .dialog-actions .btn,
+  .battle-join-form .btn {
+    width: 100%;
+    justify-content: center;
+    min-block-size: 44px;
+  }
+
+  .battle-join-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .battle-code-input {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .site-corner-btn {
+    padding: 0 10px;
+    font-size: 0.74rem;
+    min-block-size: 34px;
+  }
+
+  .teacher-questions-quick-actions {
+    width: 100%;
+  }
+
+  .teacher-questions-quick-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .debate-scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .greek-avatar-stack {
+    margin-bottom: 6px;
+  }
+
+  .greek-athlete-name {
+    font-size: 1.02rem;
+  }
+
+  .login-topbar {
+    gap: 8px;
+  }
+}
