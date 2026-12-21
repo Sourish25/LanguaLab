@@ -11,7 +11,10 @@ import { LiveBattleView } from './components/LiveBattleView';
 import { LoginLettersBackdrop } from './components/LoginLettersBackdrop';
 import { LoginScreen } from './components/LoginScreen';
 import { MistakesView } from './components/MistakesView';
-import { PasswordChangeDialog } from './components/PasswordChangeDialog';
+import {
+  PasswordChangeDialog,
+  type StudentTopicOverviewItem,
+} from './components/PasswordChangeDialog';
 import { PracticeAgainView } from './components/PracticeAgainView';
 import { QuickAnnouncementDialog } from './components/QuickAnnouncementDialog';
 import { SiteCornerControls } from './components/SiteCornerControls';
@@ -32,6 +35,7 @@ import {
   issueTeacherInState,
   markAllTeacherMessagesRead,
   markTeacherMessageRead,
+  publishAssignmentResults,
   recordAssessmentSubmission,
   recordLiveArenaSession,
   recordLiveBattle,
@@ -79,6 +83,7 @@ import {
   SKILL_META,
 } from './domain/levels';
 import { formatDueDateLabel, getLiveAssignmentWindow } from './domain/time';
+import { getQuestionTopic } from './domain/topics';
 import {
   buildProgressiveCustomAssessment,
   buildProgressiveSkillAssessment,
@@ -856,6 +861,139 @@ export function App() {
     [state, session?.role, session?.accessId],
   );
 
+  const unpublishedLiveAssignmentIds = useMemo(
+    () =>
+      new Set(
+        state.assignments
+          .filter((a) => Boolean(a.liveSchedule) && !a.resultsPublishedAt)
+          .map((a) => a.id),
+      ),
+    [state.assignments],
+  );
+
+  const studentVisibleMistakes = useMemo(
+    () =>
+      session?.role === 'student'
+        ? studentScopedState.mistakes.filter(
+            (m) => !unpublishedLiveAssignmentIds.has(m.assignmentId),
+          )
+        : studentScopedState.mistakes,
+    [session?.role, studentScopedState.mistakes, unpublishedLiveAssignmentIds],
+  );
+
+  const studentTopicOverview = useMemo<StudentTopicOverviewItem[]>(() => {
+    if (session?.role !== 'student') return [];
+    const byKey = new Map<
+      string,
+      { skill: ActiveSkill; topic: string; answeredIds: Set<string>; correctIds: Set<string>; mistakeCount: number }
+    >();
+    const questionById = new Map(state.bank.map((q) => [q.id, q]));
+    const skills: ActiveSkill[] = ['grammar', 'vocabulary', 'listening', 'reading'];
+
+    // Include correct/answered questions from student attempts, skipping unpublished live assignments
+    const visibleQuestionIds = new Set<string>();
+    const unpublishedLiveQuestionIds = new Set<string>();
+    for (const att of studentScopedState.attempts) {
+      if (unpublishedLiveAssignmentIds.has(att.assignmentId)) {
+        for (const detail of att.questionDetails ?? []) {
+          unpublishedLiveQuestionIds.add(detail.questionId);
+        }
+        continue;
+      }
+      for (const detail of att.questionDetails ?? []) {
+        visibleQuestionIds.add(detail.questionId);
+        const topic = detail.topic || 'General';
+        const key = `${detail.skill}::${topic.toLowerCase()}`;
+        const bucket = byKey.get(key) ?? {
+          skill: detail.skill,
+          topic,
+          answeredIds: new Set<string>(),
+          correctIds: new Set<string>(),
+          mistakeCount: 0,
+        };
+        bucket.answeredIds.add(detail.questionId);
+        if (detail.isCorrect) bucket.correctIds.add(detail.questionId);
+        byKey.set(key, bucket);
+      }
+    }
+
+    // Include skillStats progress for any questions not already covered by questionDetails,
+    // excluding questions that only appeared in unpublished live assignments
+    for (const sk of skills) {
+      const stats = studentScopedState.skillStats[sk];
+      if (!stats) continue;
+      const correctSet = new Set(stats.correctIds);
+      for (const qId of stats.answeredIds) {
+        if (unpublishedLiveQuestionIds.has(qId) && !visibleQuestionIds.has(qId)) continue;
+        const q = questionById.get(qId);
+        if (!q) continue;
+        const topic = getQuestionTopic(q);
+        const key = `${sk}::${topic.toLowerCase()}`;
+        if (!byKey.has(key)) {
+          byKey.set(key, {
+            skill: sk,
+            topic,
+            answeredIds: new Set<string>([qId]),
+            correctIds: correctSet.has(qId) ? new Set<string>([qId]) : new Set<string>(),
+            mistakeCount: 0,
+          });
+        } else {
+          const bucket = byKey.get(key)!;
+          if (!bucket.answeredIds.has(qId)) {
+            bucket.answeredIds.add(qId);
+            if (correctSet.has(qId)) bucket.correctIds.add(qId);
+          }
+        }
+      }
+    }
+
+    // Overlay visible unresolved mistakes (unpublished live assignments excluded)
+    for (const m of studentVisibleMistakes) {
+      if (m.status !== 'unresolved') continue;
+      const topic = m.topic || 'General';
+      const key = `${m.skill}::${topic.toLowerCase()}`;
+      const bucket = byKey.get(key) ?? {
+        skill: m.skill,
+        topic,
+        answeredIds: new Set<string>(),
+        correctIds: new Set<string>(),
+        mistakeCount: 0,
+      };
+      bucket.mistakeCount += 1;
+      byKey.set(key, bucket);
+    }
+
+    const items: StudentTopicOverviewItem[] = [];
+    for (const bucket of byKey.values()) {
+      const answeredCount = bucket.answeredIds.size;
+      const correctCount = bucket.correctIds.size;
+      const hasUnresolvedMistake = bucket.mistakeCount > 0;
+      const isWeak = hasUnresolvedMistake || (answeredCount > 0 && correctCount < answeredCount);
+      if (!isWeak && correctCount === 0) continue;
+      items.push({
+        skill: bucket.skill,
+        topic: bucket.topic,
+        correctCount,
+        answeredCount: Math.max(answeredCount, bucket.mistakeCount),
+        mistakeCount: bucket.mistakeCount,
+        status: isWeak ? 'needs-attention' : 'mastered',
+      });
+    }
+
+    return items.sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'needs-attention' ? -1 : 1;
+      if (a.skill !== b.skill) return a.skill.localeCompare(b.skill);
+      return a.topic.localeCompare(b.topic);
+    });
+  }, [
+    session?.role,
+    state.bank,
+    studentScopedState.attempts,
+    studentScopedState.skillStats,
+    studentVisibleMistakes,
+    unpublishedLiveAssignmentIds,
+  ]);
+
   const assignmentStatuses = useMemo(
     () =>
       computeAssignmentStatuses(
@@ -866,8 +1004,8 @@ export function App() {
     [studentScopedState.assignments, studentScopedState.attempts, studentScopedState.mistakes],
   );
   const unresolvedMistakes = useMemo(
-    () => studentScopedState.mistakes.filter((m) => m.status === 'unresolved'),
-    [studentScopedState.mistakes],
+    () => studentVisibleMistakes.filter((m) => m.status === 'unresolved'),
+    [studentVisibleMistakes],
   );
   const studentTeacherMessages = useMemo(() => {
     if (session?.role !== 'student' || !session.accessId) return [];
@@ -1144,6 +1282,7 @@ export function App() {
     const scoped = scopeStateForStudent(stateRef.current, sessionRef.current?.accessId);
     const matching = scoped.mistakes.filter((m) => {
       if (m.status !== 'unresolved') return false;
+      if (unpublishedLiveAssignmentIds.has(m.assignmentId)) return false;
       if (filter?.assignmentId && m.assignmentId !== filter.assignmentId) return false;
       if (filter?.sectionNumber && m.sectionNumber !== filter.sectionNumber) return false;
       if (filter?.skill && m.skill !== filter.skill) return false;
@@ -1268,6 +1407,10 @@ export function App() {
 
   const handleDeleteAssignment = (assignmentId: string) => {
     updateState((prev) => removeAssignment(prev, assignmentId), { immediate: true });
+  };
+
+  const handlePublishAssignmentResults = (assignmentId: string) => {
+    updateState((prev) => publishAssignmentResults(prev, assignmentId), { immediate: true });
   };
 
   const handleUpdateAssignmentDueDate = (assignmentId: string, dueDate?: string) => {
@@ -1925,6 +2068,7 @@ export function App() {
               onUpsertTopicMaterial={handleUpsertTopicMaterial}
               onAddTopicQuestionSet={handleAddTopicQuestionSet}
               onPublishAssignment={handlePublishAssignment}
+              onPublishAssignmentResults={handlePublishAssignmentResults}
               onDeleteAssignment={handleDeleteAssignment}
               onUpdateAssignmentDueDate={handleUpdateAssignmentDueDate}
               onUpsertProgressionDeadline={handleUpsertProgressionDeadline}
@@ -2033,7 +2177,7 @@ export function App() {
             />
           ) : studentTab === 'mistakes' ? (
             <MistakesView
-              mistakes={studentScopedState.mistakes}
+              mistakes={studentVisibleMistakes}
               bank={studentScopedState.bank}
               topicMaterials={studentScopedState.topicMaterials}
               skillCards={computeAllSkillCards(studentScopedState)}
@@ -2045,7 +2189,7 @@ export function App() {
             />
           ) : studentTab === 'practice-again' ? (
             <PracticeAgainView
-              mistakes={studentScopedState.mistakes}
+              mistakes={studentVisibleMistakes}
               searchQuery={searchQuery}
               onRetrySingleMistake={handleRetrySingleMistake}
               onStartPracticeQuiz={(filtered) =>
@@ -2307,6 +2451,7 @@ export function App() {
         credential={activeCredential}
         instituteName={activeInstituteName}
         allowPasswordChange={!isAssessmentInProgress}
+        studentOverview={session.role === 'student' ? studentTopicOverview : undefined}
         onUpdatePassword={(newPw) =>
           activeCredential
             ? handleResetCredentialPassword(activeCredential.id, newPw)

@@ -199,6 +199,7 @@ export interface Assignment {
   topic?: string;
   dueDate?: string;
   liveSchedule?: LiveSchedule;
+  resultsPublishedAt?: string;
   skills: AllSkill[];
   sections: SectionPlan[];
   customQuestions?: Question[];

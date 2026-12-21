@@ -569,6 +569,21 @@ export function updateAssignmentDueDate(
   return changed ? { ...state, assignments: nextAssignments } : state;
 }
 
+export function publishAssignmentResults(
+  state: LanguaLabState,
+  assignmentId: string,
+): LanguaLabState {
+  const now = new Date().toISOString();
+  let changed = false;
+  const nextAssignments = state.assignments.map((a) => {
+    if (a.id !== assignmentId) return a;
+    if (a.resultsPublishedAt) return a;
+    changed = true;
+    return { ...a, resultsPublishedAt: now };
+  });
+  return changed ? { ...state, assignments: nextAssignments } : state;
+}
+
 export function upsertProgressionDeadline(
   state: LanguaLabState,
   payload: {

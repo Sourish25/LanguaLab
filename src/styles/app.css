@@ -8542,3 +8542,81 @@ body.is-dragging-letter * {
     gap: 8px;
   }
 }
+
+/* Student Profile Overview Tab (Flat Obsidian) */
+.profile-tab-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-overview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: #101010;
+}
+
+.profile-overview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-overview-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.profile-overview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: #141414;
+}
+
+.profile-overview-row-main,
+.profile-overview-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-overview-skill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-control);
+  color: var(--text-muted);
+}
+
+.profile-overview-empty {
+  padding: 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+  background: #141414;
+  text-align: center;
+}

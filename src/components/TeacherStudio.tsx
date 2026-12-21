@@ -76,6 +76,7 @@ export interface TeacherStudioProps {
   onUpsertTopicMaterial: (material: TopicMaterial) => void;
   onAddTopicQuestionSet: (payload: { material?: TopicMaterial; questions: Question[] }) => void;
   onPublishAssignment: (assignment: Assignment) => void;
+  onPublishAssignmentResults?: (assignmentId: string) => void;
   onDeleteAssignment: (assignmentId: string) => void;
   onUpdateAssignmentDueDate: (assignmentId: string, dueDate?: string) => void;
   onUpsertProgressionDeadline: (payload: {
@@ -177,6 +178,7 @@ export function TeacherStudio({
   onUpsertTopicMaterial,
   onAddTopicQuestionSet,
   onPublishAssignment,
+  onPublishAssignmentResults,
   onDeleteAssignment,
   onUpdateAssignmentDueDate,
   onUpsertProgressionDeadline,
@@ -2543,6 +2545,15 @@ export function TeacherStudio({
                                           : `Live Ended (${liveWin.durationMinutes} min)`}
                                     </span>
                                   )}
+                                  {a.liveSchedule && (
+                                    <span
+                                      className={`status-tag ${
+                                        a.resultsPublishedAt ? 'status-tag-passed' : 'status-tag-neutral'
+                                      }`}
+                                    >
+                                      {a.resultsPublishedAt ? 'Results Published' : 'Results Hidden'}
+                                    </span>
+                                  )}
                                   {dueLabel ? (
                                     <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
                                       Due: {dueLabel}
@@ -2638,6 +2649,22 @@ export function TeacherStudio({
                                   }}
                                 >
                                   Remove Due Date
+                                </button>
+                              )}
+                              {a.liveSchedule && !a.resultsPublishedAt && onPublishAssignmentResults && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => {
+                                    onPublishAssignmentResults(a.id);
+                                    playSound('success');
+                                    setAssignmentDueNotice((prev) => ({
+                                      ...prev,
+                                      [a.id]: 'Results published. Students can now view their scores, correct answers, and mistakes.',
+                                    }));
+                                  }}
+                                >
+                                  Publish Results
                                 </button>
                               )}
                               <button

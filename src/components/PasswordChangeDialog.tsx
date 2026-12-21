@@ -1,9 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { verifyPassword } from '../domain/accessIds';
 import { playSound } from '../domain/soundFx';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { uploadProfileAvatar, verifyCurrentPasswordViaSupabase } from '../lib/supabaseData';
-import type { AccessCredential, UserSession } from '../types/domain';
+import type { AccessCredential, ActiveSkill, UserSession } from '../types/domain';
+
+export interface StudentTopicOverviewItem {
+  skill: ActiveSkill;
+  topic: string;
+  correctCount: number;
+  answeredCount: number;
+  mistakeCount: number;
+  status: 'mastered' | 'needs-attention';
+}
+
+const OVERVIEW_SKILL_LABELS: Record<ActiveSkill, string> = {
+  grammar: 'Grammar',
+  vocabulary: 'Vocabulary',
+  listening: 'Listening',
+  reading: 'Reading',
+};
 
 export interface PasswordChangeDialogProps {
   open: boolean;
@@ -11,6 +27,7 @@ export interface PasswordChangeDialogProps {
   credential: AccessCredential | null;
   instituteName?: string;
   allowPasswordChange?: boolean;
+  studentOverview?: StudentTopicOverviewItem[];
   onUpdatePassword: (
     newPassword: string,
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
@@ -31,6 +48,7 @@ export function PasswordChangeDialog({
   credential,
   instituteName,
   allowPasswordChange = true,
+  studentOverview = [],
   onUpdatePassword,
   onUpdateAvatar,
   onClose,
@@ -38,6 +56,9 @@ export function PasswordChangeDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
+  const [profileTab, setProfileTab] = useState<'profile' | 'overview'>('profile');
+  const [overviewSkill, setOverviewSkill] = useState<'all' | ActiveSkill>('all');
+  const [overviewStatus, setOverviewStatus] = useState<'all' | 'mastered' | 'needs-attention'>('all');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -65,6 +86,9 @@ export function PasswordChangeDialog({
       setAvatarStatus(null);
       setPwBusy(false);
       setAvatarBusy(false);
+      setProfileTab('profile');
+      setOverviewSkill('all');
+      setOverviewStatus('all');
       if (!dialog.open) {
         if (typeof dialog.showModal === 'function') {
           dialog.showModal();
@@ -230,6 +254,25 @@ export function PasswordChangeDialog({
   const displayName = session?.displayName ?? credential?.label ?? 'LanguaLab User';
   const accessId = credential?.id ?? session?.accessId ?? 'Active Account';
   const initials = getInitials(displayName);
+  const isStudent = session?.role === 'student';
+
+  const masteredTotal = useMemo(
+    () => studentOverview.filter((item) => item.status === 'mastered').length,
+    [studentOverview],
+  );
+  const needsAttentionTotal = useMemo(
+    () => studentOverview.filter((item) => item.status === 'needs-attention').length,
+    [studentOverview],
+  );
+  const filteredOverview = useMemo(
+    () =>
+      studentOverview.filter((item) => {
+        if (overviewSkill !== 'all' && item.skill !== overviewSkill) return false;
+        if (overviewStatus !== 'all' && item.status !== overviewStatus) return false;
+        return true;
+      }),
+    [studentOverview, overviewSkill, overviewStatus],
+  );
 
   return (
     <dialog
@@ -292,6 +335,150 @@ export function PasswordChangeDialog({
       </div>
 
       <div className="profile-body">
+        {isStudent && (
+          <div className="profile-tab-row" role="tablist" aria-label="Student profile sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={profileTab === 'profile'}
+              className={`btn btn-sm ${profileTab === 'profile' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                playSound('click');
+                setProfileTab('profile');
+              }}
+            >
+              Profile
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={profileTab === 'overview'}
+              className={`btn btn-sm ${profileTab === 'overview' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                playSound('click');
+                setProfileTab('overview');
+              }}
+            >
+              Overview
+            </button>
+          </div>
+        )}
+
+        {isStudent && profileTab === 'overview' ? (
+          <section className="profile-overview-card" aria-label="Student topic overview">
+            <div className="profile-overview-summary">
+              <span className="status-tag status-tag-passed">
+                Mastered: {masteredTotal}
+              </span>
+              <span className="status-tag status-tag-blocked">
+                Needs Attention: {needsAttentionTotal}
+              </span>
+            </div>
+
+            <div className="profile-filter-group">
+              <span className="profile-meta-label">Filter by Skill</span>
+              <div className="row-wrap" role="group" aria-label="Filter overview by skill">
+                {(['all', 'grammar', 'vocabulary', 'listening', 'reading'] as const).map((sk) => (
+                  <button
+                    key={sk}
+                    type="button"
+                    className={`btn btn-sm ${overviewSkill === sk ? 'btn-primary' : 'btn-secondary'}`}
+                    aria-pressed={overviewSkill === sk}
+                    onClick={() => {
+                      playSound('select');
+                      setOverviewSkill(sk);
+                    }}
+                  >
+                    {sk === 'all' ? 'All Skills' : OVERVIEW_SKILL_LABELS[sk]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="profile-filter-group">
+              <span className="profile-meta-label">Filter by Status</span>
+              <div className="row-wrap" role="group" aria-label="Filter overview by topic status">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${overviewStatus === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+                  aria-pressed={overviewStatus === 'all'}
+                  onClick={() => {
+                    playSound('select');
+                    setOverviewStatus('all');
+                  }}
+                >
+                  All Topics
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${overviewStatus === 'mastered' ? 'btn-primary' : 'btn-secondary'}`}
+                  aria-pressed={overviewStatus === 'mastered'}
+                  onClick={() => {
+                    playSound('select');
+                    setOverviewStatus('mastered');
+                  }}
+                >
+                  Mastered
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${overviewStatus === 'needs-attention' ? 'btn-primary' : 'btn-secondary'}`}
+                  aria-pressed={overviewStatus === 'needs-attention'}
+                  onClick={() => {
+                    playSound('select');
+                    setOverviewStatus('needs-attention');
+                  }}
+                >
+                  Needs Attention
+                </button>
+              </div>
+            </div>
+
+            {filteredOverview.length === 0 ? (
+              <div className="profile-overview-empty">
+                <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                  {studentOverview.length === 0
+                    ? 'Practice any skill to see your mastered and weak topics here.'
+                    : 'No topics match the selected skill and status filters.'}
+                </p>
+              </div>
+            ) : (
+              <ul className="profile-overview-list" aria-label="Filtered topics">
+                {filteredOverview.map((item) => (
+                  <li key={`${item.skill}::${item.topic}`} className="profile-overview-row">
+                    <div className="profile-overview-row-main">
+                      <span className="profile-overview-skill">
+                        {OVERVIEW_SKILL_LABELS[item.skill]}
+                      </span>
+                      <strong>{item.topic}</strong>
+                    </div>
+                    <div className="profile-overview-row-meta">
+                      <span className="muted-copy" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.76rem' }}>
+                        {item.status === 'needs-attention' && item.mistakeCount > 0
+                          ? `${item.mistakeCount} mistake${item.mistakeCount === 1 ? '' : 's'}`
+                          : `${item.correctCount}/${item.answeredCount} correct`}
+                      </span>
+                      <span
+                        className={`status-tag ${
+                          item.status === 'mastered' ? 'status-tag-passed' : 'status-tag-blocked'
+                        }`}
+                      >
+                        {item.status === 'mastered' ? 'Mastered' : 'Needs Attention'}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="profile-footer">
+              <button type="button" className="btn btn-secondary" onClick={handleClose}>
+                Close
+              </button>
+            </div>
+          </section>
+        ) : (
+          <>
         <ul className="profile-meta-grid" aria-label="Profile details">
           <li className="profile-meta-tile">
             <span className="profile-meta-label">Display Name</span>
@@ -411,6 +598,8 @@ export function PasswordChangeDialog({
               </button>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </dialog>

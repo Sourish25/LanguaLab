@@ -193,6 +193,10 @@ export function AssessmentsView({
               const liveWin = getLiveAssignmentWindow(assignment.liveSchedule, nowMs);
               const liveStartLabel = formatLiveStartLabel(assignment.liveSchedule?.startsAt);
               const liveBlocked = Boolean(liveWin && liveWin.phase !== 'live');
+              const isLiveResultsHidden = Boolean(
+                assignment.liveSchedule && !assignment.resultsPublishedAt,
+              );
+              const hasSubmittedLive = Boolean(isLiveResultsHidden && report?.hasAttempt);
 
               return (
                 <article key={assignment.id} className="assignment-card scroll-reveal">
@@ -231,12 +235,17 @@ export function AssessmentsView({
                             {overdue ? ' (Overdue)' : ''}
                           </span>
                         )}
-                        {hasMcq && report?.status === 'blocked' && (
+                        {hasMcq && hasSubmittedLive && (
+                          <span className="status-tag status-tag-neutral">
+                            Response Recorded
+                          </span>
+                        )}
+                        {hasMcq && !hasSubmittedLive && report?.status === 'blocked' && (
                           <span className="status-tag status-tag-blocked">
                             Pending ({report.blockingMistakes})
                           </span>
                         )}
-                        {hasMcq && report?.status === 'passed' && (
+                        {hasMcq && !hasSubmittedLive && report?.status === 'passed' && (
                           <span className="status-tag status-tag-passed">Passed</span>
                         )}
                         {hasMcq && (!report || report.status === 'not-started') && (
@@ -275,18 +284,20 @@ export function AssessmentsView({
                       <button
                         type="button"
                         className="btn btn-primary"
-                        disabled={liveBlocked}
+                        disabled={liveBlocked || hasSubmittedLive}
                         onClick={() => {
                           if (!checkLiveLaunchAllowed(assignment)) return;
                           playSound('start');
                           onStartAssignment(assignment);
                         }}
                       >
-                        {liveWin?.phase === 'upcoming'
-                          ? `Opens at ${liveStartLabel ?? 'Scheduled Time'}`
-                          : liveWin?.phase === 'ended'
-                            ? 'Live Window Ended'
-                            : 'Start Assignment'}
+                        {hasSubmittedLive
+                          ? 'Response Recorded'
+                          : liveWin?.phase === 'upcoming'
+                            ? `Opens at ${liveStartLabel ?? 'Scheduled Time'}`
+                            : liveWin?.phase === 'ended'
+                              ? 'Live Window Ended'
+                              : 'Start Assignment'}
                       </button>
                     )}
                     {hasWriting && onOpenSkill && (
@@ -317,7 +328,7 @@ export function AssessmentsView({
                         Open Speaking Task
                       </button>
                     )}
-                    {report && report.blockingMistakes > 0 && (
+                    {report && report.blockingMistakes > 0 && !isLiveResultsHidden && (
                       <button
                         type="button"
                         className="btn btn-mistake"
@@ -359,7 +370,12 @@ export function AssessmentsView({
             </div>
           ) : (
             <div className="assignments-stack">
-              {visibleAttemptReports.map(({ attempt, blockingMistakes, status }) => (
+              {visibleAttemptReports.map(({ attempt, blockingMistakes, status }) => {
+                const matchedAssignment = teacherAssignments.find((a) => a.id === attempt.assignmentId);
+                const awaitingPublish = Boolean(
+                  matchedAssignment?.liveSchedule && !matchedAssignment.resultsPublishedAt,
+                );
+                return (
                 <article key={attempt.id} className="assignment-card scroll-reveal">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                     <div
@@ -372,24 +388,37 @@ export function AssessmentsView({
                       }}
                     >
                       <h3 style={{ fontSize: '1.08rem' }}>{attempt.assignmentTitle}</h3>
-                      <span className={`status-tag ${status === 'blocked' ? 'status-tag-blocked' : 'status-tag-passed'}`}>
-                        {status === 'blocked' ? `Pending (${blockingMistakes})` : 'Passed'}
-                      </span>
+                      {awaitingPublish ? (
+                        <span className="status-tag status-tag-neutral">
+                          Response Recorded
+                        </span>
+                      ) : (
+                        <span className={`status-tag ${status === 'blocked' ? 'status-tag-blocked' : 'status-tag-passed'}`}>
+                          {status === 'blocked' ? `Pending (${blockingMistakes})` : 'Passed'}
+                        </span>
+                      )}
                     </div>
-                    <p
-                      className="muted-copy"
-                      style={{
-                        fontSize: '0.86rem',
-                        fontFamily: 'var(--font-mono)',
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      Score: {attempt.correctCount} / {attempt.totalQuestions} (
-                      {Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100)}%)
-                    </p>
+                    {awaitingPublish ? (
+                      <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
+                        Response recorded. Results and mistakes will appear once your teacher publishes them.
+                      </p>
+                    ) : (
+                      <p
+                        className="muted-copy"
+                        style={{
+                          fontSize: '0.86rem',
+                          fontFamily: 'var(--font-mono)',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        Score: {attempt.correctCount} / {attempt.totalQuestions} (
+                        {Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100)}%)
+                      </p>
+                    )}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

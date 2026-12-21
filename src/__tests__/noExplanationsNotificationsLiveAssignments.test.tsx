@@ -422,10 +422,13 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
       vi.advanceTimersByTime(61_000);
     });
 
-    expect(screen.getByRole('heading', { name: /Assessment Summary: Active Live Quiz/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Response Recorded$/i })).toBeInTheDocument();
+    expect(screen.getByTestId('live-response-recorded')).toBeInTheDocument();
+    expect(screen.getByText(/Awaiting Publication/i)).toBeInTheDocument();
     expect(
       screen.getByText(/Live assignment time ended\. Your responses were automatically submitted\./i),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Assessment Summary/i })).not.toBeInTheDocument();
     expectNoEmDashesInUi();
   }, 20000);
 

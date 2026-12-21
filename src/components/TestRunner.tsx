@@ -515,7 +515,11 @@ function AssessmentSessionRunner({
       totalDurationMs,
       integrityFlags,
     });
-    playSound(res.newMistakes.length === 0 ? 'success' : 'click');
+    if (assessment.liveEndsAt) {
+      playSound('click');
+    } else {
+      playSound(res.newMistakes.length === 0 ? 'success' : 'click');
+    }
     setHumanSubmitGateOpen(false);
     setSubmittedResult(res);
   };
@@ -631,6 +635,88 @@ function AssessmentSessionRunner({
 
   if (submittedResult) {
     const { attempt, newMistakes } = submittedResult;
+    const isLivePendingPublish = Boolean(assessment.liveEndsAt);
+
+    if (isLivePendingPublish) {
+      return (
+        <section className="panel-card" aria-labelledby="result-heading" data-testid="live-response-recorded">
+          <div className="section-header-row">
+            <div>
+              <h1 id="result-heading">Response Recorded</h1>
+              <p className="muted-copy">
+                Your answers for {attempt.assignmentTitle} have been saved. Your score, correct answers, and mistakes will be visible once your teacher publishes the results.
+              </p>
+            </div>
+            <span className="status-tag status-tag-neutral">Awaiting Publication</span>
+          </div>
+
+          {liveAutoSubmitted && (
+            <p role="status" className="alert-inline-pass" style={{ marginBottom: '16px' }}>
+              Live assignment time ended. Your responses were automatically submitted.
+            </p>
+          )}
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))',
+              gap: '12px',
+              marginBottom: '20px',
+            }}
+          >
+            <div
+              className="section-pill-row"
+              style={{
+                padding: '14px 16px',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-tile)',
+                background: '#101010',
+              }}
+            >
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Questions Submitted</span>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                  color: 'var(--text-primary)',
+                  fontSize: '1.05rem',
+                }}
+              >
+                {attempt.totalQuestions}
+              </strong>
+            </div>
+            <div
+              className="section-pill-row"
+              style={{
+                padding: '14px 16px',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-tile)',
+                background: '#101010',
+              }}
+            >
+              <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Total Time Taken</span>
+              <strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                  color: 'var(--text-primary)',
+                  fontSize: '1.05rem',
+                }}
+              >
+                {formatTimerClock(attempt.totalDurationMs ?? 0)} ({formatDurationLabel(attempt.totalDurationMs ?? 0)})
+              </strong>
+            </div>
+          </div>
+
+          <div className="row-wrap">
+            <button type="button" className="btn btn-primary" onClick={onExit}>
+              Return to Assignments
+            </button>
+          </div>
+        </section>
+      );
+    }
+
     const totalPending = attempt.sectionSummaries.reduce((acc, s) => acc + s.blockingMistakeCount, 0);
     const scorePercent = Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100);
 
