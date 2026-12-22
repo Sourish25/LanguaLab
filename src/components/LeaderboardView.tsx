@@ -38,6 +38,7 @@ function getInitials(name: string): string {
 }
 
 const ROMAN_RANK: Record<number, string> = { 1: 'I', 2: 'II', 3: 'III' };
+const RANK_ORDINAL: Record<number, string> = { 1: '1ST', 2: '2ND', 3: '3RD' };
 
 export function RankCrown({ rank, size = 'lg' }: { rank: number; size?: 'lg' | 'sm' }) {
   const isSmall = size === 'sm';
@@ -285,30 +286,90 @@ export function LeaderboardView({
                         {entry.currentCorrectStreak} streak
                       </span>
                     </div>
+                    {entry.recentDays.length > 0 && (
+                      <div
+                        className="greek-mini-cadence"
+                        aria-label={`${entry.displayName} 7-day activity`}
+                      >
+                        {entry.recentDays.map((day) => (
+                          <span
+                            key={day.key}
+                            title={`${day.label}: ${day.active ? 'Practiced' : 'No activity'}`}
+                            className={`greek-mini-day${day.active ? ' is-active' : ''}${
+                              day.isToday ? ' is-today' : ''
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className={`greek-column ${rankClass}`} aria-label={`Rank ${entry.rank} podium pillar`}>
                     <div className="greek-abacus" />
+                    <div className="greek-frieze" aria-hidden="true">
+                      <span className="greek-triglyph" />
+                      <span className="greek-triglyph" />
+                      <span className="greek-triglyph" />
+                      <span className="greek-triglyph" />
+                      <span className="greek-triglyph" />
+                    </div>
                     <div className="greek-echinus" />
+                    <div className="greek-annulets" aria-hidden="true">
+                      <span className="greek-annulet" />
+                      <span className="greek-annulet" />
+                    </div>
                     <div className="greek-shaft">
                       <div className="greek-flutes" aria-hidden="true">
                         <span className="greek-flute" />
                         <span className="greek-flute" />
                         <span className="greek-flute" />
                         <span className="greek-flute" />
+                        <span className="greek-flute" />
+                        {entry.rank === 1 && <span className="greek-flute" />}
                       </div>
-                      <span className={`greek-rank-numeral ${rankClass}`}>
-                        {ROMAN_RANK[entry.rank] ?? entry.rank}
+                      <div className={`greek-rank-plaque ${rankClass}`}>
+                        <span className={`greek-rank-numeral ${rankClass}`}>
+                          {ROMAN_RANK[entry.rank] ?? entry.rank}
+                        </span>
+                        <span className="greek-rank-caption">
+                          {RANK_ORDINAL[entry.rank] ?? `#${entry.rank}`}
+                        </span>
+                      </div>
+                      <div className="greek-pillar-metrics" aria-label={`Rank ${entry.rank} key stats`}>
+                        <div className="greek-pillar-metric">
+                          <span className="greek-metric-val">
+                            {entry.accuracyPercent !== null ? `${entry.accuracyPercent}%` : '--'}
+                          </span>
+                          <span className="greek-metric-lbl">ACC</span>
+                        </div>
+                        <span className="greek-metric-divider" aria-hidden="true" />
+                        <div className="greek-pillar-metric">
+                          <span className="greek-metric-val">
+                            {entry.totalCorrect}/{entry.totalAnswered}
+                          </span>
+                          <span className="greek-metric-lbl">SOLVED</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="greek-base-torus" aria-hidden="true" />
+                    <div className="greek-base-step" />
+                    <div className="greek-base-plinth">
+                      <span className="greek-plinth-inscription">
+                        BEST {entry.bestDailyStreakDays}D · {entry.bestCorrectStreak} HIT
                       </span>
                     </div>
-                    <div className="greek-base-step" />
-                    <div className="greek-base-plinth" />
                   </div>
                 </article>
               );
             })}
           </div>
-          <div className="greek-temple-floor" aria-hidden="true" />
+          <div className="greek-temple-step-top" aria-hidden="true" />
+          <div className="greek-temple-floor" aria-hidden="true">
+            <span className="greek-floor-joint" />
+            <span className="greek-floor-joint" />
+            <span className="greek-floor-joint" />
+            <span className="greek-floor-joint" />
+          </div>
         </section>
       )}
 
