@@ -1,0 +1,1159 @@
+/* Mobile UI polish for shell, header, workspace rail, login, corner controls, dialogs, and idle screen (<= 768px / <= 480px / <= 380px). */
+
+@media (max-width: 768px) {
+  /* ==========================================================================
+     0. Shell & Flat Obsidian Surfaces
+     ========================================================================== */
+
+  .app-shell,
+  .login-shell {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    min-block-size: 100dvh;
+    background: #000000;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-right: max(12px, env(safe-area-inset-right));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-bottom: env(safe-area-inset-bottom);
+    gap: 8px;
+    overflow-x: clip;
+    overflow-y: hidden;
+  }
+
+  .main-container {
+    padding: 10px 2px calc(84px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+
+  .toast-stack {
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  /* ==========================================================================
+     1. Header (HeaderNav.tsx)
+     Compact 2-row top bar:
+       Row 1: brand lockup + right controls (bell, avatar+crown, sign out)
+       Row 2: scrollable nav tabs + search pill button (closed)
+              or testing session pill (wraps cleanly without squishing Exit Test)
+       Row 3 (only when search is open): full-width search input bar
+     ========================================================================== */
+
+  .top-header {
+    padding-top: 2px;
+    padding-bottom: 8px;
+    overflow: visible;
+    background-color: #000000;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .top-header.is-scrolled {
+    background-color: #101010;
+    border-bottom-color: rgba(184, 242, 90, 0.32);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .header-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav search';
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+    overflow: visible;
+  }
+
+  .header-inner:has(.testing-session-pill):not(:has(.search-pill-wrap)) {
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav nav';
+  }
+
+  .header-inner:has(.search-pill-wrap.is-open) {
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav nav'
+      'search search search';
+  }
+
+  .header-left-cluster {
+    display: contents;
+  }
+
+  .brand-lockup {
+    grid-area: brand;
+    min-width: 0;
+    min-block-size: 44px;
+    gap: 8px;
+    padding: 0;
+    align-self: center;
+    justify-self: start;
+  }
+
+  .brand-disc {
+    inline-size: 38px;
+    block-size: 38px;
+  }
+
+  .brand-disc svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-lockup:hover .brand-disc,
+  .brand-disc:hover {
+    filter: none;
+    transform: none;
+  }
+
+  .brand-title {
+    font-size: 1.24rem;
+    line-height: 1;
+  }
+
+  .brand-sub {
+    font-size: 0.7rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header-controls {
+    grid-area: controls;
+    justify-self: end;
+    width: auto;
+    margin-left: 0;
+    padding-top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    overflow: visible;
+  }
+
+  .profile-chip {
+    margin-right: 0;
+    gap: 8px;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .profile-meta {
+    align-items: flex-end;
+    min-width: 0;
+  }
+
+  .profile-name,
+  .profile-handle {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .header-controls .avatar-badge-btn {
+    inline-size: 44px;
+    block-size: 44px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    background: #141414;
+    border-color: rgba(255, 255, 255, 0.2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .avatar-badge-btn.has-crown {
+    overflow: visible;
+  }
+
+  .header-avatar-crown {
+    top: -11px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .avatar-badge-btn.is-rank-1 {
+    border-color: #f5c542;
+    box-shadow: none;
+  }
+
+  .avatar-badge-btn.is-rank-2 {
+    border-color: #cbd5e1;
+    box-shadow: none;
+  }
+
+  .avatar-badge-btn.is-rank-3 {
+    border-color: #cd7f32;
+    box-shadow: none;
+  }
+
+  .signout-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding: 0 12px;
+    gap: 6px;
+    background: #141414;
+    border-color: rgba(255, 255, 255, 0.2);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* Row 2: single-row scrollable nav tabs paired with closed search trigger */
+  .nav-tabs {
+    grid-area: nav;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 2px;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px 0;
+  }
+
+  .nav-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-tab-btn,
+  .nav-pill-btn {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    min-block-size: 42px;
+    padding: 0 13px;
+    gap: 6px;
+    font-size: 0.82rem;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--text-muted);
+    white-space: nowrap;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .nav-tab-btn[aria-current='page'],
+  .nav-pill-btn[aria-current='page'] {
+    background: #222222;
+    color: #ffffff;
+    border-color: #b8f25a;
+  }
+
+  .nav-tab-btn .count-chip {
+    padding: 1px 6px;
+    font-size: 0.7rem;
+  }
+
+  /* Testing session pill / Startup Admin badge wraps cleanly without squishing Exit Test */
+  .testing-session-pill {
+    grid-area: nav;
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow: visible;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px 10px;
+    min-block-size: 44px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+
+  .testing-session-pill:has(.btn) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 6px 8px 6px 12px;
+  }
+
+  .testing-session-pill > svg {
+    flex-shrink: 0;
+  }
+
+  .testing-session-pill > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .testing-session-pill .btn {
+    flex: 0 0 auto;
+    min-block-size: 40px;
+    padding: 0 12px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+
+  /* Search pill sits flush beside tabs when closed, wraps full-width onto row 3 when open */
+  .search-pill-wrap {
+    grid-area: search;
+    justify-self: end;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    max-width: 100%;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    align-self: center;
+  }
+
+  .search-pill-btn {
+    inline-size: 42px;
+    block-size: 42px;
+    min-inline-size: 42px;
+    min-block-size: 42px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .search-pill-wrap.is-open {
+    grid-area: search;
+    justify-self: stretch;
+    width: 100%;
+    padding: 2px 4px;
+    background: #141414;
+    border-color: #b8f25a;
+  }
+
+  .search-pill-wrap.is-open .search-pill-input {
+    width: 100%;
+    min-width: 0;
+    min-block-size: 38px;
+    flex: 1 1 auto;
+    font-size: 16px;
+  }
+
+  .search-clear-btn {
+    min-inline-size: 44px;
+    min-block-size: 38px;
+    padding: 0 12px;
+    background: #222222;
+    color: #ffffff;
+  }
+
+  /* ==========================================================================
+     2. Workspace Rail (WorkspaceRail.tsx)
+     Sleek horizontal action strip cleanly separated from scrolling content.
+     ========================================================================== */
+
+  .shell-workspace-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .workspace-rail {
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: #101010;
+    overflow: hidden;
+  }
+
+  .rail-stack {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .rail-icon-btn,
+  .rail-plus-btn {
+    inline-size: 42px;
+    block-size: 42px;
+    min-inline-size: 42px;
+    min-block-size: 42px;
+    background: #141414;
+    border-color: rgba(255, 255, 255, 0.14);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .rail-icon-btn[aria-pressed='true'],
+  .rail-icon-btn.is-active {
+    background: #141414;
+    color: #b8f25a;
+    border-color: #b8f25a;
+  }
+
+  /* ==========================================================================
+     3. Login Screen (LoginScreen.tsx)
+     ========================================================================== */
+
+  .login-letters-backdrop {
+    opacity: 0.5;
+  }
+
+  .login-topbar {
+    gap: 8px;
+    padding-top: 2px;
+  }
+
+  .login-topbar .brand-mark {
+    inline-size: 42px;
+    block-size: 42px;
+  }
+
+  .login-topbar .brand-mark svg {
+    width: 40px;
+    height: 40px;
+  }
+
+  .login-topbar .brand-title {
+    font-size: 1.32rem;
+  }
+
+  .login-topbar .brand-sub {
+    display: block;
+    font-size: 0.74rem;
+    white-space: normal;
+  }
+
+  .login-hero-grid {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    max-width: 100%;
+    padding: 14px 2px calc(102px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: 460px;
+    margin: auto;
+    padding: 24px 18px 20px;
+    border-radius: 16px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    gap: 18px;
+  }
+
+  .login-card h1 {
+    font-size: clamp(1.75rem, 6.5vw, 2.15rem);
+  }
+
+  .login-card .stack-md {
+    gap: 14px;
+  }
+
+  .login-card .field-group label {
+    font-size: 0.9rem;
+  }
+
+  .login-card .field-control {
+    min-block-size: 48px;
+    padding: 11px 13px;
+    font-size: 16px;
+    background: #000000;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+  }
+
+  .login-card .password-input-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: stretch;
+  }
+
+  .login-card .password-toggle-btn {
+    min-inline-size: 76px;
+    min-block-size: 48px;
+    padding: 0 12px;
+    gap: 5px;
+    background: #1e1e1e;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .login-card .btn-primary {
+    min-block-size: 48px;
+    font-size: 0.98rem;
+    width: 100%;
+    background: #b8f25a;
+    color: #000000;
+  }
+
+  .human-gate-card {
+    padding: 13px 14px;
+    gap: 10px;
+    background: #101010;
+    border: 1px solid #ff8a1e;
+    border-radius: 12px;
+  }
+
+  .human-gate-card .row-between {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .human-gate-card .row-between > strong {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.88rem;
+    line-height: 1.25;
+  }
+
+  .human-gate-card .row-between > .status-tag {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    padding: 3px 8px;
+  }
+
+  .human-gate-card .muted-copy {
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .hold-verify-btn {
+    min-block-size: 48px;
+    width: 100%;
+    padding: 8px 14px;
+    font-size: 0.86rem;
+    background: #141414;
+    border: 1px solid #ff8a1e;
+    border-radius: 10px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .forgot-password-note {
+    width: 100%;
+    margin-top: 2px;
+  }
+
+  .forgot-password-note summary {
+    min-block-size: 44px;
+    padding: 6px 2px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .forgot-password-note[open] {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .forgot-password-note p {
+    line-height: 1.5;
+  }
+
+  /* ==========================================================================
+     4. Site Corner Controls (SiteCornerControls.tsx)
+     ========================================================================== */
+
+  .site-corner-layer {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 45;
+    pointer-events: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .site-corner-btn {
+    pointer-events: auto;
+    min-block-size: 42px;
+    padding: 0 13px;
+    gap: 6px;
+    border-radius: 9999px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  /* ==========================================================================
+     5. Modals & Dialogs
+     ConfirmDialog, PasswordChangeDialog (+ Overview tab),
+     QuickAnnouncementDialog, AboutUsView, ContactSupportDialog
+     ========================================================================== */
+
+  dialog.modal-dialog,
+  dialog.modal-dialog.profile-dialog,
+  .about-modal-dialog,
+  .support-modal-dialog {
+    width: calc(100dvw - 16px);
+    max-width: calc(100dvw - 16px);
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin: auto;
+    border-radius: 14px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  dialog.modal-dialog {
+    padding: 18px 16px;
+  }
+
+  dialog.modal-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  dialog.modal-dialog input:not([type='radio']):not([type='checkbox']),
+  dialog.modal-dialog select,
+  dialog.modal-dialog textarea {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 18px;
+  }
+
+  .dialog-actions .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Profile & Announcement dialog */
+  dialog.modal-dialog.profile-dialog {
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog.modal-dialog.profile-dialog:not([open]) {
+    display: none;
+  }
+
+  .profile-hero {
+    flex-shrink: 0;
+    padding: 16px;
+    gap: 10px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    background: #141414;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .profile-hero > div {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  .profile-hero .status-tag {
+    flex-shrink: 0;
+  }
+
+  .profile-avatar {
+    inline-size: 44px;
+    block-size: 44px;
+    border-radius: 12px;
+    background: #1e1e1e;
+    border: 1px solid #b8f25a;
+    color: #b8f25a;
+    box-shadow: none;
+  }
+
+  .profile-avatar-img {
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  .profile-title {
+    font-size: 1.12rem;
+    line-height: 1.15;
+  }
+
+  .profile-subtitle {
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+
+  .profile-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    padding: 14px 16px 18px;
+    gap: 12px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .profile-tab-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .profile-tab-row .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .profile-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .profile-meta-tile {
+    padding: 10px 12px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .profile-security-card {
+    padding: 14px;
+    gap: 12px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  .profile-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 12px;
+  }
+
+  .profile-footer .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Profile Overview tab */
+  .profile-overview-card {
+    padding: 12px;
+    gap: 12px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    min-width: 0;
+  }
+
+  .profile-filter-group .row-wrap {
+    gap: 6px;
+  }
+
+  .profile-filter-group .btn {
+    min-block-size: 40px;
+    padding: 0 11px;
+    font-size: 0.78rem;
+  }
+
+  .profile-overview-list {
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .profile-overview-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    background: #101010;
+    min-width: 0;
+  }
+
+  .profile-overview-row-main {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .profile-overview-row-main strong {
+    overflow-wrap: anywhere;
+    font-size: 0.88rem;
+  }
+
+  .profile-overview-row-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* About Us dialog */
+  .about-modal-inner {
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .about-modal-inner > .row-between {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .about-modal-inner .brand-lockup {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  .about-modal-inner .brand-sub {
+    display: block;
+    font-size: 0.74rem;
+    white-space: normal;
+  }
+
+  .about-hero-title {
+    font-size: 1.55rem;
+  }
+
+  .about-lead {
+    font-size: 0.88rem;
+    line-height: 1.52;
+  }
+
+  .about-highlight-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .about-highlight-card {
+    padding: 12px;
+    background: #141414;
+  }
+
+  .about-highlight-card strong {
+    font-size: 1.25rem;
+  }
+
+  .about-steps-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .about-step-card {
+    padding: 13px 14px;
+    background: #141414;
+  }
+
+  .about-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-top: 12px;
+  }
+
+  .about-modal-footer .row-wrap {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .about-modal-footer .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Contact Support dialog */
+  .support-modal-dialog > .stack-md {
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .support-modal-dialog .row-between {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .support-modal-dialog .row-between > .row-wrap {
+    flex: 1 1 200px;
+    min-width: 0;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+
+  .support-direct-box {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+    background: #141414;
+  }
+
+  .support-direct-box strong {
+    overflow-wrap: anywhere;
+  }
+
+  .support-direct-box .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* ==========================================================================
+     6. Idle Letters Playground (IdleLettersPlayground.tsx)
+     ========================================================================== */
+
+  .idle-playground-shell {
+    background: #000000;
+  }
+
+  .idle-session-overlay {
+    padding:
+      max(14px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      calc(76px + env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+    overflow-y: auto;
+  }
+
+  .idle-session-card {
+    width: calc(100dvw - 24px);
+    max-width: 400px;
+    padding: 22px 18px;
+    border-radius: 16px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    gap: 12px;
+  }
+
+  .idle-session-card h1 {
+    font-size: clamp(1.65rem, 7vw, 2.1rem);
+  }
+
+  .idle-session-card .muted-copy {
+    line-height: 1.5;
+  }
+
+  .idle-session-card > .row-wrap:last-child {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .idle-session-card .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .brand-lockup {
+    gap: 6px;
+  }
+
+  .brand-disc {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+
+  .brand-disc svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .brand-title {
+    font-size: 1.08rem;
+  }
+
+  .top-header .brand-sub {
+    display: none;
+  }
+
+  .header-controls {
+    gap: 6px;
+  }
+
+  .profile-meta {
+    display: none;
+  }
+
+  .signout-btn {
+    min-block-size: 44px;
+    padding: 0 11px;
+    gap: 5px;
+    font-size: 0.76rem;
+  }
+
+  .login-topbar .brand-mark {
+    inline-size: 38px;
+    block-size: 38px;
+  }
+
+  .login-topbar .brand-mark svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .login-topbar .brand-title {
+    font-size: 1.2rem;
+  }
+
+  .login-card {
+    padding: 20px 16px 18px;
+    gap: 15px;
+  }
+
+  .login-card .stack-md {
+    gap: 12px;
+  }
+
+  .site-corner-btn {
+    min-block-size: 42px;
+    padding: 0 12px;
+    font-size: 0.76rem;
+  }
+
+  .profile-hero {
+    padding: 14px;
+  }
+
+  .profile-body {
+    padding: 12px 14px 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .app-shell,
+  .login-shell {
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-left: max(8px, env(safe-area-inset-left));
+  }
+
+  .brand-disc {
+    inline-size: 30px;
+    block-size: 30px;
+  }
+
+  .brand-disc svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .brand-title {
+    font-size: 0.98rem;
+  }
+
+  .header-controls {
+    gap: 5px;
+  }
+
+  .signout-btn {
+    min-block-size: 44px;
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 0.72rem;
+  }
+
+  .nav-tab-btn,
+  .nav-pill-btn {
+    padding: 0 11px;
+    font-size: 0.8rem;
+  }
+
+  .login-card {
+    padding: 18px 14px 16px;
+    gap: 14px;
+  }
+
+  .login-card .field-control {
+    min-block-size: 46px;
+    padding: 10px 11px;
+  }
+
+  .login-card .password-input-wrap {
+    gap: 6px;
+  }
+
+  .login-card .password-toggle-btn {
+    min-inline-size: 68px;
+    min-block-size: 46px;
+    padding: 0 9px;
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+
+  .site-corner-btn {
+    min-block-size: 40px;
+    padding: 0 11px;
+    font-size: 0.74rem;
+    gap: 5px;
+  }
+
+  dialog.modal-dialog {
+    padding: 16px 14px;
+  }
+
+  .idle-session-card {
+    width: calc(100dvw - 16px);
+    padding: 18px 14px;
+  }
+}

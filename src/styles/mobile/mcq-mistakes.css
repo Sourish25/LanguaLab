@@ -1,0 +1,972 @@
+/* Mobile UI polish for Assignments, Test Runner, Mistakes, and Practice Again (<= 768px / <= 480px / <= 380px).
+ * Desktop (> 1024px) is untouched. Flat obsidian surfaces, solid lime (#B8F25A) and orange (#FF8A1E).
+ * Zero gradients, zero inset glows, zero em dashes.
+ */
+
+@media (max-width: 768px) {
+  /* =========================================================
+     1. Assignments (AssessmentsView.tsx)
+     ========================================================= */
+  section[aria-label='Assignments list'] .assignments-stack,
+  section[aria-labelledby='attempt-history-heading'] .assignments-stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card {
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    padding: 16px 14px;
+    gap: 12px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card > div:first-child > div:first-child,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card > div:first-child > div:first-child {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card h3,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card h3 {
+    font-size: 1.04rem !important;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card .row-wrap,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card .row-wrap {
+    gap: 6px;
+    width: 100%;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card .status-tag,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card .status-tag {
+    white-space: normal;
+    line-height: 1.25;
+    font-size: 0.72rem;
+    padding: 4px 9px;
+    max-width: 100%;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card .mistake-meta-strip {
+    gap: 6px;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card .meta-label {
+    background: #101010;
+    border: 1px solid #262626;
+    font-size: 0.74rem;
+    padding: 4px 8px;
+    line-height: 1.3;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card > div:not(:first-child) {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  section[aria-label='Assignments list'] .assignment-card > div:not(:first-child) .btn {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
+    padding: 10px 14px;
+  }
+
+  .app-shell .assignments-empty-card,
+  .assignments-empty-card {
+    background: #141414;
+    background-image: none;
+    border: 1px solid #262626;
+    border-radius: 16px;
+    padding: 32px 18px;
+    gap: 10px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .assignments-empty-orb,
+  .assignments-empty-orb.is-search {
+    inline-size: 54px;
+    block-size: 54px;
+    border-radius: 14px;
+    box-shadow: none;
+  }
+
+  .assignments-empty-card h3 {
+    font-size: 1.35rem;
+    line-height: 1.2;
+  }
+
+  .assignments-empty-desc {
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+
+  .assignments-empty-card .row-wrap {
+    width: 100%;
+  }
+
+  .assignments-empty-card .btn {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+  }
+
+  #attempt-history-heading {
+    font-size: 1.15rem;
+    line-height: 1.2;
+  }
+
+  section[aria-label='Assignments list'] .alert-inline-error {
+    font-size: 0.86rem;
+    line-height: 1.4;
+    padding: 11px 13px;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* =========================================================
+     2. Test Runner (TestRunner.tsx)
+     ========================================================= */
+  .test-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .section-nav-sidebar {
+    position: static;
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .section-nav-sidebar > div {
+    gap: 10px !important;
+  }
+
+  .section-nav-sidebar h2 {
+    font-size: 0.98rem !important;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .section-nav-sidebar .alert-inline-error {
+    padding: 9px 11px;
+    border-radius: 10px;
+    line-height: 1.35;
+  }
+
+  .question-nav-details summary {
+    min-block-size: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #101010;
+    border: 1px solid #2a2a2a;
+    font-size: 0.84rem;
+    list-style-position: inside;
+  }
+
+  .question-grid-dots {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 4px 2px 8px;
+    max-block-size: none;
+    scrollbar-width: thin;
+    scrollbar-color: #333333 transparent;
+  }
+
+  .question-grid-dots::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  .question-grid-dots::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .question-grid-dots::-webkit-scrollbar-thumb {
+    background: #333333;
+    border-radius: 999px;
+  }
+
+  .q-dot {
+    flex: 0 0 42px;
+    min-inline-size: 42px;
+    min-block-size: 42px;
+    padding: 0;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    scroll-snap-align: center;
+    background: #101010;
+    border: 1px solid #303030;
+  }
+
+  .q-dot.answered {
+    background: var(--accent-lime-soft);
+    border-color: #b8f25a;
+    color: var(--accent-lime-text);
+  }
+
+  .q-dot.current {
+    background: #ffffff;
+    border-color: #ffffff;
+    color: #000000;
+  }
+
+  /* Compact side-by-side Submit / Exit in sidebar to save vertical viewport height */
+  .section-nav-sidebar > div > div:last-child {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+    margin-top: 2px !important;
+  }
+
+  .section-nav-sidebar > div > div:last-child .btn {
+    width: 100%;
+    min-block-size: 44px;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+  }
+
+  .app-shell .question-stage,
+  .question-stage {
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    padding: 16px 14px;
+    gap: 14px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* Sticky compact timer + progress bar while scrolling passages and options */
+  .test-workspace .question-stage > .mistake-meta-strip:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: #141414;
+    margin: -16px -14px 0;
+    padding: 10px 14px;
+    border-bottom: 1px solid #262626;
+    border-radius: 14px 14px 0 0;
+    gap: 6px;
+  }
+
+  .question-stage[aria-labelledby='clearance-heading'] > .mistake-meta-strip {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    background: #141414;
+    padding: 8px 0;
+    border-bottom: 1px solid #262626;
+    gap: 6px;
+  }
+
+  .question-stage .mistake-meta-strip .meta-label {
+    background: #101010;
+    border: 1px solid #262626;
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    border-radius: 6px;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .question-timer-pill {
+    margin-left: auto;
+    padding: 4px 10px;
+    font-size: 0.74rem;
+    min-block-size: 28px;
+    flex-shrink: 0;
+    border-color: #b8f25a;
+    background: var(--accent-lime-soft);
+    color: var(--accent-lime-text);
+  }
+
+  .question-stage[aria-labelledby='clearance-heading'] > .section-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  #clearance-heading {
+    font-size: 1.15rem !important;
+    line-height: 1.28;
+    margin-top: 8px !important;
+  }
+
+  .question-stage > h1,
+  .question-stage > h2 {
+    font-size: 1.05rem !important;
+    line-height: 1.48 !important;
+    overflow-wrap: anywhere;
+  }
+
+  /* Reading passage framing across TestRunner, Mistakes, and Practice Again */
+  .reading-passage-box {
+    background: #101010;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px;
+    padding: 14px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .reading-passage-box h3 {
+    font-size: 1.02rem;
+    line-height: 1.3;
+    margin-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .passage-paragraph {
+    font-size: 0.94rem;
+    line-height: 1.66;
+    margin-bottom: 10px;
+    overflow-wrap: break-word;
+  }
+
+  .paragraph-index {
+    font-size: 0.74rem;
+    margin-inline-end: 6px;
+  }
+
+  details.reading-passage-box {
+    padding: 10px 12px !important;
+  }
+
+  details.reading-passage-box > summary {
+    min-block-size: 44px;
+    display: flex;
+    align-items: center;
+    font-size: 0.9rem;
+    line-height: 1.35;
+    padding: 2px 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Responsive 16:9 YouTube Listening iframe - never overflows horizontally */
+  .youtube-box {
+    background: #101010;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px;
+    padding: 12px !important;
+    gap: 10px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .youtube-box > div:first-child {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .youtube-box strong {
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  .youtube-box .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .youtube-frame-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    aspect-ratio: 16 / 9;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #000000;
+    border: 1px solid #262626;
+  }
+
+  .youtube-frame-wrap iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    border: 0;
+    display: block;
+  }
+
+  /* Generous >= 48px MCQ option tap cards (scoped away from Live Battle options) */
+  .mcq-fieldset:not(.battle-mcq-fieldset) {
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) {
+    min-block-size: 52px;
+    padding: 13px 14px;
+    gap: 12px;
+    align-items: flex-start;
+    width: 100%;
+    min-width: 0;
+    border-radius: 12px;
+    background: #101010;
+    border: 1px solid #303030;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option):has(input:checked) {
+    border: 2px solid #b8f25a;
+    padding: 12px 13px;
+    background: var(--accent-lime-soft);
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) input[type='radio'] {
+    margin-top: 2px;
+    inline-size: 1.18rem;
+    block-size: 1.18rem;
+    flex: 0 0 auto;
+    accent-color: #b8f25a;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.94rem;
+    line-height: 1.46;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) > span > strong {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 24px;
+    min-block-size: 22px;
+    margin-right: 6px;
+    padding: 0 5px;
+    border-radius: 6px;
+    background: #1c1c1c;
+    border: 1px solid #333333;
+    color: #ffffff;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1;
+    vertical-align: middle;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option):has(input:checked) > span > strong {
+    background: #b8f25a;
+    border-color: #b8f25a;
+    color: #000000;
+  }
+
+  /* Bottom Prev / Next / Submit action row in Assessment & Clearance runners */
+  .question-stage > div:last-child {
+    flex-direction: column-reverse !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+    padding-top: 12px !important;
+  }
+
+  .question-stage > div:last-child .btn {
+    width: 100%;
+    min-block-size: 48px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  /* Human Presence Start Gate */
+  section.panel-card[aria-label='Human presence assessment check'] {
+    background: #141414;
+    border: 1px solid #262626;
+    padding: 18px 14px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  section.panel-card[aria-label='Human presence assessment check'] > div:last-child {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  section.panel-card[aria-label='Human presence assessment check'] .hold-verify-btn,
+  section.panel-card[aria-label='Human presence assessment check'] .btn {
+    width: 100%;
+    min-block-size: 48px;
+    justify-content: center;
+  }
+
+  /* Post-submission Summary Cards & Question Breakdown */
+  section.panel-card[data-testid='live-response-recorded'],
+  section.panel-card[aria-labelledby='result-heading'],
+  section.panel-card[aria-labelledby='clearance-summary-heading'] {
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    padding: 16px 14px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] .section-header-row,
+  section.panel-card[aria-labelledby='result-heading'] .section-header-row,
+  section.panel-card[aria-labelledby='clearance-summary-heading'] .section-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] h1,
+  section.panel-card[aria-labelledby='result-heading'] h1,
+  section.panel-card[aria-labelledby='clearance-summary-heading'] h1 {
+    font-size: 1.25rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] .section-pill-row,
+  section.panel-card[aria-labelledby='result-heading'] .section-pill-row,
+  section.panel-card[aria-labelledby='clearance-summary-heading'] .section-pill-row {
+    background: #101010;
+    border: 1px solid #262626 !important;
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    gap: 6px;
+  }
+
+  ul[aria-label='Quiz results breakdown'] > li,
+  ul[aria-label='Clearance quiz results'] > li {
+    background: #101010 !important;
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    overflow-wrap: anywhere;
+  }
+
+  ul[aria-label='Quiz results breakdown'] .meta-label,
+  ul[aria-label='Clearance quiz results'] .meta-label {
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    background: #141414;
+    border: 1px solid #262626;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] > div:last-child,
+  section.panel-card[aria-labelledby='result-heading'] > div:last-child,
+  section.panel-card[aria-labelledby='clearance-summary-heading'] > div:last-child {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] > div:last-child .btn,
+  section.panel-card[aria-labelledby='result-heading'] > div:last-child .btn,
+  section.panel-card[aria-labelledby='clearance-summary-heading'] > div:last-child .btn {
+    width: 100%;
+    min-block-size: 48px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .empty-state-box {
+    background: #141414;
+    border: 1px dashed #333333;
+    border-radius: 14px;
+    padding: 24px 16px;
+    gap: 10px;
+  }
+
+  .empty-state-box .btn {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+  }
+
+  /* =========================================================
+     3. Mistakes (MistakesView.tsx) & 4. Practice Again (PracticeAgainView.tsx)
+     ========================================================= */
+
+  /* 6-skill filter strip: horizontally scrollable single-line cards */
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    gap: 8px;
+    padding: 2px 2px 8px;
+    scrollbar-width: thin;
+    scrollbar-color: #333333 transparent;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid::-webkit-scrollbar-thumb {
+    background: #333333;
+    border-radius: 999px;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card {
+    flex: 0 0 158px;
+    min-inline-size: 158px;
+    min-block-size: 62px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #101010 !important;
+    border: 1px solid #262626 !important;
+    scroll-snap-align: start;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card.is-active {
+    background: var(--accent-lime-soft) !important;
+    border: 2px solid #b8f25a !important;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card .status-tag {
+    font-size: 0.68rem;
+    padding: 2px 7px;
+  }
+
+  /* Filter toolbars for Mistakes & Practice Again */
+  .filter-toolbar[aria-label='Filter mistakes'],
+  .filter-toolbar[aria-label='Filter practice again questions'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 14px;
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    margin-bottom: 12px;
+  }
+
+  .filter-toolbar[aria-label='Filter mistakes'] .field-group:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .filter-toolbar[aria-label='Filter mistakes'] .field-control,
+  .filter-toolbar[aria-label='Filter practice again questions'] .field-control {
+    min-block-size: 44px;
+    background: #101010;
+    border: 1px solid #303030;
+  }
+
+  /* Header action button full width in Mistakes & Practice Again */
+  .panel-card .section-header-row > div:has(.btn-mistake),
+  .panel-card .section-header-row > .btn-mistake {
+    width: 100%;
+  }
+
+  .panel-card .section-header-row .btn-mistake {
+    width: 100%;
+    min-block-size: 48px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .panel-card .section-pill-row {
+    background: #101010;
+    border: 1px solid #262626;
+    border-radius: 10px;
+  }
+
+  /* Mistake & Practice Again Cards */
+  .mistake-list {
+    gap: 12px;
+  }
+
+  .app-shell .mistake-card,
+  .mistake-card {
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 14px;
+    padding: 14px;
+    gap: 12px;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .app-shell .mistake-card.mistake-card-pending,
+  .mistake-card.mistake-card-pending {
+    border-color: #ff8a1e;
+  }
+
+  .mistake-card .mistake-meta-strip {
+    gap: 6px;
+  }
+
+  .mistake-card .meta-label {
+    background: #101010;
+    border: 1px solid #262626;
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    border-radius: 6px;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .mistake-card .status-tag {
+    font-size: 0.72rem;
+    padding: 3px 9px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .mistake-card h3 {
+    font-size: 1rem !important;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  /* Wrong-vs-Correct Answer Review block in MistakesView only */
+  .mistake-card > div:not(.mistake-meta-strip):not(.youtube-box):not(.topic-notes-box):not(:has(.mcq-fieldset)) {
+    background: #101010 !important;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px !important;
+    padding: 12px 13px !important;
+    gap: 8px !important;
+    font-size: 0.88rem !important;
+    line-height: 1.48;
+    overflow-wrap: anywhere;
+  }
+
+  /* Explanation & Study Material boxes */
+  .topic-notes-box {
+    background: #101010;
+    border: 1px solid #2a2a2a;
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .topic-notes-box details > summary {
+    min-block-size: 44px;
+    display: flex;
+    align-items: center;
+    padding: 4px 0;
+    line-height: 1.35;
+  }
+
+  .topic-notes-box a.btn,
+  .study-link-item a.btn {
+    width: 100% !important;
+    min-block-size: 44px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  /* Practice & Study Material Hub by Topic */
+  .topic-hub-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .topic-study-card {
+    background: #101010;
+    border: 1px solid #262626;
+    border-radius: 12px;
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .topic-study-card > div:first-child {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+  }
+
+  .study-link-item {
+    background: #141414;
+    border: 1px solid #262626;
+    border-radius: 10px;
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .topic-study-card > div:last-child {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  .topic-study-card > div:last-child .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* Practice Again feedback banner & Submit Answer button */
+  .mistake-card [role='status'] {
+    padding: 11px 13px !important;
+    border-radius: 10px !important;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    width: 100%;
+  }
+
+  .mistake-card .btn-primary {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .question-stage,
+  .app-shell .question-stage {
+    padding: 14px 12px;
+  }
+
+  .test-workspace .question-stage > .mistake-meta-strip:first-child {
+    margin: -14px -12px 0;
+    padding: 9px 12px;
+  }
+
+  .question-stage[aria-labelledby='clearance-heading'] > .section-header-row .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .reading-passage-box {
+    padding: 12px;
+  }
+
+  .youtube-box {
+    padding: 10px !important;
+  }
+
+  section.panel-card[data-testid='live-response-recorded'] > div:has(.section-pill-row),
+  section.panel-card[aria-labelledby='result-heading'] > div:has(.section-pill-row),
+  section.panel-card[aria-labelledby='clearance-summary-heading'] > div:has(.section-pill-row) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  section[aria-label='Assignments list'] .assignment-card,
+  section[aria-labelledby='attempt-history-heading'] .assignment-card,
+  .app-shell .mistake-card,
+  .mistake-card,
+  .app-shell .question-stage,
+  .question-stage {
+    padding: 12px;
+  }
+
+  .test-workspace .question-stage > .mistake-meta-strip:first-child {
+    margin: -12px -12px 0;
+    padding: 9px 12px;
+  }
+
+  .assignments-empty-card,
+  .app-shell .assignments-empty-card {
+    padding: 24px 14px;
+  }
+
+  .section-nav-sidebar {
+    padding: 12px;
+  }
+
+  .section-nav-sidebar > div > div:last-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .q-dot {
+    flex: 0 0 40px;
+    min-inline-size: 40px;
+    min-block-size: 40px;
+    font-size: 0.78rem;
+  }
+
+  .question-stage > h1,
+  .question-stage > h2 {
+    font-size: 1rem !important;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) {
+    padding: 12px 11px;
+    gap: 10px;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option):has(input:checked) {
+    padding: 11px 10px;
+  }
+
+  .mcq-option-label:not(.battle-mcq-option) > span {
+    font-size: 0.9rem;
+  }
+
+  .filter-toolbar[aria-label='Filter mistakes'],
+  .filter-toolbar[aria-label='Filter practice again questions'] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card {
+    flex: 0 0 148px;
+    min-inline-size: 148px;
+  }
+}

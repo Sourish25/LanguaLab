@@ -1,0 +1,1088 @@
+/* Mobile UI polish for Live Battle, Role Play, and Debates (<= 768px / <= 480px / <= 380px).
+   Desktop (> 1024px) layout remains unchanged.
+   Flat obsidian palette (#000000 / #141414 / #101010), solid #B8F25A lime, solid #FF8A1E orange.
+   Zero gradients, zero inset glows. */
+
+@media (max-width: 768px) {
+  /* Root containers and overflow guards */
+  .live-battle-view,
+  .roleplay-studio {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 14px;
+  }
+
+  .live-battle-view .status-tag {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .live-battle-view .section-heading-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .live-battle-view .section-heading-row > div {
+    min-width: 0;
+  }
+
+  .live-battle-view .section-heading-row h1 {
+    font-size: clamp(1.38rem, 6vw, 1.85rem);
+    line-height: 1.1;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .section-heading-row .muted-copy {
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .live-battle-view .section-heading-row .btn {
+    align-self: flex-start;
+    min-block-size: 44px;
+  }
+
+  .live-battle-view .battle-eyebrow-row {
+    gap: 6px 8px;
+    margin-bottom: 8px;
+  }
+
+  .live-battle-view .battle-eyebrow-row .muted-copy {
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+
+  /* Alert and mic status banners (no base rule in app.css) */
+  .live-battle-view .status-banner {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: #141414;
+    color: #f4f4f4;
+    font-size: 0.86rem;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .status-banner-warn {
+    border-color: #FF8A1E;
+    border-left: 3px solid #FF8A1E;
+    color: #ffb870;
+  }
+
+  /* Compact 3-mode segmented strip switcher */
+  .live-battle-view .battle-hub-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #101010;
+  }
+
+  .live-battle-view .battle-hub-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    min-width: 0;
+    min-block-size: 56px;
+    padding: 8px 6px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    background-image: none;
+    color: #e5e5e5;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transform: none;
+  }
+
+  .live-battle-view .battle-hub-tab:hover {
+    transform: none;
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+
+  .live-battle-view .battle-hub-tab.is-active {
+    background: #B8F25A;
+    background-image: none;
+    border-color: #B8F25A;
+    color: #101010;
+    box-shadow: none;
+  }
+
+  .live-battle-view .battle-hub-tab div {
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .live-battle-view .battle-hub-tab strong {
+    font-size: 0.78rem;
+    line-height: 1.15;
+    color: inherit;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-hub-tab.is-active strong {
+    color: #101010;
+  }
+
+  .live-battle-view .battle-hub-tab span {
+    display: none;
+  }
+
+  /* Flat obsidian panel cards */
+  .live-battle-view .battle-skill-panel,
+  .live-battle-view .battle-mode-card,
+  .live-battle-view .battle-history-panel,
+  .live-battle-view .battle-review-panel,
+  .live-battle-view .battle-passage-card,
+  .live-battle-view .battle-question-card,
+  .live-battle-view .rp-booth-card {
+    padding: 14px;
+    border-radius: 12px;
+    background: #141414;
+    background-image: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: none;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .live-battle-view .battle-mode-card.is-highlight {
+    background: #141414;
+    background-image: none;
+    border-color: #B8F25A;
+    box-shadow: none;
+  }
+
+  .live-battle-view .battle-step-header {
+    gap: 8px;
+    margin-bottom: 10px;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-step-header h2 {
+    font-size: 1rem;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-step-pill {
+    flex-shrink: 0;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 7px;
+    font-size: 0.72rem;
+    background: #101010;
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+
+  .live-battle-view .battle-step-pill.is-lime {
+    background: #B8F25A;
+    border-color: #B8F25A;
+    color: #101010;
+  }
+
+  .live-battle-view .debate-orange-pill {
+    background: #FF8A1E;
+    border-color: #FF8A1E;
+    color: #101010;
+  }
+
+  /* 1-column selection grids (skills, scenarios, roles, stances, modes) */
+  .live-battle-view .battle-skill-grid,
+  .live-battle-view .battle-mode-grid,
+  .live-battle-view .rp-scenario-grid,
+  .live-battle-view .rp-role-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .live-battle-view .battle-skill-card,
+  .live-battle-view .rp-scenario-card,
+  .live-battle-view .rp-role-card {
+    width: 100%;
+    min-width: 0;
+    min-block-size: 44px;
+    padding: 14px;
+    gap: 7px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #101010;
+    background-image: none;
+    box-shadow: none;
+    transform: none;
+  }
+
+  .live-battle-view .battle-skill-card:hover,
+  .live-battle-view .rp-scenario-card:hover,
+  .live-battle-view .rp-role-card:hover {
+    transform: none;
+  }
+
+  .live-battle-view .battle-skill-card.is-selected,
+  .live-battle-view .rp-scenario-card.is-selected,
+  .live-battle-view .rp-role-card.is-selected {
+    padding: 13px;
+    border: 2px solid #B8F25A;
+    background: #141414;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  .live-battle-view .debate-against-card.is-selected {
+    padding: 13px;
+    border: 2px solid #FF8A1E;
+    background: #141414;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  .live-battle-view .battle-skill-card strong,
+  .live-battle-view .rp-scenario-card strong,
+  .live-battle-view .rp-role-card strong {
+    font-size: 0.98rem;
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-skill-card-top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .live-battle-view .battle-skill-icon {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    background: #141414;
+    border: 1px solid rgba(184, 242, 90, 0.5);
+  }
+
+  .live-battle-view .battle-format-badge {
+    font-size: 0.7rem;
+    padding: 3px 8px;
+    background: #141414;
+    border: 1px solid rgba(184, 242, 90, 0.45);
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .live-battle-view .battle-pool-meta {
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+
+  /* Role Play / Debate step 2 header & swap button */
+  .live-battle-view .rp-role-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .live-battle-view .rp-role-head .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    padding: 8px 12px;
+    line-height: 1.3;
+  }
+
+  /* Full-width matchmaking actions and join-code form */
+  .live-battle-view .battle-code-actions,
+  .live-battle-view .battle-waiting-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .live-battle-view .battle-code-actions .btn,
+  .live-battle-view .battle-waiting-actions .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    padding: 10px 14px;
+    line-height: 1.25;
+  }
+
+  .live-battle-view .battle-join-form {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    margin-top: 2px;
+  }
+
+  .live-battle-view .battle-code-input {
+    width: 100%;
+    flex: 0 0 auto;
+    min-block-size: 46px;
+    font-size: 16px;
+    text-align: center;
+    letter-spacing: 0.12em;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+  }
+
+  .live-battle-view .battle-join-form .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Waiting / share-code cards */
+  .live-battle-view .battle-waiting-card {
+    width: 100%;
+    max-width: 100%;
+    margin: 4px 0;
+    padding: 20px 14px;
+    gap: 14px;
+    background: #141414;
+    background-image: none;
+    border: 1px solid rgba(184, 242, 90, 0.45);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .live-battle-view .battle-waiting-card h1 {
+    font-size: clamp(1.32rem, 5.8vw, 1.75rem);
+    line-height: 1.15;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-waiting-sub {
+    max-width: 100%;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-share-code-box {
+    width: 100%;
+    max-width: 100%;
+    font-size: clamp(1.5rem, 8vw, 2.25rem);
+    letter-spacing: 0.14em;
+    padding: 14px 12px;
+    text-align: center;
+    background: #101010;
+    border: 2px dashed #B8F25A;
+    color: #B8F25A;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .live-battle-view .battle-ai-prompt-box {
+    padding: 14px 12px;
+    gap: 12px;
+    background: #101010;
+    border: 1px solid #FF8A1E;
+  }
+
+  .live-battle-view .battle-radar-status {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    line-height: 1.4;
+  }
+
+  .live-battle-view .battle-pulse-dot {
+    flex-shrink: 0;
+    background: #B8F25A;
+    box-shadow: none;
+    animation: mobileBattlePulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes mobileBattlePulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  /* Battle history */
+  .live-battle-view .battle-history-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .live-battle-view .battle-stat-pills {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .live-battle-view .battle-stat-pills .status-tag {
+    white-space: nowrap;
+  }
+
+  .live-battle-view .battle-history-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px;
+    background: #101010;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-history-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-history-main .muted-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.84rem;
+  }
+
+  .live-battle-view .battle-history-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* Compact 2-player VS bar with meta row on top */
+  .live-battle-view .battle-vs-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'meta meta'
+      'you opp';
+    align-items: end;
+    gap: 8px 10px;
+    padding: 12px;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .live-battle-view .battle-center-meta {
+    grid-area: meta;
+    order: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-vs-badge {
+    font-size: 0.72rem;
+    letter-spacing: 0.09em;
+    padding: 3px 9px;
+    background: #101010;
+    border: 1px solid #B8F25A;
+    color: #B8F25A;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .live-battle-view .battle-timer-pill {
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
+  .live-battle-view .battle-mini-code {
+    font-size: 0.68rem;
+    padding: 2px 6px;
+    white-space: nowrap;
+    background: #101010;
+  }
+
+  .live-battle-view .battle-fighter {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-fighter.is-you {
+    grid-area: you;
+  }
+
+  .live-battle-view .battle-fighter.is-opponent {
+    grid-area: opp;
+  }
+
+  .live-battle-view .battle-fighter-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-fighter.is-opponent .battle-fighter-top {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .live-battle-view .battle-fighter-top strong {
+    font-size: 0.86rem;
+    line-height: 1.2;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .live-battle-view .battle-fighter-tag {
+    font-size: 0.7rem;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-progress-fill.is-lime {
+    background: #B8F25A;
+  }
+
+  .live-battle-view .battle-progress-fill.is-orange {
+    background: #FF8A1E;
+  }
+
+  /* Reading passage + question stack cleanly */
+  .live-battle-view .battle-arena-layout,
+  .live-battle-view .battle-arena-layout.has-passage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .live-battle-view .battle-passage-head,
+  .live-battle-view .battle-question-head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .live-battle-view .battle-passage-card h2 {
+    font-size: 1.04rem;
+    line-height: 1.28;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-single-paragraph {
+    font-size: 0.94rem;
+    line-height: 1.62;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-question-card {
+    gap: 12px;
+  }
+
+  .live-battle-view .battle-question-prompt {
+    font-size: 1.04rem;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-mcq-fieldset {
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-mcq-option {
+    align-items: flex-start;
+    padding: 13px 12px;
+    gap: 10px;
+    min-block-size: 52px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  .live-battle-view .battle-mcq-option.is-selected,
+  .live-battle-view .battle-mcq-option:has(input:checked) {
+    padding: 12px 11px;
+    border: 2px solid #B8F25A;
+    background: #141414;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  .live-battle-view .battle-mcq-option input[type='radio'] {
+    margin-top: 4px;
+    flex-shrink: 0;
+  }
+
+  .live-battle-view .battle-option-badge {
+    width: 26px;
+    height: 26px;
+    font-size: 0.78rem;
+    margin-top: 1px;
+    background: #141414;
+  }
+
+  .live-battle-view .battle-mcq-option.is-selected .battle-option-badge,
+  .live-battle-view .battle-mcq-option:has(input:checked) .battle-option-badge {
+    background: #B8F25A;
+    border-color: #B8F25A;
+    color: #101010;
+  }
+
+  .live-battle-view .battle-option-text {
+    font-size: 0.94rem;
+    line-height: 1.42;
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  /* Battle / Role Play / Debate footer controls */
+  .live-battle-view .battle-question-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .live-battle-view .battle-next-cluster {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .live-battle-view .battle-next-cluster .muted-copy {
+    text-align: center;
+  }
+
+  .live-battle-view .battle-question-footer .btn {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* Final scoreboard, verdict & review cards */
+  .live-battle-view .battle-result-hero {
+    padding: 20px 14px;
+    gap: 12px;
+    background: #141414;
+    background-image: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: none;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-result-hero.is-win {
+    background: #141414;
+    background-image: none;
+    border-color: #B8F25A;
+  }
+
+  .live-battle-view .battle-result-hero.is-loss {
+    background: #141414;
+    background-image: none;
+    border-color: #FF8A1E;
+  }
+
+  .live-battle-view .battle-result-hero h1 {
+    font-size: clamp(1.28rem, 5.8vw, 1.85rem);
+    line-height: 1.15;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-result-hero .muted-copy {
+    font-size: 0.88rem;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-result-badge-row {
+    gap: 6px 8px;
+  }
+
+  .live-battle-view .battle-scoreboard-final {
+    width: 100%;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    padding: 14px 10px;
+    gap: 8px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .live-battle-view .battle-final-side {
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-final-side .muted-copy {
+    font-size: 0.76rem;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+
+  .live-battle-view .battle-final-side strong {
+    font-size: clamp(1.45rem, 7vw, 2rem);
+  }
+
+  .live-battle-view .battle-review-list {
+    gap: 10px;
+  }
+
+  .live-battle-view .battle-review-item {
+    padding: 12px;
+    gap: 8px;
+    background: #101010;
+    min-width: 0;
+  }
+
+  .live-battle-view .battle-review-item.is-correct {
+    border-left: 3px solid #B8F25A;
+  }
+
+  .live-battle-view .battle-review-item.is-wrong {
+    border-left: 3px solid #FF8A1E;
+  }
+
+  .live-battle-view .battle-review-head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .live-battle-view .battle-review-prompt {
+    font-size: 0.94rem;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .battle-review-answers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    font-size: 0.84rem;
+    overflow-wrap: break-word;
+  }
+
+  /* Role Play booth & Debate stage */
+  .live-battle-view .rp-booth-card {
+    gap: 12px;
+  }
+
+  .live-battle-view .rp-booth-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .live-battle-view .rp-booth-head > div {
+    min-width: 0;
+  }
+
+  .live-battle-view .rp-booth-head h2 {
+    font-size: 1.05rem;
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .rp-booth-head .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .live-battle-view .rp-transcript {
+    max-height: 300px;
+    padding: 10px;
+    gap: 8px;
+    background: #101010;
+    overflow-x: hidden;
+  }
+
+  .live-battle-view .rp-transcript.is-summary {
+    max-height: none;
+  }
+
+  .live-battle-view .rp-bubble {
+    max-width: 96%;
+    min-width: 0;
+    padding: 10px 12px;
+    gap: 6px;
+    font-size: 0.92rem;
+    line-height: 1.48;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .rp-bubble.is-mine {
+    background: #141414;
+    border: 1px solid #B8F25A;
+  }
+
+  .live-battle-view .rp-bubble.is-partner {
+    background: #141414;
+    border: 1px solid #FF8A1E;
+  }
+
+  .live-battle-view .rp-bubble-meta {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .live-battle-view .rp-bubble-meta strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  .live-battle-view .rp-listen-btn {
+    min-block-size: 32px;
+    padding: 4px 10px;
+    flex-shrink: 0;
+    background: #101010;
+  }
+
+  .live-battle-view .rp-audio-player {
+    width: 100%;
+    max-width: 100%;
+    height: 36px;
+  }
+
+  .live-battle-view .rp-turn-composer {
+    padding: 12px;
+    gap: 10px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    min-width: 0;
+  }
+
+  .live-battle-view .rp-turn-composer.is-active {
+    border-color: #B8F25A;
+  }
+
+  .live-battle-view .rp-cue-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .live-battle-view .rp-cue-header .status-tag {
+    align-self: flex-start;
+  }
+
+  .live-battle-view .rp-cue-header .btn {
+    width: 100%;
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .live-battle-view .rp-cue-text {
+    font-size: 0.94rem;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+
+  .live-battle-view .rp-phrase-row {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .live-battle-view .rp-phrase-chip {
+    max-width: 100%;
+    min-block-size: 36px;
+    padding: 6px 11px;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: break-word;
+    background: #141414;
+    border: 1px solid rgba(184, 242, 90, 0.42);
+  }
+
+  .live-battle-view .rp-textarea {
+    width: 100%;
+    min-height: 96px;
+    padding: 12px;
+    font-size: 16px;
+    line-height: 1.45;
+    background: #141414;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+
+  /* Recording stop state (app.css has no base .btn-danger rule) */
+  .roleplay-studio .btn-danger {
+    background: #FF8A1E;
+    border-color: #FF8A1E;
+    color: #101010;
+  }
+
+  /* Debate 2x2 scorecard */
+  .live-battle-view .debate-scorecard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 100%;
+    gap: 8px;
+  }
+
+  .live-battle-view .debate-metric-box {
+    padding: 12px 10px;
+    gap: 4px;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    min-width: 0;
+    text-align: center;
+  }
+
+  .live-battle-view .debate-metric-box span {
+    font-size: 0.74rem;
+    line-height: 1.25;
+  }
+
+  .live-battle-view .debate-metric-box strong {
+    font-size: 1.38rem;
+    line-height: 1.1;
+    color: #B8F25A;
+  }
+}
+
+@media (max-width: 480px) {
+  .live-battle-view .section-heading-row .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .live-battle-view .battle-skill-panel,
+  .live-battle-view .battle-mode-card,
+  .live-battle-view .battle-history-panel,
+  .live-battle-view .battle-review-panel,
+  .live-battle-view .battle-passage-card,
+  .live-battle-view .battle-question-card,
+  .live-battle-view .rp-booth-card,
+  .live-battle-view .battle-result-hero {
+    padding: 13px 12px;
+  }
+
+  .live-battle-view .battle-waiting-card {
+    padding: 18px 12px;
+  }
+
+  .live-battle-view .battle-share-code-box {
+    font-size: clamp(1.42rem, 8.5vw, 1.95rem);
+    letter-spacing: 0.1em;
+    padding: 12px 10px;
+  }
+
+  .live-battle-view .battle-vs-bar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .live-battle-view .battle-center-meta {
+    gap: 6px;
+  }
+
+  .live-battle-view .battle-scoreboard-final {
+    padding: 12px 8px;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .live-battle-view .battle-hub-switcher {
+    gap: 3px;
+    padding: 3px;
+  }
+
+  .live-battle-view .battle-hub-tab {
+    padding: 7px 3px;
+    min-block-size: 50px;
+    gap: 3px;
+  }
+
+  .live-battle-view .battle-hub-tab strong {
+    font-size: 0.72rem;
+  }
+
+  .live-battle-view .battle-share-code-box {
+    font-size: 1.38rem;
+    letter-spacing: 0.08em;
+  }
+
+  .live-battle-view .battle-fighter-top strong {
+    font-size: 0.8rem;
+  }
+
+  .live-battle-view .battle-fighter-tag {
+    font-size: 0.66rem;
+  }
+
+  .live-battle-view .battle-vs-badge {
+    font-size: 0.68rem;
+    padding: 2px 7px;
+  }
+
+  .live-battle-view .battle-scoreboard-final {
+    padding: 10px 6px;
+    gap: 4px;
+  }
+
+  .live-battle-view .battle-final-side strong {
+    font-size: 1.4rem;
+  }
+
+  .live-battle-view .battle-mcq-option {
+    padding: 11px 10px;
+    gap: 8px;
+  }
+
+  .live-battle-view .battle-mcq-option.is-selected,
+  .live-battle-view .battle-mcq-option:has(input:checked) {
+    padding: 10px 9px;
+  }
+
+  .live-battle-view .debate-metric-box {
+    padding: 10px 6px;
+  }
+
+  .live-battle-view .debate-metric-box span {
+    font-size: 0.7rem;
+  }
+
+  .live-battle-view .debate-metric-box strong {
+    font-size: 1.24rem;
+  }
+}

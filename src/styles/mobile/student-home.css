@@ -1,0 +1,976 @@
+/* Mobile UI polish for Student Home, Skill Detail, Word of the Day, and Leaderboard (<= 768px / <= 480px / <= 380px). */
+
+@media (max-width: 768px) {
+  /* =====================================================================
+     Shared Student Home / Skill Detail / Leaderboard Layout Guardrails
+     ===================================================================== */
+
+  .app-shell .stack-lg {
+    gap: 14px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell .stack-md {
+    gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .app-shell .panel-card,
+  .app-shell .bento-card {
+    padding: 15px 14px;
+    min-width: 0;
+    max-width: 100%;
+    background-color: #141414;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .app-shell .page-header-row {
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .app-shell .page-title-block {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .app-shell .page-subtitle,
+  .app-shell .skill-meta-line {
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .app-shell .section-header-row {
+    gap: 10px;
+    margin-bottom: 12px;
+    min-width: 0;
+  }
+
+  .app-shell .section-header-row h2 {
+    font-size: 1.08rem;
+    line-height: 1.25;
+  }
+
+  /* =====================================================================
+     1. HomeDashboard: Streaks, Announcements, Charts & 6 Skill Cards
+     ===================================================================== */
+
+  .streak-strip-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .streak-bento-card {
+    gap: 12px;
+  }
+
+  .streak-bento-card .bento-card-head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-block-size: auto;
+  }
+
+  .streak-bento-title {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .streak-bento-title .bento-card-title {
+    font-size: 0.96rem;
+    line-height: 1.2;
+  }
+
+  .streak-status-caption {
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+
+  .streak-action-btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+    font-size: 0.8rem;
+  }
+
+  .kpi-pair {
+    gap: 10px;
+  }
+
+  .kpi-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 3px;
+  }
+
+  .kpi-item > .kpi-dot-muted,
+  .kpi-item > .kpi-triangle-up,
+  .kpi-item > .kpi-triangle-down {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .kpi-item > .kpi-value {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .kpi-item > .kpi-label {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .kpi-value {
+    font-size: clamp(1.32rem, 5.2vw, 1.7rem);
+    line-height: 1.15;
+    overflow-wrap: break-word;
+  }
+
+  .kpi-unit {
+    font-size: 0.8rem;
+  }
+
+  .kpi-label {
+    font-size: 0.74rem;
+    line-height: 1.25;
+  }
+
+  .streak-cadence-strip {
+    gap: 6px;
+    padding-top: 10px;
+  }
+
+  .streak-day-pill {
+    block-size: 9px;
+  }
+
+  .streak-day-pill.is-today:not(.is-active) {
+    background: #22170d;
+    border: 1px solid #ff8a1e;
+    box-shadow: none;
+  }
+
+  .streak-day-label {
+    font-size: 0.64rem;
+  }
+
+  .streak-outcomes-row {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-top: 10px;
+    min-block-size: auto;
+  }
+
+  .streak-outcomes-bars {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .streak-outcome-bar {
+    block-size: 9px;
+  }
+
+  /* Teacher remarks, warnings & announcement banners */
+  .panel-card-emphasis .section-breakdown-list {
+    gap: 10px;
+  }
+
+  .panel-card-emphasis .section-pill-row {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .panel-card-emphasis .section-pill-row .row-between {
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .panel-card-emphasis .section-pill-row .row-wrap {
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .panel-card-emphasis .section-pill-row strong,
+  .panel-card-emphasis .section-pill-row .meta-label,
+  .panel-card-emphasis .section-pill-row p {
+    overflow-wrap: anywhere;
+    line-height: 1.42;
+  }
+
+  .panel-card-emphasis .section-pill-row .btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+  }
+
+  /* Bento charts (shared across Home/Skill Detail) */
+  .bento-charts-grid,
+  .bento-top-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .bento-left-column {
+    gap: 12px;
+  }
+
+  .bento-card-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .bento-card-title {
+    font-size: 0.98rem;
+  }
+
+  .bento-total-readout {
+    font-size: 0.74rem;
+    line-height: 1.38;
+    overflow-wrap: anywhere;
+  }
+
+  .capsule-chart-cols {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+    gap: 10px 6px;
+    min-block-size: auto;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .capsule-track {
+    min-block-size: 92px;
+  }
+
+  .capsule-pill {
+    min-inline-size: 28px;
+    padding: 7px 6px;
+    font-size: 0.7rem;
+  }
+
+  .timeline-row {
+    grid-template-columns: 82px minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .timeline-gridlines,
+  .timeline-axis-ticks {
+    left: 88px;
+    padding-left: 88px;
+  }
+
+  .timeline-gridlines {
+    padding-left: 0;
+  }
+
+  .dot-matrix-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px 4px;
+  }
+
+  /* 6 Skill cards */
+  .skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .skill-card {
+    padding: 14px;
+    gap: 10px;
+    background: #101010;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .skill-card-head {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .skill-identity {
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: flex-start;
+    gap: 9px;
+  }
+
+  .skill-identity > div {
+    min-width: 0;
+  }
+
+  .skill-identity .row-wrap {
+    gap: 4px 6px;
+  }
+
+  .skill-identity h3 {
+    font-size: 1rem;
+    line-height: 1.2;
+  }
+
+  .skill-level-readout {
+    flex-shrink: 0;
+    text-align: right;
+  }
+
+  .level-fraction {
+    font-size: 1.12rem;
+    line-height: 1.1;
+  }
+
+  .level-segments {
+    gap: 5px;
+  }
+
+  .skill-status-note {
+    font-size: 0.82rem;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+  }
+
+  .skill-card .btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+  }
+
+  /* =====================================================================
+     2. SkillDetailView: Progress Meter, Charts & Topic Breakdown
+     ===================================================================== */
+
+  .app-shell .page-header-row > .row-wrap .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .continuous-meter-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .continuous-tick-bar {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .continuous-tick-item {
+    gap: 4px;
+  }
+
+  .continuous-tick-meta {
+    font-size: 0.7rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .accuracy-area-svg {
+    max-height: 132px;
+  }
+
+  .pace-bars-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .pace-bars-grid {
+    gap: 6px;
+    min-width: min-content;
+  }
+
+  .pace-bar-col {
+    min-width: 28px;
+  }
+
+  .pool-summary-counts {
+    gap: 8px;
+  }
+
+  .pool-count-val {
+    font-size: clamp(1.22rem, 5.2vw, 1.5rem);
+  }
+
+  .recent-session-row {
+    gap: 8px;
+  }
+
+  .recent-session-meta {
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .topic-clean-row {
+    gap: 8px;
+    padding: 12px 0;
+  }
+
+  .topic-clean-head {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+  }
+
+  .topic-clean-name {
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  .topic-clean-foot {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+
+  .topic-clean-meta {
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+
+  .topic-clean-btn {
+    min-block-size: 44px;
+    padding: 0 16px;
+    font-size: 0.82rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-color: rgba(255, 255, 255, 0.22);
+    background: #101010;
+  }
+
+  /* =====================================================================
+     3. WordOfTheDayCard: Flat Obsidian, Readable Phonetics & Touch Audio
+     ===================================================================== */
+
+  .wotd-card {
+    padding: 16px 14px;
+    gap: 14px;
+    background: #141414;
+    border: 1px solid rgba(184, 242, 90, 0.36);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .wotd-top-row {
+    gap: 10px;
+    align-items: center;
+  }
+
+  .wotd-eyebrow {
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .wotd-date {
+    font-size: 0.76rem;
+  }
+
+  .wotd-pronounce-btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+    flex-shrink: 0;
+    background: #101010;
+    border-color: #b8f25a;
+    color: #b8f25a;
+  }
+
+  .wotd-pronounce-btn.is-speaking {
+    background: #1d2610;
+    border-color: #b8f25a;
+  }
+
+  .wotd-hero {
+    gap: 12px;
+  }
+
+  .wotd-word-line {
+    gap: 8px 10px;
+    align-items: center;
+  }
+
+  .wotd-word {
+    font-size: clamp(1.62rem, 7.6vw, 2.2rem);
+    line-height: 1.08;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .wotd-pos-pill {
+    font-size: 0.72rem;
+    padding: 3px 9px;
+    background: #101010;
+  }
+
+  .wotd-phonetics-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .wotd-meta-chip {
+    padding: 10px 12px;
+    background: #101010;
+    border-color: rgba(255, 255, 255, 0.1);
+    min-width: 0;
+  }
+
+  .wotd-meta-chip strong {
+    font-size: 0.92rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .wotd-meaning-block {
+    padding: 12px;
+    background: #101010;
+    border-color: rgba(255, 255, 255, 0.1);
+    gap: 6px;
+  }
+
+  .wotd-meaning {
+    font-size: 0.95rem;
+    line-height: 1.48;
+    overflow-wrap: break-word;
+  }
+
+  .wotd-example {
+    font-size: 0.88rem;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+
+  .wotd-rel-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .wotd-chip-list {
+    gap: 6px;
+  }
+
+  .wotd-rel-chip {
+    padding: 6px 11px;
+    font-size: 0.8rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .wotd-rel-chip.is-synonym {
+    background: #19210e;
+    border-color: rgba(184, 242, 90, 0.45);
+  }
+
+  .wotd-rel-chip.is-antonym {
+    background: #23160b;
+    border-color: rgba(255, 138, 30, 0.45);
+  }
+
+  /* =====================================================================
+     4. LeaderboardView: Controls, Doric Podium, Sort Grid & Sticky Table
+     ===================================================================== */
+
+  .greek-podium-cluster {
+    gap: 14px;
+  }
+
+  .greek-crown-gold,
+  .greek-crown-silver,
+  .greek-crown-bronze {
+    filter: none;
+  }
+
+  .greek-athlete-name {
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1.12;
+  }
+
+  .greek-athlete-stats {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 6px;
+  }
+
+  .greek-shaft {
+    width: 84%;
+    padding: 12px 6px 10px;
+  }
+
+  .greek-plinth-inscription {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  /* Clean 2x2 sort control grid */
+  [aria-label='Sort leaderboard by'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  [aria-label='Sort leaderboard by'] .btn {
+    width: 100%;
+    min-block-size: 44px;
+    padding: 0 10px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Week cycle buttons remain crisp 44px tap targets */
+  [aria-label='Leaderboard week cycle'] .btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+  }
+
+  /* Leaderboard rankings table: smooth scroll + sticky Rank column */
+  [aria-label='Student streak leaderboard'] {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    background: #101010;
+    border-radius: var(--radius-tile);
+  }
+
+  [aria-label='Student streak leaderboard']:focus-visible {
+    outline: 2px solid #b8f25a;
+    outline-offset: 2px;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th,
+  [aria-label='Student streak leaderboard'] .data-table td {
+    padding: 9px 10px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th {
+    background: #1a1a1a;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table td {
+    background: #141414;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table tr.leaderboard-row-self td {
+    background: #1c2411;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th:first-child,
+  [aria-label='Student streak leaderboard'] .data-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 62px;
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th:first-child {
+    z-index: 3;
+    background: #1a1a1a;
+  }
+}
+
+@media (max-width: 720px) {
+  .greek-podium-stage {
+    padding: 12px 0 0;
+  }
+
+  .greek-podium-cluster {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    max-width: 360px;
+  }
+
+  .greek-pillar-spacer {
+    display: none;
+  }
+
+  .greek-pillar-slot {
+    width: 100%;
+    max-width: 320px;
+    margin-inline: auto;
+  }
+
+  .greek-pillar-slot.rank-1 {
+    order: 1;
+  }
+
+  .greek-pillar-slot.rank-2 {
+    order: 2;
+  }
+
+  .greek-pillar-slot.rank-3 {
+    order: 3;
+  }
+
+  .greek-athlete-head {
+    width: 100%;
+    padding: 0 6px 10px;
+    gap: 3px;
+  }
+
+  .greek-mini-cadence {
+    grid-template-columns: repeat(7, 14px);
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .greek-mini-day {
+    block-size: 6px;
+  }
+
+  .greek-column {
+    max-width: 280px;
+  }
+
+  .greek-shaft {
+    width: 84%;
+    padding: 14px 10px 12px;
+    gap: 10px;
+  }
+
+  .greek-column.rank-1 .greek-shaft {
+    min-height: 142px;
+  }
+
+  .greek-column.rank-2 .greek-shaft,
+  .greek-column.rank-3 .greek-shaft {
+    min-height: 128px;
+  }
+
+  .greek-rank-plaque {
+    padding: 7px 18px 6px;
+  }
+
+  .greek-pillar-metrics {
+    padding: 8px 10px;
+    gap: 4px;
+    background: #101010;
+  }
+
+  .greek-metric-val {
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+
+  .greek-metric-lbl {
+    font-size: 0.62rem;
+  }
+
+  .greek-base-plinth {
+    min-height: 30px;
+    padding: 7px 10px;
+  }
+
+  .greek-plinth-inscription {
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+  }
+}
+
+@media (max-width: 600px) {
+  .skills-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .skill-card .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .app-shell .page-header-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .app-shell .page-header-row > .row-wrap {
+    width: 100%;
+  }
+
+  .app-shell .page-header-row > .row-wrap > .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .streak-action-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .streak-outcomes-bars {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .panel-card-emphasis .section-pill-row .row-between {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .panel-card-emphasis .section-pill-row .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .timeline-row {
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .timeline-gridlines,
+  .timeline-axis-ticks {
+    left: 80px;
+    padding-left: 80px;
+  }
+
+  .timeline-gridlines {
+    padding-left: 0;
+  }
+
+  /* SkillDetail header action buttons stack cleanly full-width */
+  .app-shell .page-header-row > .row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .app-shell .page-header-row > .row-wrap .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Leaderboard week cycle pair stays balanced 50/50 */
+  [aria-label='Leaderboard week cycle'] {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  [aria-label='Leaderboard week cycle'] .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Override inline proportional columns on SkillDetail level meter */
+  .continuous-tick-bar {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px;
+  }
+
+  .recent-session-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .recent-session-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .recent-session-meta {
+    justify-content: flex-start;
+  }
+
+  .topic-clean-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .topic-clean-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .wotd-top-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wotd-pronounce-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .app-shell .panel-card,
+  .app-shell .bento-card {
+    padding: 13px 12px;
+  }
+
+  .kpi-value {
+    font-size: clamp(1.2rem, 6vw, 1.48rem);
+  }
+
+  .streak-cadence-strip {
+    gap: 4px;
+  }
+
+  .streak-outcomes-bars {
+    gap: 3px;
+  }
+
+  .dot-matrix-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px 4px;
+  }
+
+  .timeline-row {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .timeline-gridlines,
+  .timeline-axis-ticks {
+    left: 74px;
+    padding-left: 74px;
+  }
+
+  .timeline-gridlines {
+    padding-left: 0;
+  }
+
+  [aria-label='Sort leaderboard by'] .btn {
+    padding: 0 8px;
+    font-size: 0.76rem;
+  }
+
+  .greek-column {
+    max-width: 260px;
+  }
+
+  .greek-shaft {
+    width: 88%;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th:first-child,
+  [aria-label='Student streak leaderboard'] .data-table td:first-child {
+    min-width: 56px;
+  }
+
+  [aria-label='Student streak leaderboard'] .data-table th,
+  [aria-label='Student streak leaderboard'] .data-table td {
+    padding: 8px 9px;
+    font-size: 0.76rem;
+  }
+}

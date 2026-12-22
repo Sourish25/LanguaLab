@@ -1,0 +1,1068 @@
+/* Mobile UI polish for Writing, Speaking, Pronunciation Coach, and Phonetics.
+ * Scoped strictly to <= 768px (plus <= 480px and <= 380px). Desktop (> 1024px) unchanged.
+ * Flat obsidian palette (#000000 / #141414 / #101010), solid #B8F25A lime, solid #FF8A1E orange.
+ * Zero gradients, zero inset glows.
+ */
+
+@media (max-width: 768px) {
+  /* ==================================================
+     Shared Writing & Speaking Mobile Foundations
+     ================================================== */
+
+  /* Prevent single-card squeeze in submission/attempt history stacks */
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .assignments-stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .assignment-card {
+    padding: 14px;
+    background: #141414;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .assignment-card h3,
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .assignment-card p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .status-tag {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .page-header-row > .row-wrap {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .page-header-row > .row-wrap .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .bento-total-readout {
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .bento-card-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .question-timer-pill {
+    margin-left: 0;
+    min-block-size: 40px;
+    padding: 4px 12px;
+  }
+
+  /* ==================================================
+     1. WritingView (Overview, Editor, AI Rubric, History)
+     ================================================== */
+
+  section[aria-label="Writing analytics"] .kpi-pair {
+    gap: 10px;
+  }
+
+  section[aria-label="Writing analytics"] .kpi-item {
+    min-width: 0;
+  }
+
+  section[aria-label="Writing analytics"] .matrix-col-headers {
+    gap: 2px;
+  }
+
+  section[aria-label="Writing analytics"] .matrix-col-headers span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.62rem;
+    text-align: center;
+  }
+
+  section[aria-label="Writing analytics"] .capsule-chart-cols {
+    grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+    gap: 10px 6px;
+  }
+
+  section[aria-label="Writing analytics"] .capsule-col-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.66rem;
+  }
+
+  /* Writing overview topic cards */
+  section[aria-label="Writing analytics"] .section-pill-row {
+    gap: 8px;
+    min-width: 0;
+    background: #101010;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  section[aria-label="Writing analytics"] .section-pill-row strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  section[aria-label="Writing analytics"] .section-pill-row .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Writing editor card */
+  section[aria-labelledby="writing-editor-heading"] {
+    padding: 15px 14px;
+    min-width: 0;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] .section-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] .section-header-row > div {
+    min-width: 0;
+  }
+
+  #writing-editor-heading {
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] .question-timer-pill {
+    align-self: flex-start;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] .topic-notes-box {
+    padding: 12px;
+    background: #101010;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* Comfortable full-width mobile writing textarea */
+  #student-writing-response {
+    width: 100%;
+    min-height: 220px !important;
+    min-block-size: 220px !important;
+    font-size: 16px !important;
+    line-height: 1.6 !important;
+    padding: 12px 14px;
+    background: #101010;
+    resize: vertical;
+  }
+
+  /* Stack Submit / Check with AI / Clear Draft cleanly with >= 44px targets */
+  section[aria-labelledby="writing-editor-heading"] form > div:has(> button[type="submit"]) {
+    display: flex;
+    flex-direction: column !important;
+    align-items: stretch;
+    gap: 10px !important;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] form > div:has(> button[type="submit"]) .btn {
+    width: 100%;
+    min-block-size: 46px;
+    justify-content: center;
+  }
+
+  /* Writing assigned topics sidebar */
+  aside[aria-labelledby="writing-topics-heading"] {
+    padding: 15px 14px;
+    min-width: 0;
+  }
+
+  aside[aria-labelledby="writing-topics-heading"] article {
+    padding: 12px !important;
+    min-width: 0;
+  }
+
+  aside[aria-labelledby="writing-topics-heading"] article strong,
+  aside[aria-labelledby="writing-topics-heading"] article p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  aside[aria-labelledby="writing-topics-heading"] article .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Writing history text preview */
+  section[aria-labelledby="writing-history-heading"] .assignment-card p[style*="pre-wrap"] {
+    padding: 12px !important;
+    background: #101010 !important;
+    font-size: 0.92rem !important;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* AI Writing Rubric card */
+  .ai-rubric-card {
+    padding: 14px;
+    gap: 12px;
+    min-width: 0;
+    background: #101010;
+    border-top: 3px solid #B8F25A;
+  }
+
+  .ai-rubric-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .ai-rubric-head > div {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
+  .ai-rubric-head p {
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+
+  .ai-rubric-overall {
+    flex-shrink: 0;
+    font-size: 1.12rem;
+    padding: 4px 10px;
+    background: #B8F25A;
+    color: #000000;
+  }
+
+  .ai-rubric-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .ai-rubric-metric {
+    padding: 10px;
+    background: #141414;
+    min-width: 0;
+  }
+
+  .ai-rubric-metric strong {
+    font-size: 1.15rem;
+  }
+
+  .ai-rubric-lists {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .ai-rubric-lists li {
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+  }
+
+  .ai-rubric-corrections {
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .ai-correction-row {
+    min-width: 0;
+    padding: 10px;
+    background: #141414;
+    gap: 4px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .ai-correction-pair,
+  .ai-correction-pair del,
+  .ai-correction-pair strong,
+  .ai-correction-row .muted-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* ==================================================
+     2. SpeakingView (Overview, Console, Passage, Scorecard, Sidebar, History)
+     ================================================== */
+
+  section[aria-label="Speaking analytics"] .spk-recent-main strong {
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  section[aria-label="Speaking analytics"] .topic-clean-name {
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  section[aria-label="Speaking analytics"] .topic-clean-btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Speaking stage card & accent + timer strip */
+  .spk-studio-card {
+    padding: 15px 14px;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .spk-studio-stack {
+    gap: 14px;
+    min-width: 0;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .section-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  #speaking-stage-heading {
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .section-header-row > .row-wrap {
+    width: 100%;
+    gap: 8px;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .filter-pill-wrap {
+    flex: 1 1 180px;
+    min-width: 0;
+    min-block-size: 44px;
+    padding: 0 12px;
+    background: #101010;
+    justify-content: space-between;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .filter-pill-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-block-size: 42px;
+    font-size: 16px;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .question-timer-pill {
+    min-block-size: 44px;
+    margin-left: 0;
+    justify-content: center;
+  }
+
+  /* Architectural Acoustic Console: zero clipping on 360px-768px */
+  .spk-console-body {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 14px;
+    background: #101010;
+  }
+
+  .spk-mic-bay {
+    flex-shrink: 0;
+  }
+
+  .spk-mic-orb {
+    inline-size: 50px;
+    block-size: 50px;
+    min-inline-size: 48px;
+    min-block-size: 48px;
+  }
+
+  .spk-meter-deck {
+    flex: 1 1 140px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .spk-eq-bars {
+    width: 100%;
+    grid-template-columns: repeat(28, minmax(0, 1fr));
+    gap: 3px;
+    block-size: 42px;
+  }
+
+  .spk-wave-meta {
+    width: 100%;
+    min-inline-size: 0;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    white-space: normal;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  /* Live reading passage tokens */
+  .spk-teleprompter-head {
+    padding: 9px 14px;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  .spk-passage-body {
+    padding: 14px;
+  }
+
+  .spk-passage-text {
+    font-size: 1.06rem;
+    line-height: 2;
+    overflow-wrap: break-word;
+  }
+
+  .spk-word-token {
+    padding: 3px 3px;
+    overflow-wrap: anywhere;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
+  .spk-word-popover {
+    padding: 12px;
+    gap: 10px;
+    background: #141414;
+  }
+
+  .spk-word-popover .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Reading control buttons: balanced pair on tablet/large phone */
+  .spk-studio-stack > .row-wrap:has(> .btn-primary, > .btn-mistake) {
+    gap: 10px;
+  }
+
+  .spk-studio-stack > .row-wrap:has(> .btn-primary, > .btn-mistake) .btn {
+    flex: 1 1 200px;
+    min-block-size: 46px;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Pronunciation & Fluency Scorecard */
+  .spk-scorecard {
+    background: #101010;
+  }
+
+  .spk-scorecard-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spk-monument {
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: #141414;
+  }
+
+  .spk-monument-body {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    text-align: left;
+  }
+
+  .spk-monument-score {
+    font-size: 3rem;
+    line-height: 1;
+  }
+
+  .spk-pillar-stage {
+    padding: 16px 12px 14px;
+  }
+
+  .spk-pillars-row,
+  .spk-pillar-labels {
+    gap: 10px;
+  }
+
+  .spk-pillar-val {
+    font-size: 0.72rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .spk-pillar-shaft {
+    max-inline-size: 84px;
+    block-size: 96px;
+  }
+
+  .spk-pillar-label {
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    overflow-wrap: anywhere;
+  }
+
+  .spk-metric-strip {
+    padding: 10px 14px;
+    gap: 6px;
+  }
+
+  .spk-meta-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    line-height: 1.3;
+  }
+
+  .spk-coach-box {
+    padding: 14px;
+  }
+
+  .spk-stuck-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+    gap: 8px;
+  }
+
+  .spk-stuck-card {
+    min-width: 0;
+    background: #141414;
+    padding: 10px 12px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+
+  .spk-stuck-text {
+    flex: 1 1 130px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .spk-stuck-card .btn {
+    min-block-size: 44px;
+    min-inline-size: 64px;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .spk-syllable-chip,
+  .spk-stuck-pill {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  /* Transcript panel & audio player */
+  .spk-transcript-panel {
+    padding: 14px;
+    background: #101010;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  #speaking-transcript-box {
+    width: 100%;
+    min-block-size: 96px;
+    font-size: 16px !important;
+    line-height: 1.5;
+    background: #141414;
+  }
+
+  .spk-transcript-panel audio {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-block-size: 44px;
+  }
+
+  .spk-transcript-panel .hold-verify-btn {
+    width: 100%;
+    min-block-size: 48px;
+  }
+
+  .spk-transcript-panel .btn-primary {
+    min-block-size: 46px;
+    justify-content: center;
+  }
+
+  .spk-history-transcript {
+    background: #101010;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.5;
+  }
+
+  /* Assigned Paragraphs selector sidebar */
+  aside[aria-labelledby="speaking-list-heading"] {
+    padding: 15px 14px;
+    min-width: 0;
+  }
+
+  .spk-sidebar-row {
+    padding: 12px;
+    gap: 10px;
+    background: #101010;
+    min-width: 0;
+  }
+
+  .spk-sidebar-title {
+    overflow-wrap: anywhere;
+  }
+
+  .spk-sidebar-btn {
+    min-block-size: 44px;
+    padding: 0 16px;
+    font-size: 0.82rem;
+    justify-content: center;
+  }
+
+  /* ==================================================
+     3. PronunciationCoachPanel
+     ================================================== */
+
+  [data-testid="pronunciation-coach-panel"] {
+    padding: 16px 14px;
+    gap: 14px;
+    min-width: 0;
+    background: #101010 !important;
+    border-color: rgba(184, 242, 90, 0.35) !important;
+  }
+
+  [data-testid="pronunciation-coach-panel"] h2 {
+    overflow-wrap: anywhere;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  /* Define missing btn-danger style on mobile using flat orange */
+  [data-testid="pronunciation-coach-panel"] .btn-danger {
+    background: #FF8A1E;
+    color: #000000;
+    border-color: #FF8A1E;
+  }
+
+  /* Reset inline marginLeft: auto so mode/nav wrap cleanly */
+  [data-testid="pronunciation-coach-panel"] > .row-wrap > div[style*="margin-left"] {
+    margin-left: 0 !important;
+    width: 100%;
+    gap: 8px !important;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-meaning-block {
+    padding: 14px !important;
+    gap: 10px !important;
+    background: #141414;
+    min-width: 0;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-meaning-block strong[style*="1.9rem"] {
+    font-size: clamp(1.45rem, 7vw, 1.85rem) !important;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-pos-pill,
+  [data-testid="pronunciation-coach-panel"] .wotd-ipa {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-ipa {
+    font-size: 0.9rem !important;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-example {
+    font-size: 0.94rem !important;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  /* Flat obsidian status banner for coach notices */
+  [data-testid="pronunciation-coach-panel"] .status-banner {
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: #141414;
+    border: 1px solid #FF8A1E;
+    color: var(--accent-orange-text);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  #pronunciation-transcript-input {
+    width: 100%;
+    font-size: 16px !important;
+    min-block-size: 46px;
+    background: #141414;
+  }
+
+  [data-testid="pronunciation-judgment"] strong {
+    font-size: 0.95rem !important;
+    overflow-wrap: anywhere;
+  }
+
+  /* ==================================================
+     4. PhoneticsPracticePanel
+     ================================================== */
+
+  [data-testid="phonetics-practice-panel"] {
+    padding: 16px 14px;
+    gap: 14px;
+    min-width: 0;
+    background: #101010 !important;
+    border-color: rgba(184, 242, 90, 0.35) !important;
+  }
+
+  [data-testid="phonetics-practice-panel"] h2,
+  [data-testid="phonetics-practice-panel"] h3 {
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+
+  [data-testid="phonetics-practice-panel"] h3 {
+    font-size: 1.04rem !important;
+  }
+
+  [data-testid="phonetics-practice-panel"] .btn {
+    min-block-size: 44px;
+    justify-content: center;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-mcq-fieldset {
+    gap: 10px;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-mcq-option {
+    width: 100%;
+    min-block-size: 50px;
+    padding: 12px;
+    gap: 10px;
+    align-items: center;
+    background: #141414;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-option-badge {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-option-text {
+    min-width: 0;
+    font-size: 0.94rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-review-item {
+    padding: 12px;
+    gap: 8px;
+    background: #141414;
+    min-width: 0;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-review-head {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-review-prompt {
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-review-answers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    font-size: 0.86rem;
+  }
+
+  [data-testid="phonetics-practice-panel"] .battle-review-answers strong {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* ==================================================
+     5. SyllableDisplay
+     ================================================== */
+
+  .syllable-breakdown {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    row-gap: 4px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ==================================================
+   Standard Phone Refinement (<= 480px)
+   ================================================== */
+
+@media (max-width: 480px) {
+  /* Full-width header buttons on phones */
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .page-header-row > .row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .page-header-row > .row-wrap .btn {
+    width: 100%;
+  }
+
+  /* WritingView phone stacking */
+  section[aria-label="Writing analytics"] .section-pill-row > .row-between:last-child {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  section[aria-label="Writing analytics"] .section-pill-row .btn {
+    width: 100%;
+  }
+
+  section[aria-labelledby="writing-editor-heading"] .field-group > div:has([data-testid="writing-word-count"]) {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+  }
+
+  aside[aria-labelledby="writing-topics-heading"] article > div:last-child {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  aside[aria-labelledby="writing-topics-heading"] article .btn {
+    width: 100%;
+  }
+
+  .ai-rubric-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ai-rubric-overall {
+    align-self: flex-start;
+  }
+
+  /* SpeakingView phone stacking & crisp 28-bar waveform */
+  section[aria-label="Speaking analytics"] .topic-clean-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  section[aria-label="Speaking analytics"] .topic-clean-btn {
+    width: 100%;
+  }
+
+  .spk-console-body {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .spk-eq-bars {
+    gap: 2px;
+    block-size: 38px;
+  }
+
+  .spk-word-popover {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .spk-word-popover .btn {
+    width: 100%;
+  }
+
+  .spk-studio-stack > .row-wrap:has(> .btn-primary, > .btn-mistake) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .spk-studio-stack > .row-wrap:has(> .btn-primary, > .btn-mistake) .btn {
+    width: 100%;
+    flex: none;
+  }
+
+  .spk-stuck-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spk-pillars-row,
+  .spk-pillar-labels {
+    gap: 8px;
+  }
+
+  .spk-transcript-panel {
+    padding: 12px;
+  }
+
+  .spk-transcript-panel .btn-primary {
+    width: 100%;
+  }
+
+  .spk-sidebar-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .spk-sidebar-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .spk-sidebar-btn {
+    width: 100%;
+  }
+
+  /* Pronunciation Coach phone stacking */
+  [data-testid="pronunciation-coach-panel"] > .row-between:first-child .btn {
+    width: 100%;
+  }
+
+  [data-testid="pronunciation-coach-panel"] > .row-wrap:has(> div[style*="margin-left"]) > button {
+    flex: 1 1 0;
+  }
+
+  [data-testid="pronunciation-coach-panel"] > .row-wrap:has(> div[style*="margin-left"]) > div[style*="margin-left"] > button {
+    flex: 1 1 auto;
+  }
+
+  [data-testid="pronunciation-coach-panel"] .wotd-meaning-block > .row-wrap:nth-child(2) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px !important;
+  }
+
+  [data-testid="pronunciation-coach-panel"] > .wotd-meaning-block + .row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px !important;
+  }
+
+  [data-testid="pronunciation-coach-panel"] > .wotd-meaning-block + .row-wrap .btn {
+    width: 100%;
+    min-block-size: 46px;
+  }
+
+  [data-testid="pronunciation-coach-panel"] > .wotd-meaning-block + .row-wrap .btn-primary,
+  [data-testid="pronunciation-coach-panel"] > .wotd-meaning-block + .row-wrap .btn-danger {
+    min-block-size: 48px;
+  }
+
+  [data-testid="pronunciation-judgment"] .row-between {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  /* Phonetics Practice phone stacking */
+  [data-testid="phonetics-practice-panel"] > .row-between:first-child .btn,
+  [data-testid="phonetics-practice-panel"] .stack-md > .row-between:last-child .btn,
+  [data-testid="phonetics-practice-panel"] .stack-md > .row-between:first-child > .btn-primary {
+    width: 100%;
+    min-block-size: 46px;
+  }
+}
+
+/* ==================================================
+   Narrow Phone Refinement (<= 380px, e.g. 360x740)
+   ================================================== */
+
+@media (max-width: 380px) {
+  section[aria-labelledby="writing-editor-heading"],
+  aside[aria-labelledby="writing-topics-heading"],
+  .spk-studio-card,
+  aside[aria-labelledby="speaking-list-heading"],
+  [data-testid="pronunciation-coach-panel"],
+  [data-testid="phonetics-practice-panel"] {
+    padding: 13px 12px;
+  }
+
+  /* Keep 28 acoustic bars legible with zero clipping at 360px */
+  .spk-console-body {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .spk-eq-bars {
+    gap: 1.5px;
+    block-size: 36px;
+  }
+
+  .spk-console-state {
+    font-size: 0.92rem;
+  }
+
+  .spk-console-sub {
+    font-size: 0.68rem;
+  }
+
+  /* Tighter speaking overview KPI strip & scorecard pillars */
+  section[aria-label="Speaking analytics"] .spk-summary-kpis {
+    gap: 6px;
+  }
+
+  section[aria-label="Speaking analytics"] .spk-mini-kpi {
+    padding: 8px 6px;
+    align-items: center;
+    text-align: center;
+  }
+
+  section[aria-label="Speaking analytics"] .spk-mini-kpi strong {
+    font-size: 1.15rem;
+  }
+
+  section[aria-label="Speaking analytics"] .spk-mini-kpi span {
+    font-size: 0.68rem;
+  }
+
+  section[aria-labelledby="speaking-stage-heading"] .filter-pill-wrap,
+  section[aria-labelledby="speaking-stage-heading"] .question-timer-pill {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .spk-monument-score {
+    font-size: 2.55rem;
+  }
+
+  .spk-pillars-row,
+  .spk-pillar-labels {
+    gap: 6px;
+  }
+
+  .spk-pillar-val {
+    font-size: 0.66rem;
+  }
+
+  .spk-pillar-label {
+    font-size: 0.7rem;
+  }
+
+  .ai-rubric-card {
+    padding: 12px;
+  }
+
+  .ai-rubric-metric {
+    padding: 8px;
+  }
+
+  .ai-rubric-metric strong {
+    font-size: 1.05rem;
+  }
+}

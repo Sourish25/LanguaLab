@@ -1,0 +1,1038 @@
+/* Mobile UI polish for Teacher Studio, Teacher Home, Student Reports, and Admin Console (<= 768px / <= 480px / <= 380px). */
+
+@media (max-width: 768px) {
+  /* =====================================================================
+     Shared Flat Obsidian & Touch Comfort Rules (Teacher & Admin Scoped)
+     ===================================================================== */
+
+  #t-panel-home,
+  #t-panel-questions,
+  #t-panel-distribute,
+  #t-panel-author,
+  #t-panel-upload,
+  #t-panel-bank,
+  #t-panel-students,
+  [aria-label='Provisioning summary'],
+  [aria-labelledby='register-institute-heading'],
+  [aria-labelledby='issue-teacher-heading'],
+  [aria-labelledby='allocate-students-heading'],
+  [aria-labelledby='directory-heading'] {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  #t-panel-home .bento-card,
+  #t-panel-questions .bento-card,
+  #t-panel-distribute .bento-card,
+  #t-panel-author.bento-card,
+  #t-panel-upload.bento-card,
+  #t-panel-bank.bento-card,
+  #t-panel-students .bento-card,
+  [aria-label='Provisioning summary'] .bento-card,
+  [aria-labelledby='register-institute-heading'].panel-card,
+  [aria-labelledby='issue-teacher-heading'].panel-card,
+  [aria-labelledby='allocate-students-heading'].panel-card,
+  [aria-labelledby='directory-heading'].panel-card {
+    background: #141414;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding: 16px 14px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Prevent iOS Safari zoom and guarantee >= 44px touch targets on inputs/selects/buttons */
+  #t-panel-distribute .field-control,
+  #t-panel-author .field-control,
+  #t-panel-upload .field-control,
+  #t-panel-bank .field-control,
+  #t-panel-students .field-control,
+  #t-panel-distribute .filter-pill-select,
+  #t-panel-students .filter-pill-select,
+  [aria-labelledby='register-institute-heading'] .field-control,
+  [aria-labelledby='issue-teacher-heading'] .field-control,
+  [aria-labelledby='allocate-students-heading'] .field-control,
+  [aria-labelledby='directory-heading'] .field-control,
+  [aria-labelledby='directory-heading'] .filter-pill-select,
+  [data-teacher-editor='true'] .field-control,
+  .page-filters .filter-pill-select {
+    font-size: 16px;
+    min-block-size: 44px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #t-panel-home .btn,
+  #t-panel-questions .btn,
+  #t-panel-distribute .btn,
+  #t-panel-author .btn,
+  #t-panel-upload .btn,
+  #t-panel-bank .btn,
+  #t-panel-students .btn,
+  [aria-labelledby='register-institute-heading'] .btn,
+  [aria-labelledby='issue-teacher-heading'] .btn,
+  [aria-labelledby='allocate-students-heading'] .btn,
+  [aria-labelledby='directory-heading'] .btn,
+  .provisioning-receipt .btn {
+    min-block-size: 44px;
+  }
+
+  #t-panel-distribute .alert-inline-pass,
+  #t-panel-distribute .alert-inline-error,
+  #t-panel-author .alert-inline-pass,
+  #t-panel-author .alert-inline-error,
+  #t-panel-upload .alert-inline-pass,
+  #t-panel-upload .alert-inline-error,
+  #t-panel-bank .alert-inline-pass,
+  #t-panel-bank .alert-inline-error,
+  #t-panel-students .alert-inline-pass,
+  #t-panel-students .alert-inline-error,
+  [aria-labelledby='register-institute-heading'] .alert-inline-pass,
+  [aria-labelledby='register-institute-heading'] .alert-inline-error,
+  [aria-labelledby='issue-teacher-heading'] .alert-inline-pass,
+  [aria-labelledby='issue-teacher-heading'] .alert-inline-error,
+  [aria-labelledby='allocate-students-heading'] .alert-inline-pass,
+  [aria-labelledby='allocate-students-heading'] .alert-inline-error,
+  [aria-labelledby='directory-heading'] .alert-inline-pass,
+  [aria-labelledby='directory-heading'] .alert-inline-error {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  #t-panel-distribute .data-table-wrap,
+  #t-panel-upload .data-table-wrap,
+  #t-panel-students .data-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Teacher Studio header filter pills */
+  .page-header-row .page-filters {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .page-header-row .page-filters .filter-pill-wrap {
+    flex: 1 1 calc(50% - 28px);
+    min-width: 140px;
+    min-block-size: 44px;
+    padding: 0 12px;
+  }
+
+  .page-header-row .page-filters .filter-pill-select {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  /* =====================================================================
+     1. Teacher Home Dashboard (#t-panel-home)
+     ===================================================================== */
+
+  #t-panel-home {
+    gap: 14px;
+  }
+
+  #t-panel-home .page-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  /* Override inline 3-column grid on Class Progress so bars & copy never squish */
+  #t-panel-home .continuous-tick-bar {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 14px;
+  }
+
+  #t-panel-home .continuous-tick-item {
+    gap: 6px;
+  }
+
+  #t-panel-home .bento-card-head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #t-panel-home .bento-total-readout {
+    overflow-wrap: break-word;
+  }
+
+  #t-panel-home .accuracy-chart-wrap {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  #t-panel-home .pace-bars-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  #t-panel-home .pace-bars-grid {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  #t-panel-home .pace-bar-col {
+    min-width: 42px;
+  }
+
+  #t-panel-home .pace-bar-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.64rem;
+  }
+
+  #t-panel-home .pool-summary-counts {
+    gap: 8px;
+  }
+
+  #t-panel-home .pool-count-item {
+    min-width: 0;
+  }
+
+  #t-panel-home .pool-count-val {
+    font-size: 1.35rem;
+  }
+
+  #t-panel-home .pool-count-label {
+    font-size: 0.74rem;
+    line-height: 1.25;
+  }
+
+  #t-panel-home .recent-session-row {
+    gap: 10px;
+  }
+
+  #t-panel-home .recent-session-row > div {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  #t-panel-home .recent-session-row .status-tag {
+    flex-shrink: 0;
+  }
+
+  #t-panel-home .standings-identity {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  #t-panel-home .standings-identity > div {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  #t-panel-home .standings-id {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #t-panel-home .standings-meta {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+
+  /* =====================================================================
+     2. Teacher Studio - Set Questions Hub (#t-panel-questions)
+     ===================================================================== */
+
+  #t-panel-questions .teacher-questions-header {
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  #t-panel-questions .teacher-questions-quick-actions {
+    width: 100%;
+    gap: 8px;
+  }
+
+  #t-panel-questions .teacher-questions-quick-actions .btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+    text-align: center;
+  }
+
+  #t-panel-questions .teacher-skill-action-card {
+    background: #101010;
+    border-color: var(--border-subtle);
+    min-height: 0;
+    padding: 16px 14px;
+    gap: 10px;
+  }
+
+  #t-panel-questions .teacher-skill-action-card:hover {
+    transform: none;
+  }
+
+  #t-panel-questions .teacher-bank-balance-card {
+    padding: 16px 14px;
+  }
+
+  #t-panel-questions .teacher-bank-balance-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  /* =====================================================================
+     3. Teacher Studio - Authoring & Bulk Upload (#t-panel-author, #t-panel-upload)
+     ===================================================================== */
+
+  #t-panel-author .responsive-two-col,
+  #t-panel-author .responsive-split-col,
+  #t-panel-distribute .responsive-two-col,
+  #t-panel-distribute .responsive-split-col {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  /* Override inline max-width on difficulty select wrappers */
+  #t-panel-author .field-group[style*='max-width'],
+  #t-panel-author .field-group[style*='maxWidth'] {
+    max-width: 100% !important;
+  }
+
+  /* Ensure inline MCQ options 2x2 grid collapses to 1-col on phones */
+  #t-panel-author form > div[style*='grid-template-columns'],
+  #t-panel-author form > div[style*='gridTemplateColumns'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+
+  #t-panel-author .field-group > div[style*='justify-content: space-between'] {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #t-panel-author .youtube-frame-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  #t-panel-author .question-set-card {
+    background: #101010;
+    padding: 14px 12px;
+  }
+
+  #t-panel-author .section-pill-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    background: #101010;
+    border: 1px solid var(--border-subtle);
+  }
+
+  #t-panel-author .section-pill-row > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  #t-panel-author input[type='file'],
+  #t-panel-upload input[type='file'],
+  #t-panel-distribute input[type='file'] {
+    width: 100%;
+    min-block-size: 48px;
+    padding: 10px;
+    background: #101010;
+    border: 1px dashed var(--border-control);
+    border-radius: var(--radius-control);
+    font-size: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #t-panel-upload .data-table th,
+  #t-panel-upload .data-table td,
+  #t-panel-distribute .data-table th,
+  #t-panel-distribute .data-table td {
+    padding: 10px 11px;
+    font-size: 0.84rem;
+    vertical-align: top;
+  }
+
+  #t-panel-upload .data-table td:last-child,
+  #t-panel-distribute .data-table td:last-child {
+    min-width: 180px;
+    white-space: normal;
+  }
+
+  #t-panel-upload ul {
+    overflow-wrap: anywhere;
+  }
+
+  /* =====================================================================
+     4. Teacher Studio - Question Bank (#t-panel-bank)
+     ===================================================================== */
+
+  #t-panel-bank .bank-list-wrap {
+    overflow-x: visible;
+  }
+
+  /* Reflow table rows into clean stacked obsidian cards on phones */
+  #t-panel-bank .bank-clean-table,
+  #t-panel-bank .bank-clean-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  #t-panel-bank .bank-clean-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  #t-panel-bank .bank-clean-row:hover {
+    background: transparent;
+  }
+
+  #t-panel-bank .bank-clean-main {
+    display: block;
+    padding: 0;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #t-panel-bank .bank-clean-meta {
+    gap: 5px 6px;
+    margin-bottom: 6px;
+  }
+
+  #t-panel-bank .bank-clean-prompt {
+    font-size: 0.92rem;
+    overflow-wrap: break-word;
+  }
+
+  #t-panel-bank .bank-clean-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+    width: 100%;
+  }
+
+  #t-panel-bank .bank-clean-actions .topic-clean-btn {
+    min-block-size: 44px;
+    padding: 8px 16px;
+    font-size: 0.84rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 1 auto;
+  }
+
+  #t-panel-bank .bank-clean-actions .topic-clean-btn + .topic-clean-btn {
+    margin-left: 0;
+  }
+
+  /* Writing & Speaking review cards inside Question Bank */
+  #t-panel-bank article {
+    background: #101010 !important;
+    padding: 14px 12px !important;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #t-panel-bank article .status-tag {
+    white-space: normal;
+    max-width: 100%;
+    line-height: 1.3;
+  }
+
+  #t-panel-bank article p {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  #t-panel-bank article input.field-control {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* =====================================================================
+     5. Teacher Studio - Assignments & Live Schedule (#t-panel-distribute)
+     ===================================================================== */
+
+  #t-panel-distribute .teacher-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #t-panel-distribute .teacher-kpi-grid .bento-card {
+    padding: 14px 12px;
+    gap: 8px;
+  }
+
+  #t-panel-distribute .status-tag {
+    white-space: normal;
+    max-width: 100%;
+    line-height: 1.3;
+  }
+
+  #t-panel-distribute form.responsive-split-col {
+    align-items: stretch !important;
+  }
+
+  #t-panel-distribute .section-pill-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    background: #101010;
+    border: 1px solid var(--border-subtle);
+  }
+
+  #t-panel-distribute .section-pill-row input[type='date'] {
+    min-inline-size: 0 !important;
+    width: 100%;
+  }
+
+  #t-panel-distribute article input[type='date'] {
+    min-inline-size: 0 !important;
+    flex: 1 1 100% !important;
+    width: 100%;
+  }
+
+  #t-panel-distribute article .muted-copy,
+  #t-panel-distribute article strong {
+    overflow-wrap: break-word;
+  }
+
+  #t-panel-distribute fieldset label {
+    min-block-size: 44px;
+  }
+
+  /* =====================================================================
+     6. Teacher Student Reports Panel (#t-panel-students)
+     ===================================================================== */
+
+  #t-panel-students .section-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  #t-panel-students .filter-pill-wrap {
+    width: 100%;
+    min-block-size: 44px;
+    padding: 0 12px;
+  }
+
+  #t-panel-students .filter-pill-select {
+    min-inline-size: 0 !important;
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  /* Roster cards always full-width on phones */
+  #t-panel-students .assigned-students-roster-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #t-panel-students .assigned-student-roster-btn {
+    padding: 14px;
+    min-block-size: 64px;
+    background: #101010;
+    gap: 10px;
+  }
+
+  #t-panel-students .assigned-student-id {
+    overflow-wrap: anywhere;
+  }
+
+  #t-panel-students .assigned-student-roster-btn > .btn {
+    flex-shrink: 0;
+    min-block-size: 40px;
+    padding: 0 12px;
+    font-size: 0.8rem;
+  }
+
+  /* Student detail KPI & breakdown grids: crisp 2-col */
+  #t-panel-students .teacher-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #t-panel-students .teacher-kpi-card {
+    background: #101010;
+    padding: 12px 12px;
+  }
+
+  #t-panel-students .teacher-kpi-value {
+    font-size: 1.25rem;
+  }
+
+  #t-panel-students .teacher-kpi-sub {
+    font-size: 0.72rem;
+    line-height: 1.3;
+  }
+
+  #t-panel-students .teacher-level-strip,
+  #t-panel-students .teacher-topic-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #t-panel-students .teacher-level-strip {
+    background: #101010;
+    padding: 14px 12px;
+  }
+
+  #t-panel-students .teacher-topic-card {
+    background: #101010;
+    padding: 12px;
+  }
+
+  /* Smooth horizontal scroll pill strip for 6 skill tabs + 2-col Live Battle / Assignments */
+  #t-panel-students .student-detail-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px;
+    background: #101010;
+  }
+
+  #t-panel-students .student-skill-btn-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding-bottom: 2px;
+    width: 100%;
+  }
+
+  #t-panel-students .student-skill-btn-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  #t-panel-students .student-detail-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-block-size: 44px;
+    padding: 8px 12px;
+    font-size: 0.84rem;
+  }
+
+  #t-panel-students .student-assignments-btn-wrap {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    padding-left: 0;
+    border-left: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-control);
+  }
+
+  #t-panel-students .student-detail-tab-btn.is-assignments-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 8px 10px;
+    min-width: 0;
+  }
+
+  /* Student detail cards, status pills & timing tables */
+  #t-panel-students article {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #t-panel-students .status-tag {
+    white-space: normal;
+    max-width: 100%;
+    line-height: 1.3;
+  }
+
+  #t-panel-students .section-pill-row {
+    gap: 6px 10px;
+    overflow-wrap: anywhere;
+  }
+
+  #t-panel-students .teacher-live-stat-card {
+    background: #101010;
+    padding: 14px 12px;
+  }
+
+  #t-panel-students .data-table th,
+  #t-panel-students .data-table td {
+    padding: 9px 10px;
+    font-size: 0.82rem;
+    vertical-align: top;
+  }
+
+  #t-panel-students .data-table td {
+    white-space: normal;
+    min-width: 84px;
+  }
+
+  #t-panel-students .data-table th:first-child,
+  #t-panel-students .data-table td:first-child {
+    min-width: 34px;
+    white-space: nowrap;
+  }
+
+  #t-panel-students .result-badges-cell {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  #t-panel-students article p {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* =====================================================================
+     7. Startup Admin Console
+     ===================================================================== */
+
+  [aria-label='Provisioning summary'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  [aria-label='Provisioning summary'] > .bento-card:last-child {
+    grid-column: 1 / -1;
+  }
+
+  [aria-label='Provisioning summary'] .bento-card {
+    gap: 4px;
+    padding: 14px 12px;
+  }
+
+  [aria-labelledby='register-institute-heading'] .responsive-two-col,
+  [aria-labelledby='issue-teacher-heading'] .responsive-two-col,
+  [aria-labelledby='allocate-students-heading'] .responsive-two-col {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .provisioning-receipt {
+    background: #101010;
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  .provisioning-receipt .section-pill-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    background: #141414;
+    border: 1px solid var(--border-subtle);
+  }
+
+  .provisioning-receipt .section-pill-row span {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  [aria-labelledby='directory-heading'] .section-header-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  [aria-labelledby='directory-heading'] .filter-pill-wrap {
+    width: 100%;
+    min-block-size: 44px;
+    padding: 0 12px;
+  }
+
+  [aria-labelledby='directory-heading'] .filter-pill-select {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  [aria-labelledby='directory-heading'] article {
+    background: #101010 !important;
+    padding: 14px 12px !important;
+    gap: 12px !important;
+  }
+
+  [aria-labelledby='directory-heading'] article h3 {
+    font-size: 1.02rem !important;
+    overflow-wrap: anywhere;
+  }
+
+  [aria-labelledby='directory-heading'] article .row-between {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  [aria-labelledby='directory-heading'] article strong {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  [aria-labelledby='directory-heading'] article input.field-control {
+    flex: 1 1 100% !important;
+    width: 100%;
+  }
+
+  [aria-labelledby='directory-heading'] .section-pill-row {
+    padding: 12px;
+    background: #101010;
+    border: 1px solid var(--border-subtle);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Header filter pills stack cleanly on narrow phones */
+  .page-header-row .page-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-header-row .page-filters .filter-pill-wrap {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .page-header-row .page-filters .filter-reset-btn {
+    align-self: flex-end;
+  }
+
+  /* Teacher Home quick actions balanced 2-up */
+  #t-panel-home .page-header-row > .row-wrap {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #t-panel-home .page-header-row > .row-wrap .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-home .pool-count-val {
+    font-size: 1.2rem;
+  }
+
+  #t-panel-home .pool-count-label {
+    font-size: 0.7rem;
+  }
+
+  /* Set Questions hub buttons stacked cleanly */
+  #t-panel-questions .teacher-questions-quick-actions {
+    flex-direction: column;
+  }
+
+  #t-panel-questions .teacher-questions-quick-actions .btn {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  /* Authoring & Upload full-width action buttons */
+  #t-panel-author > .row-wrap:first-child,
+  #t-panel-author form > div:last-child,
+  #t-panel-upload .btn {
+    width: 100%;
+  }
+
+  #t-panel-author > .row-wrap:first-child .btn,
+  #t-panel-author form > div:last-child .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Question Bank review feedback input + Save Feedback button stacked */
+  #t-panel-bank article > div:has(input.field-control) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #t-panel-bank article > div:has(input.field-control) .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-bank .bank-clean-actions .topic-clean-btn {
+    flex: 1 1 auto;
+  }
+
+  /* Assignments & Live Schedule controls full-width */
+  #t-panel-distribute .page-header-row .btn,
+  #t-panel-distribute .row-between > .btn,
+  #t-panel-distribute form button[type='submit'],
+  #t-panel-distribute form .btn,
+  #t-panel-distribute article .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-distribute fieldset > div {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px !important;
+  }
+
+  #t-panel-distribute .section-pill-row > div:last-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  #t-panel-distribute .section-pill-row > div:last-child input[type='date'],
+  #t-panel-distribute .section-pill-row > div:last-child button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Student Reports full-width header, composer, reset password & message buttons */
+  #t-panel-students .section-header-row > .row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  #t-panel-students .section-header-row > .row-wrap .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-students > .row-between:first-child {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  #t-panel-students > .row-between:first-child > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-students > .row-between:first-child > .row-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    width: 100%;
+  }
+
+  #t-panel-students > .row-between:first-child > .row-wrap .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-students form[data-teacher-editor='true'] .row-wrap {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #t-panel-students form[data-teacher-editor='true'] .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-students .row-between > .row-wrap:has(.filter-pill-wrap) {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #t-panel-students .section-pill-row .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Startup Admin Console full-width buttons & clean action bars */
+  [aria-labelledby='register-institute-heading'] button[type='submit'],
+  [aria-labelledby='issue-teacher-heading'] button[type='submit'],
+  [aria-labelledby='allocate-students-heading'] button[type='submit'],
+  .provisioning-receipt .row-between .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .provisioning-receipt .row-between {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  [aria-labelledby='directory-heading'] article .row-between > .row-wrap:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  [aria-labelledby='directory-heading'] article .row-between > .row-wrap:last-child .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  [aria-labelledby='directory-heading'] article input.field-control + .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 380px) {
+  #t-panel-home .page-header-row > .row-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #t-panel-home .pool-summary-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #t-panel-home .pool-summary-counts .pool-count-item:last-child {
+    grid-column: 1 / -1;
+  }
+
+  #t-panel-distribute .teacher-kpi-grid,
+  #t-panel-students .teacher-kpi-grid {
+    gap: 8px;
+  }
+
+  #t-panel-distribute .teacher-kpi-grid .bento-card,
+  #t-panel-students .teacher-kpi-card {
+    padding: 12px 10px;
+  }
+
+  #t-panel-students .assigned-student-roster-btn {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #t-panel-students .assigned-student-roster-btn > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #t-panel-students .student-assignments-btn-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #t-panel-distribute fieldset > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [aria-label='Provisioning summary'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [aria-label='Provisioning summary'] > .bento-card:last-child {
+    grid-column: auto;
+  }
+}
