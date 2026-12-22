@@ -3,7 +3,16 @@ import {
   ROLE_PLAY_SCENARIOS,
   type RolePlayScenario,
 } from '../data/rolePlayScenarios';
+import {
+  deleteArenaCloudRoom,
+  fetchArenaCloudRoom,
+  findRandomArenaRoomInCloud,
+  saveArenaCloudRoom,
+  subscribeArenaCloudRooms,
+  type ArenaParticipant,
+} from '../domain/arenaCloudSync';
 import { playSound } from '../domain/soundFx';
+import { isSupabaseConfigured } from '../lib/supabase';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
 import {
   CopyIcon,
@@ -14,6 +23,7 @@ import {
 export interface RolePlayStudioProps {
   session: UserSession;
   onRecordSession?: (record: LiveArenaSessionRecord) => void;
+  onPhaseChange?: (inSession: boolean) => void;
   onBackToHome: () => void;
 }
 
@@ -29,13 +39,17 @@ interface RolePlayMessage {
 
 interface RolePlayRoom {
   code: string;
+  kind: 'roleplay';
+  mode: 'code' | 'random';
   scenarioId: string;
   hostId: string;
   hostName: string;
   hostRole: 'A' | 'B';
+  host: ArenaParticipant;
   guestId?: string;
   guestName?: string;
   guestRole?: 'A' | 'B';
+  guest?: ArenaParticipant;
   status: 'waiting' | 'active' | 'finished';
   messages: RolePlayMessage[];
   updatedAt: number;
@@ -77,7 +91,7 @@ function loadRooms(): Record<string, RolePlayRoom> {
   }
 }
 
-function saveRoom(room: RolePlayRoom): void {
+function saveRoom(room: RolePlayRoom, options?: { isCreate?: boolean }): void {
   const rooms = loadRooms();
   rooms[room.code] = room;
   try {
@@ -94,6 +108,33 @@ function saveRoom(room: RolePlayRoom): void {
   } catch {
     // ignore broadcast errors
   }
+  saveArenaCloudRoom(room, options);
+}
+
+function removeLocalRoom(code: string): void {
+  const rooms = loadRooms();
+  if (code in rooms) {
+    delete rooms[code];
+    try {
+      window.localStorage.setItem(RP_ROOMS_KEY, JSON.stringify(rooms));
+    } catch {
+      // ignore
+    }
+  }
+  deleteArenaCloudRoom(code);
+}
+
+function findLocalRandomRolePlayRoom(excludeHostId: string): RolePlayRoom | null {
+  const now = Date.now();
+  const rooms = loadRooms();
+  for (const candidate of Object.values(rooms)) {
+    if (!candidate || candidate.status !== 'waiting' || candidate.guestId) continue;
+    if (candidate.mode !== 'random') continue;
+    if (candidate.hostId === excludeHostId) continue;
+    if (now - candidate.updatedAt > 90_000) continue;
+    return candidate;
+  }
+  return null;
 }
 
 interface SpeechRecLike {
@@ -130,7 +171,12 @@ function speakLine(text: string): void {
   }
 }
 
-export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RolePlayStudioProps) {
+export function RolePlayStudio({
+  session,
+  onRecordSession,
+  onPhaseChange,
+  onBackToHome,
+}: RolePlayStudioProps) {
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
@@ -141,6 +187,7 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [aiPromptVisible, setAiPromptVisible] = useState(false);
 
   const [room, setRoom] = useState<RolePlayRoom | null>(null);
   const [messages, setMessages] = useState<RolePlayMessage[]>([]);
@@ -152,6 +199,7 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
   const [elapsedMs, setElapsedMs] = useState(0);
   const startedAtRef = useRef<number>(Date.now());
   const aiTimerRef = useRef<number | null>(null);
+  const randomTimerRef = useRef<number | null>(null);
   const recRef = useRef<SpeechRecLike | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -199,8 +247,19 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
   };
 
   useEffect(() => {
+    onPhaseChange?.(phase !== 'lobby');
+  }, [phase, onPhaseChange]);
+
+  useEffect(() => {
+    return () => {
+      onPhaseChange?.(false);
+    };
+  }, [onPhaseChange]);
+
+  useEffect(() => {
     return () => {
       if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+      if (randomTimerRef.current !== null) window.clearTimeout(randomTimerRef.current);
       stopRecording();
       try {
         window.speechSynthesis?.cancel();
@@ -210,15 +269,32 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
     };
   }, []);
 
-  // Cross-tab live sync for paired student Role Play booths
+  const clearRandomTimer = () => {
+    if (randomTimerRef.current !== null) {
+      window.clearTimeout(randomTimerRef.current);
+      randomTimerRef.current = null;
+    }
+  };
+
+  // Cross-tab & Supabase Realtime live sync for paired student Role Play booths
   useEffect(() => {
     const handleIncoming = (incoming: RolePlayRoom) => {
       if (incoming.code !== activeCodeRef.current) return;
-      setRoom(incoming);
-      setMessages(incoming.messages);
+      setRoom((prev) => {
+        if (prev && prev.code === incoming.code && prev.messages.length > incoming.messages.length) {
+          return prev;
+        }
+        return incoming;
+      });
+      setMessages((prev) =>
+        incoming.messages.length >= prev.length ? incoming.messages : prev,
+      );
       if (incoming.status === 'active') {
+        clearRandomTimer();
+        setAiPromptVisible(false);
         setPhase((prev) => {
           if (prev === 'waiting') {
+            setSelectedScenarioId(incoming.scenarioId);
             startedAtRef.current = Date.now();
             setElapsedMs(0);
             playSound('start');
@@ -254,11 +330,62 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
       }
     }
 
+    const unsubscribeCloud = subscribeArenaCloudRooms<RolePlayRoom>('roleplay', handleIncoming);
+
     return () => {
       window.removeEventListener('storage', onStorage);
       channel?.close();
+      unsubscribeCloud();
     };
   }, [scenario.turns.length]);
+
+  // Cloud polling fallback so Role Play booths never stall on mobile WebSocket hiccups.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !room?.code || mode !== 'peer') return;
+    if (phase !== 'waiting' && phase !== 'booth') return;
+    const code = room.code;
+    const intervalId = window.setInterval(() => {
+      void (async () => {
+        const latest = await fetchArenaCloudRoom<RolePlayRoom>(code, 'roleplay');
+        if (activeCodeRef.current !== code) return;
+        if (latest) {
+          setRoom((prev) =>
+            prev && prev.code === latest.code && prev.messages.length > latest.messages.length
+              ? prev
+              : latest,
+          );
+          setMessages((prev) => (latest.messages.length >= prev.length ? latest.messages : prev));
+          if (latest.status === 'active' && phase === 'waiting') {
+            clearRandomTimer();
+            setAiPromptVisible(false);
+            startedAtRef.current = Date.now();
+            setElapsedMs(0);
+            playSound('start');
+            setPhase('booth');
+            return;
+          }
+          if (latest.messages.length >= scenario.turns.length && phase === 'booth') {
+            setPhase('summary');
+            return;
+          }
+        }
+        if (phase === 'waiting' && room.mode === 'random' && !latest?.guestId) {
+          const candidate = await findRandomArenaRoomInCloud<RolePlayRoom>('roleplay', playerId);
+          if (
+            candidate &&
+            candidate.code !== code &&
+            activeCodeRef.current === code &&
+            code > candidate.code
+          ) {
+            clearRandomTimer();
+            removeLocalRoom(code);
+            enterPeerRoomAsGuest(candidate);
+          }
+        }
+      })();
+    }, 1800);
+    return () => window.clearInterval(intervalId);
+  }, [phase, room?.code, room?.mode, mode, playerId, scenario.turns.length]);
 
   useEffect(() => {
     if (phase !== 'booth') return;
@@ -311,6 +438,11 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
 
   const startAiSession = (overrideRole?: 'A' | 'B') => {
     playSound('start');
+    clearRandomTimer();
+    setAiPromptVisible(false);
+    if (room && room.status === 'waiting') {
+      removeLocalRoom(room.code);
+    }
     setErrorMsg(null);
     if (overrideRole) setMyRole(overrideRole);
     setMode('ai');
@@ -326,38 +458,38 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
     setPhase('booth');
   };
 
-  const handleCreatePeerRoom = () => {
-    playSound('click');
-    setErrorMsg(null);
-    setCopyStatus('idle');
-    const code = generateRolePlayCode();
-    const newRoom: RolePlayRoom = {
-      code,
-      scenarioId: scenario.id,
-      hostId: playerId,
-      hostName: playerName,
-      hostRole: myRole,
-      status: 'waiting',
-      messages: [],
+  const enterPeerRoomAsGuest = (found: RolePlayRoom) => {
+    if (room && room.status === 'waiting' && room.code !== found.code) {
+      removeLocalRoom(room.code);
+    }
+    const assignedRole: 'A' | 'B' = found.hostRole === 'A' ? 'B' : 'A';
+    const activeRoom: RolePlayRoom = {
+      ...found,
+      kind: 'roleplay',
+      host: found.host ?? { id: found.hostId, name: found.hostName },
+      guestId: playerId,
+      guestName: playerName,
+      guestRole: assignedRole,
+      guest: { id: playerId, name: playerName },
+      status: 'active',
       updatedAt: Date.now(),
     };
-    saveRoom(newRoom);
+    saveRoom(activeRoom);
+
+    clearRandomTimer();
+    setAiPromptVisible(false);
+    setSelectedScenarioId(found.scenarioId);
+    setMyRole(assignedRole);
     setMode('peer');
-    setRoom(newRoom);
-    setMessages([]);
-    setPhase('waiting');
+    setRoom(activeRoom);
+    setMessages(activeRoom.messages);
+    startedAtRef.current = Date.now();
+    setElapsedMs(0);
+    playSound('start');
+    setPhase('booth');
   };
 
-  const handleJoinPeerRoom = (event: React.FormEvent) => {
-    event.preventDefault();
-    playSound('click');
-    setErrorMsg(null);
-    const code = normalizeCode(joinCodeInput);
-    if (!code) {
-      setErrorMsg('Enter a valid Role Play code (for example, RP-4K9M).');
-      return;
-    }
-    const found = loadRooms()[code];
+  const applyJoinFoundRoom = (code: string, found: RolePlayRoom | null) => {
     if (!found) {
       setErrorMsg(`No active Role Play room found for code "${code}".`);
       return;
@@ -370,27 +502,102 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
       setErrorMsg('You created this room. Share the code with a classmate, or click Practice With AI Partner.');
       return;
     }
+    enterPeerRoomAsGuest(found);
+  };
 
-    const assignedRole: 'A' | 'B' = found.hostRole === 'A' ? 'B' : 'A';
-    const activeRoom: RolePlayRoom = {
-      ...found,
-      guestId: playerId,
-      guestName: playerName,
-      guestRole: assignedRole,
-      status: 'active',
+  const handleCreatePeerRoom = () => {
+    playSound('click');
+    setErrorMsg(null);
+    setCopyStatus('idle');
+    setAiPromptVisible(false);
+    const code = generateRolePlayCode();
+    const newRoom: RolePlayRoom = {
+      code,
+      kind: 'roleplay',
+      mode: 'code',
+      scenarioId: scenario.id,
+      hostId: playerId,
+      hostName: playerName,
+      hostRole: myRole,
+      host: { id: playerId, name: playerName },
+      status: 'waiting',
+      messages: [],
       updatedAt: Date.now(),
     };
-    saveRoom(activeRoom);
-
-    setSelectedScenarioId(found.scenarioId);
-    setMyRole(assignedRole);
+    saveRoom(newRoom, { isCreate: true });
     setMode('peer');
-    setRoom(activeRoom);
-    setMessages(activeRoom.messages);
-    startedAtRef.current = Date.now();
-    setElapsedMs(0);
-    playSound('start');
-    setPhase('booth');
+    setRoom(newRoom);
+    setMessages([]);
+    setPhase('waiting');
+  };
+
+  const queueRandomRolePlay = () => {
+    const code = generateRolePlayCode();
+    const newRoom: RolePlayRoom = {
+      code,
+      kind: 'roleplay',
+      mode: 'random',
+      scenarioId: scenario.id,
+      hostId: playerId,
+      hostName: playerName,
+      hostRole: myRole,
+      host: { id: playerId, name: playerName },
+      status: 'waiting',
+      messages: [],
+      updatedAt: Date.now(),
+    };
+    saveRoom(newRoom, { isCreate: true });
+    setMode('peer');
+    setRoom(newRoom);
+    setMessages([]);
+    setAiPromptVisible(false);
+    setPhase('waiting');
+    randomTimerRef.current = window.setTimeout(() => {
+      const latest = activeCodeRef.current === code ? loadRooms()[code] : null;
+      if (latest && latest.status === 'active') return;
+      setAiPromptVisible(true);
+    }, 2800);
+  };
+
+  const handleGoRandomRolePlay = () => {
+    playSound('click');
+    setErrorMsg(null);
+    clearRandomTimer();
+    const localMatch = findLocalRandomRolePlayRoom(playerId);
+    if (localMatch) {
+      enterPeerRoomAsGuest(localMatch);
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      queueRandomRolePlay();
+      return;
+    }
+    void findRandomArenaRoomInCloud<RolePlayRoom>('roleplay', playerId).then((cloudMatch) => {
+      if (cloudMatch) {
+        enterPeerRoomAsGuest(cloudMatch);
+      } else {
+        queueRandomRolePlay();
+      }
+    });
+  };
+
+  const handleJoinPeerRoom = (event: React.FormEvent) => {
+    event.preventDefault();
+    playSound('click');
+    setErrorMsg(null);
+    const code = normalizeCode(joinCodeInput);
+    if (!code) {
+      setErrorMsg('Enter a valid Role Play code (for example, RP-4K9M).');
+      return;
+    }
+    const localFound = loadRooms()[code] ?? null;
+    if (!isSupabaseConfigured) {
+      applyJoinFoundRoom(code, localFound);
+      return;
+    }
+    void fetchArenaCloudRoom<RolePlayRoom>(code, 'roleplay').then((cloudFound) => {
+      applyJoinFoundRoom(code, cloudFound ?? localFound);
+    });
   };
 
   const handleStartRecording = async () => {
@@ -595,7 +802,12 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
       }
     }
     stopRecording();
+    clearRandomTimer();
+    setAiPromptVisible(false);
     if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+    if (room && room.status === 'waiting') {
+      removeLocalRoom(room.code);
+    }
     setRoom(null);
     setMessages([]);
     setDraftText('');
@@ -716,6 +928,9 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
               <button type="button" className="btn btn-primary" onClick={handleCreatePeerRoom}>
                 <SpeakingIcon size={15} /> Create Role-Play Code
               </button>
+              <button type="button" className="btn btn-secondary" onClick={handleGoRandomRolePlay}>
+                Go Random
+              </button>
             </div>
             <form className="battle-join-form" onSubmit={handleJoinPeerRoom}>
               <label htmlFor="rp-join-code-input" className="visually-hidden">
@@ -762,31 +977,100 @@ export function RolePlayStudio({ session, onRecordSession, onBackToHome }: RoleP
     return (
       <div className="panel-card battle-waiting-card" aria-live="polite">
         <span className="status-tag status-tag-passed">
-          Role Play · {scenario.title}
+          {room.mode === 'random' ? 'Random Role Play' : 'Role Play'} · {scenario.title}
         </span>
-        <h1>Share Your Booth Code</h1>
+        <h1>
+          {room.mode === 'random'
+            ? aiPromptVisible
+              ? 'No Live Partner Found'
+              : 'Finding a Random Partner...'
+            : 'Share Your Booth Code'}
+        </h1>
         <p className="muted-copy battle-waiting-sub">
-          You are playing <strong>{myRoleInfo.name}</strong>. Share this code with another student to pair them as <strong>{partnerRoleInfo.name}</strong> live.
+          {room.mode === 'random'
+            ? aiPromptVisible
+              ? 'No other student is waiting right now. Keep waiting or practice with an AI partner instead.'
+              : `Matching you with another student for ${scenario.title}.`
+            : (
+              <>
+                You are playing <strong>{myRoleInfo.name}</strong>. Share this code with another student to pair them as <strong>{partnerRoleInfo.name}</strong> live.
+              </>
+            )}
         </p>
-        <div className="battle-share-code-box" data-testid="roleplay-room-code">
-          {room.code}
-        </div>
+        {room.mode !== 'random' && (
+          <div className="battle-share-code-box" data-testid="roleplay-room-code">
+            {room.code}
+          </div>
+        )}
         <div className="battle-waiting-actions">
-          <button type="button" className="btn btn-primary" onClick={handleCopyCode}>
-            <CopyIcon size={15} />
-            <span>{copyStatus === 'copied' ? 'Code Copied!' : copyStatus === 'failed' ? 'Copy Manually' : 'Copy Code'}</span>
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => startAiSession()}>
+          {room.mode !== 'random' && (
+            <button type="button" className="btn btn-primary" onClick={handleCopyCode}>
+              <CopyIcon size={15} />
+              <span>{copyStatus === 'copied' ? 'Code Copied!' : copyStatus === 'failed' ? 'Copy Manually' : 'Copy Code'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={room.mode === 'random' ? 'btn btn-primary' : 'btn btn-secondary'}
+            onClick={() => startAiSession()}
+          >
             Practice With AI Partner Instead
           </button>
           <button type="button" className="btn btn-secondary" onClick={handleExitToLobby}>
-            Cancel Booth
+            {room.mode === 'random' ? 'Cancel Search' : 'Cancel Booth'}
           </button>
         </div>
         <div className="battle-radar-status">
           <span className="battle-pulse-dot" aria-hidden="true" />
           <span>Waiting for partner to join {room.code}...</span>
         </div>
+        {room.mode !== 'random' && (
+          <div
+            style={{
+              width: '100%',
+              paddingTop: '16px',
+              marginTop: '4px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <label
+              htmlFor="rp-waiting-join-code-input"
+              className="muted-copy"
+              style={{ fontSize: '0.84rem', fontWeight: 600, textAlign: 'center' }}
+            >
+              Have a friend&apos;s code? Join their booth instead
+            </label>
+            <form
+              className="battle-join-form"
+              style={{ justifyContent: 'center' }}
+              onSubmit={handleJoinPeerRoom}
+            >
+              <input
+                id="rp-waiting-join-code-input"
+                type="text"
+                className="text-input battle-code-input"
+                placeholder="Enter code (e.g. RP-4K9M)"
+                value={joinCodeInput}
+                onChange={(e) => {
+                  setErrorMsg(null);
+                  setJoinCodeInput(e.target.value.toUpperCase());
+                }}
+                maxLength={10}
+              />
+              <button type="submit" className="btn btn-secondary">
+                Join Booth
+              </button>
+            </form>
+            {errorMsg && (
+              <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
+                {errorMsg}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     );
   }

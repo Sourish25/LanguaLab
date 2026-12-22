@@ -184,13 +184,11 @@ export function buildLiveBattlePacket(
 export function determineBattleOutcome(
   playerScore: number,
   opponentScore: number,
-  playerTotalMs: number,
-  opponentTotalMs: number,
+  _playerTotalMs: number,
+  _opponentTotalMs: number,
 ): 'win' | 'loss' | 'draw' {
   if (playerScore > opponentScore) return 'win';
   if (playerScore < opponentScore) return 'loss';
-  if (playerTotalMs < opponentTotalMs) return 'win';
-  if (playerTotalMs > opponentTotalMs) return 'loss';
   return 'draw';
 }
 
@@ -501,8 +499,9 @@ export async function findRandomBattleRoomInCloud(
       .limit(5);
     if (error || !Array.isArray(data)) return null;
     for (const row of data) {
-      const candidate = row.room_json as LiveBattleRoom | undefined;
+      const candidate = row.room_json as (LiveBattleRoom & { kind?: string }) | undefined;
       if (!candidate || candidate.status !== 'waiting' || candidate.guest) continue;
+      if (candidate.kind || candidate.code.startsWith('RP-') || candidate.code.startsWith('DB-')) continue;
       const hostNorm = candidate.host.id.trim().toUpperCase().replace(/\s+/g, '');
       if (hostNorm === normalizedSelf) continue;
       return candidate;

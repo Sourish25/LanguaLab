@@ -54,11 +54,11 @@ describe('Live Battle Practice', () => {
     expect(reading.questions.every((q) => q.passageId === reading.passage!.id)).toBe(true);
   });
 
-  it('determines winner by accuracy first and breaks ties with faster completion time', () => {
+  it('determines winner by score and treats equal scores as a tie regardless of time', () => {
     expect(determineBattleOutcome(4, 3, 50_000, 20_000)).toBe('win');
     expect(determineBattleOutcome(2, 4, 15_000, 45_000)).toBe('loss');
-    expect(determineBattleOutcome(4, 4, 25_000, 30_000)).toBe('win');
-    expect(determineBattleOutcome(4, 4, 35_000, 30_000)).toBe('loss');
+    expect(determineBattleOutcome(4, 4, 25_000, 30_000)).toBe('draw');
+    expect(determineBattleOutcome(4, 4, 35_000, 30_000)).toBe('draw');
     expect(determineBattleOutcome(4, 4, 30_000, 30_000)).toBe('draw');
   });
 
@@ -727,5 +727,69 @@ describe('Live Battle Practice', () => {
     expect(within(hostView.container).getByText(/^Grammar$/i)).toBeInTheDocument();
     expect(within(guestView.container).getByText(/Question 1 of 5/i)).toBeInTheDocument();
     expect(within(guestView.container).getByText(/^Grammar$/i)).toBeInTheDocument();
+  });
+
+  it('shows Tie for equal-score battle history, hides mode switcher after creating Role Play/Debate code, and offers Go Random in both', () => {
+    const seed = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Rohit',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[
+          {
+            id: 'hist-tie-1',
+            roomCode: 'LL-P920',
+            mode: 'code',
+            skill: 'vocabulary',
+            studentId: 'STU-00001-1-1',
+            studentName: 'Rohit',
+            opponentId: 'STU-00001-1-2',
+            opponentName: 'Student 1-2',
+            opponentIsLivePeer: true,
+            playerScore: 4,
+            opponentScore: 4,
+            totalQuestions: 5,
+            playerTotalMs: 138000,
+            opponentTotalMs: 120000,
+            // Even legacy rows recorded as 'loss' must display as Tie when scores are equal
+            outcome: 'loss',
+            completedAt: new Date().toISOString(),
+          },
+        ]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Tie')).toBeInTheDocument();
+    expect(screen.getByText('1T')).toBeInTheDocument();
+    expect(screen.queryByText('Defeat')).not.toBeInTheDocument();
+
+    // Switch to Role Play -> Go Random exists -> Create Code hides the mode switcher
+    fireEvent.click(screen.getByRole('tab', { name: /Role Play/i }));
+    expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Create Role-Play Code/i }));
+    expect(screen.getByTestId('roleplay-room-code')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel Booth/i }));
+    expect(screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i })).toBeInTheDocument();
+
+    // Switch to Debates -> Go Random exists -> Create Code hides the mode switcher
+    fireEvent.click(screen.getByRole('tab', { name: /Debates/i }));
+    expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Create Debate Code/i }));
+    expect(screen.getByTestId('debate-room-code')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel Room/i }));
+    expect(screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i })).toBeInTheDocument();
   });
 });

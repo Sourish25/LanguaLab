@@ -4,7 +4,16 @@ import {
   DEBATE_TOPICS,
   type DebateTopic,
 } from '../data/debateTopics';
+import {
+  deleteArenaCloudRoom,
+  fetchArenaCloudRoom,
+  findRandomArenaRoomInCloud,
+  saveArenaCloudRoom,
+  subscribeArenaCloudRooms,
+  type ArenaParticipant,
+} from '../domain/arenaCloudSync';
 import { playSound } from '../domain/soundFx';
+import { isSupabaseConfigured } from '../lib/supabase';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
 import {
   CopyIcon,
@@ -15,6 +24,7 @@ import {
 export interface DebateStudioProps {
   session: UserSession;
   onRecordSession?: (record: LiveArenaSessionRecord) => void;
+  onPhaseChange?: (inSession: boolean) => void;
   onBackToHome: () => void;
 }
 
@@ -34,13 +44,17 @@ interface DebateMessage {
 
 interface DebateRoom {
   code: string;
+  kind: 'debate';
+  mode: 'code' | 'random';
   topicId: string;
   hostId: string;
   hostName: string;
   hostStance: Stance;
+  host: ArenaParticipant;
   guestId?: string;
   guestName?: string;
   guestStance?: Stance;
+  guest?: ArenaParticipant;
   status: 'waiting' | 'active' | 'finished';
   messages: DebateMessage[];
   updatedAt: number;
@@ -85,7 +99,7 @@ function loadRooms(): Record<string, DebateRoom> {
   }
 }
 
-function saveRoom(room: DebateRoom): void {
+function saveRoom(room: DebateRoom, options?: { isCreate?: boolean }): void {
   const rooms = loadRooms();
   rooms[room.code] = room;
   try {
@@ -102,6 +116,33 @@ function saveRoom(room: DebateRoom): void {
   } catch {
     // ignore broadcast errors
   }
+  saveArenaCloudRoom(room, options);
+}
+
+function removeLocalRoom(code: string): void {
+  const rooms = loadRooms();
+  if (code in rooms) {
+    delete rooms[code];
+    try {
+      window.localStorage.setItem(DB_ROOMS_KEY, JSON.stringify(rooms));
+    } catch {
+      // ignore
+    }
+  }
+  deleteArenaCloudRoom(code);
+}
+
+function findLocalRandomDebateRoom(excludeHostId: string): DebateRoom | null {
+  const now = Date.now();
+  const rooms = loadRooms();
+  for (const candidate of Object.values(rooms)) {
+    if (!candidate || candidate.status !== 'waiting' || candidate.guestId) continue;
+    if (candidate.mode !== 'random') continue;
+    if (candidate.hostId === excludeHostId) continue;
+    if (now - candidate.updatedAt > 90_000) continue;
+    return candidate;
+  }
+  return null;
 }
 
 interface SpeechRecLike {
@@ -138,7 +179,12 @@ function speakLine(text: string): void {
   }
 }
 
-export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateStudioProps) {
+export function DebateStudio({
+  session,
+  onRecordSession,
+  onPhaseChange,
+  onBackToHome,
+}: DebateStudioProps) {
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
@@ -149,6 +195,7 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [aiPromptVisible, setAiPromptVisible] = useState(false);
 
   const [room, setRoom] = useState<DebateRoom | null>(null);
   const [messages, setMessages] = useState<DebateMessage[]>([]);
@@ -160,6 +207,7 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
   const [elapsedMs, setElapsedMs] = useState(0);
   const startedAtRef = useRef<number>(Date.now());
   const aiTimerRef = useRef<number | null>(null);
+  const randomTimerRef = useRef<number | null>(null);
   const recRef = useRef<SpeechRecLike | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -207,8 +255,19 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
   };
 
   useEffect(() => {
+    onPhaseChange?.(phase !== 'lobby');
+  }, [phase, onPhaseChange]);
+
+  useEffect(() => {
+    return () => {
+      onPhaseChange?.(false);
+    };
+  }, [onPhaseChange]);
+
+  useEffect(() => {
     return () => {
       if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+      if (randomTimerRef.current !== null) window.clearTimeout(randomTimerRef.current);
       stopRecording();
       try {
         window.speechSynthesis?.cancel();
@@ -218,15 +277,32 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
     };
   }, []);
 
-  // Cross-tab live sync for paired Debate rooms
+  const clearRandomTimer = () => {
+    if (randomTimerRef.current !== null) {
+      window.clearTimeout(randomTimerRef.current);
+      randomTimerRef.current = null;
+    }
+  };
+
+  // Cross-tab & Supabase Realtime live sync for paired Debate rooms
   useEffect(() => {
     const handleIncoming = (incoming: DebateRoom) => {
       if (incoming.code !== activeCodeRef.current) return;
-      setRoom(incoming);
-      setMessages(incoming.messages);
+      setRoom((prev) => {
+        if (prev && prev.code === incoming.code && prev.messages.length > incoming.messages.length) {
+          return prev;
+        }
+        return incoming;
+      });
+      setMessages((prev) =>
+        incoming.messages.length >= prev.length ? incoming.messages : prev,
+      );
       if (incoming.status === 'active') {
+        clearRandomTimer();
+        setAiPromptVisible(false);
         setPhase((prev) => {
           if (prev === 'waiting') {
+            setSelectedTopicId(incoming.topicId);
             startedAtRef.current = Date.now();
             setElapsedMs(0);
             playSound('start');
@@ -262,11 +338,62 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
       }
     }
 
+    const unsubscribeCloud = subscribeArenaCloudRooms<DebateRoom>('debate', handleIncoming);
+
     return () => {
       window.removeEventListener('storage', onStorage);
       channel?.close();
+      unsubscribeCloud();
     };
   }, [topic.rounds.length]);
+
+  // Cloud polling fallback so paired Debates never stall on mobile WebSocket hiccups.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !room?.code || mode !== 'peer') return;
+    if (phase !== 'waiting' && phase !== 'stage') return;
+    const code = room.code;
+    const intervalId = window.setInterval(() => {
+      void (async () => {
+        const latest = await fetchArenaCloudRoom<DebateRoom>(code, 'debate');
+        if (activeCodeRef.current !== code) return;
+        if (latest) {
+          setRoom((prev) =>
+            prev && prev.code === latest.code && prev.messages.length > latest.messages.length
+              ? prev
+              : latest,
+          );
+          setMessages((prev) => (latest.messages.length >= prev.length ? latest.messages : prev));
+          if (latest.status === 'active' && phase === 'waiting') {
+            clearRandomTimer();
+            setAiPromptVisible(false);
+            startedAtRef.current = Date.now();
+            setElapsedMs(0);
+            playSound('start');
+            setPhase('stage');
+            return;
+          }
+          if (latest.messages.length >= topic.rounds.length && phase === 'stage') {
+            setPhase('summary');
+            return;
+          }
+        }
+        if (phase === 'waiting' && room.mode === 'random' && !latest?.guestId) {
+          const candidate = await findRandomArenaRoomInCloud<DebateRoom>('debate', playerId);
+          if (
+            candidate &&
+            candidate.code !== code &&
+            activeCodeRef.current === code &&
+            code > candidate.code
+          ) {
+            clearRandomTimer();
+            removeLocalRoom(code);
+            enterPeerDebateAsGuest(candidate);
+          }
+        }
+      })();
+    }, 1800);
+    return () => window.clearInterval(intervalId);
+  }, [phase, room?.code, room?.mode, mode, playerId, topic.rounds.length]);
 
   useEffect(() => {
     if (phase !== 'stage') return;
@@ -320,6 +447,11 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
 
   const startAiDebate = (overrideStance?: Stance) => {
     playSound('start');
+    clearRandomTimer();
+    setAiPromptVisible(false);
+    if (room && room.status === 'waiting') {
+      removeLocalRoom(room.code);
+    }
     setErrorMsg(null);
     if (overrideStance) setMyStance(overrideStance);
     setMode('ai');
@@ -335,38 +467,38 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
     setPhase('stage');
   };
 
-  const handleCreatePeerDebate = () => {
-    playSound('click');
-    setErrorMsg(null);
-    setCopyStatus('idle');
-    const code = generateDebateCode();
-    const newRoom: DebateRoom = {
-      code,
-      topicId: topic.id,
-      hostId: playerId,
-      hostName: playerName,
-      hostStance: myStance,
-      status: 'waiting',
-      messages: [],
+  const enterPeerDebateAsGuest = (found: DebateRoom) => {
+    if (room && room.status === 'waiting' && room.code !== found.code) {
+      removeLocalRoom(room.code);
+    }
+    const assignedStance: Stance = found.hostStance === 'for' ? 'against' : 'for';
+    const activeRoom: DebateRoom = {
+      ...found,
+      kind: 'debate',
+      host: found.host ?? { id: found.hostId, name: found.hostName },
+      guestId: playerId,
+      guestName: playerName,
+      guestStance: assignedStance,
+      guest: { id: playerId, name: playerName },
+      status: 'active',
       updatedAt: Date.now(),
     };
-    saveRoom(newRoom);
+    saveRoom(activeRoom);
+
+    clearRandomTimer();
+    setAiPromptVisible(false);
+    setSelectedTopicId(found.topicId);
+    setMyStance(assignedStance);
     setMode('peer');
-    setRoom(newRoom);
-    setMessages([]);
-    setPhase('waiting');
+    setRoom(activeRoom);
+    setMessages(activeRoom.messages);
+    startedAtRef.current = Date.now();
+    setElapsedMs(0);
+    playSound('start');
+    setPhase('stage');
   };
 
-  const handleJoinPeerDebate = (event: React.FormEvent) => {
-    event.preventDefault();
-    playSound('click');
-    setErrorMsg(null);
-    const code = normalizeCode(joinCodeInput);
-    if (!code) {
-      setErrorMsg('Enter a valid debate code (for example, DB-4K9M).');
-      return;
-    }
-    const found = loadRooms()[code];
+  const applyJoinFoundDebate = (code: string, found: DebateRoom | null) => {
     if (!found) {
       setErrorMsg(`No active debate room found for code "${code}".`);
       return;
@@ -379,27 +511,102 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
       setErrorMsg('You created this room. Share the code with a classmate, or click Debate AI Opponent.');
       return;
     }
+    enterPeerDebateAsGuest(found);
+  };
 
-    const assignedStance: Stance = found.hostStance === 'for' ? 'against' : 'for';
-    const activeRoom: DebateRoom = {
-      ...found,
-      guestId: playerId,
-      guestName: playerName,
-      guestStance: assignedStance,
-      status: 'active',
+  const handleCreatePeerDebate = () => {
+    playSound('click');
+    setErrorMsg(null);
+    setCopyStatus('idle');
+    setAiPromptVisible(false);
+    const code = generateDebateCode();
+    const newRoom: DebateRoom = {
+      code,
+      kind: 'debate',
+      mode: 'code',
+      topicId: topic.id,
+      hostId: playerId,
+      hostName: playerName,
+      hostStance: myStance,
+      host: { id: playerId, name: playerName },
+      status: 'waiting',
+      messages: [],
       updatedAt: Date.now(),
     };
-    saveRoom(activeRoom);
-
-    setSelectedTopicId(found.topicId);
-    setMyStance(assignedStance);
+    saveRoom(newRoom, { isCreate: true });
     setMode('peer');
-    setRoom(activeRoom);
-    setMessages(activeRoom.messages);
-    startedAtRef.current = Date.now();
-    setElapsedMs(0);
-    playSound('start');
-    setPhase('stage');
+    setRoom(newRoom);
+    setMessages([]);
+    setPhase('waiting');
+  };
+
+  const queueRandomDebate = () => {
+    const code = generateDebateCode();
+    const newRoom: DebateRoom = {
+      code,
+      kind: 'debate',
+      mode: 'random',
+      topicId: topic.id,
+      hostId: playerId,
+      hostName: playerName,
+      hostStance: myStance,
+      host: { id: playerId, name: playerName },
+      status: 'waiting',
+      messages: [],
+      updatedAt: Date.now(),
+    };
+    saveRoom(newRoom, { isCreate: true });
+    setMode('peer');
+    setRoom(newRoom);
+    setMessages([]);
+    setAiPromptVisible(false);
+    setPhase('waiting');
+    randomTimerRef.current = window.setTimeout(() => {
+      const latest = activeCodeRef.current === code ? loadRooms()[code] : null;
+      if (latest && latest.status === 'active') return;
+      setAiPromptVisible(true);
+    }, 2800);
+  };
+
+  const handleGoRandomDebate = () => {
+    playSound('click');
+    setErrorMsg(null);
+    clearRandomTimer();
+    const localMatch = findLocalRandomDebateRoom(playerId);
+    if (localMatch) {
+      enterPeerDebateAsGuest(localMatch);
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      queueRandomDebate();
+      return;
+    }
+    void findRandomArenaRoomInCloud<DebateRoom>('debate', playerId).then((cloudMatch) => {
+      if (cloudMatch) {
+        enterPeerDebateAsGuest(cloudMatch);
+      } else {
+        queueRandomDebate();
+      }
+    });
+  };
+
+  const handleJoinPeerDebate = (event: React.FormEvent) => {
+    event.preventDefault();
+    playSound('click');
+    setErrorMsg(null);
+    const code = normalizeCode(joinCodeInput);
+    if (!code) {
+      setErrorMsg('Enter a valid debate code (for example, DB-4K9M).');
+      return;
+    }
+    const localFound = loadRooms()[code] ?? null;
+    if (!isSupabaseConfigured) {
+      applyJoinFoundDebate(code, localFound);
+      return;
+    }
+    void fetchArenaCloudRoom<DebateRoom>(code, 'debate').then((cloudFound) => {
+      applyJoinFoundDebate(code, cloudFound ?? localFound);
+    });
   };
 
   const handleStartRecording = async () => {
@@ -605,7 +812,12 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
       }
     }
     stopRecording();
+    clearRandomTimer();
+    setAiPromptVisible(false);
     if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+    if (room && room.status === 'waiting') {
+      removeLocalRoom(room.code);
+    }
     setRoom(null);
     setMessages([]);
     setDraftText('');
@@ -745,6 +957,9 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
               <button type="button" className="btn btn-primary" onClick={handleCreatePeerDebate}>
                 <SpeakingIcon size={15} /> Create Debate Code
               </button>
+              <button type="button" className="btn btn-secondary" onClick={handleGoRandomDebate}>
+                Go Random
+              </button>
             </div>
             <form className="battle-join-form" onSubmit={handleJoinPeerDebate}>
               <label htmlFor="db-join-code-input" className="visually-hidden">
@@ -791,31 +1006,96 @@ export function DebateStudio({ session, onRecordSession, onBackToHome }: DebateS
     return (
       <div className="panel-card battle-waiting-card" aria-live="polite">
         <span className="status-tag status-tag-passed">
-          Debate · {myStance === 'for' ? 'Proposition (For)' : 'Opposition (Against)'}
+          {room.mode === 'random' ? 'Random Debate' : 'Debate'} · {myStance === 'for' ? 'Proposition (For)' : 'Opposition (Against)'}
         </span>
-        <h1>Share Your Debate Code</h1>
+        <h1>
+          {room.mode === 'random'
+            ? aiPromptVisible
+              ? 'No Live Opponent Found'
+              : 'Finding a Random Opponent...'
+            : 'Share Your Debate Code'}
+        </h1>
         <p className="muted-copy battle-waiting-sub">
-          Motion: “{topic.motion}” — the student who joins takes the opposite stance automatically.
+          {room.mode === 'random'
+            ? aiPromptVisible
+              ? 'No other student is waiting right now. Keep waiting or debate an AI opponent instead.'
+              : `Motion: "${topic.motion}" - matching you with another student.`
+            : `Motion: "${topic.motion}" - the student who joins takes the opposite stance automatically.`}
         </p>
-        <div className="battle-share-code-box" data-testid="debate-room-code">
-          {room.code}
-        </div>
+        {room.mode !== 'random' && (
+          <div className="battle-share-code-box" data-testid="debate-room-code">
+            {room.code}
+          </div>
+        )}
         <div className="battle-waiting-actions">
-          <button type="button" className="btn btn-primary" onClick={handleCopyCode}>
-            <CopyIcon size={15} />
-            <span>{copyStatus === 'copied' ? 'Code Copied!' : copyStatus === 'failed' ? 'Copy Manually' : 'Copy Code'}</span>
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={() => startAiDebate()}>
+          {room.mode !== 'random' && (
+            <button type="button" className="btn btn-primary" onClick={handleCopyCode}>
+              <CopyIcon size={15} />
+              <span>{copyStatus === 'copied' ? 'Code Copied!' : copyStatus === 'failed' ? 'Copy Manually' : 'Copy Code'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={room.mode === 'random' ? 'btn btn-primary' : 'btn btn-secondary'}
+            onClick={() => startAiDebate()}
+          >
             Debate AI Opponent Instead
           </button>
           <button type="button" className="btn btn-secondary" onClick={handleExitToLobby}>
-            Cancel Room
+            {room.mode === 'random' ? 'Cancel Search' : 'Cancel Room'}
           </button>
         </div>
         <div className="battle-radar-status">
           <span className="battle-pulse-dot" aria-hidden="true" />
           <span>Waiting for opponent to join {room.code}...</span>
         </div>
+        {room.mode !== 'random' && (
+          <div
+            style={{
+              width: '100%',
+              paddingTop: '16px',
+              marginTop: '4px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <label
+              htmlFor="db-waiting-join-code-input"
+              className="muted-copy"
+              style={{ fontSize: '0.84rem', fontWeight: 600, textAlign: 'center' }}
+            >
+              Have a friend&apos;s code? Join their debate instead
+            </label>
+            <form
+              className="battle-join-form"
+              style={{ justifyContent: 'center' }}
+              onSubmit={handleJoinPeerDebate}
+            >
+              <input
+                id="db-waiting-join-code-input"
+                type="text"
+                className="text-input battle-code-input"
+                placeholder="Enter code (e.g. DB-4K9M)"
+                value={joinCodeInput}
+                onChange={(e) => {
+                  setErrorMsg(null);
+                  setJoinCodeInput(e.target.value.toUpperCase());
+                }}
+                maxLength={10}
+              />
+              <button type="submit" className="btn btn-secondary">
+                Join Debate
+              </button>
+            </form>
+            {errorMsg && (
+              <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
+                {errorMsg}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     );
   }

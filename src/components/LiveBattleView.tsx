@@ -94,6 +94,7 @@ export function LiveBattleView({
   const playerName = session.displayName;
 
   const [arenaMode, setArenaMode] = useState<'battles' | 'roleplay' | 'debates'>('battles');
+  const [arenaInSession, setArenaInSession] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
   const [rematchSkill, setRematchSkill] = useState<BattleSkill>('vocabulary');
   const [phase, setPhase] = useState<BattlePhase>('lobby');
@@ -763,10 +764,16 @@ export function LiveBattleView({
   );
 
   const historyStats = useMemo(() => {
-    const wins = myHistory.filter((b) => b.outcome === 'win').length;
-    const losses = myHistory.filter((b) => b.outcome === 'loss').length;
-    const draws = myHistory.filter((b) => b.outcome === 'draw').length;
-    return { total: myHistory.length, wins, losses, draws };
+    let wins = 0;
+    let losses = 0;
+    let ties = 0;
+    for (const b of myHistory) {
+      const effective = b.playerScore === b.opponentScore ? 'draw' : b.outcome;
+      if (effective === 'win') wins += 1;
+      else if (effective === 'loss') losses += 1;
+      else ties += 1;
+    }
+    return { total: myHistory.length, wins, losses, ties };
   }, [myHistory]);
 
   const handleReturnToLobby = () => {
@@ -939,66 +946,72 @@ export function LiveBattleView({
         </button>
       </div>
 
-      <div className="battle-hub-switcher" role="tablist" aria-label="Live Battle and Role Play modes">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={arenaMode === 'battles'}
-          className={`battle-hub-tab${arenaMode === 'battles' ? ' is-active' : ''}`}
-          onClick={() => {
-            playSound('select');
-            setArenaMode('battles');
-          }}
-        >
-          <BattleIcon size={16} />
-          <div>
-            <strong>Live Battles</strong>
-            <span>5 MCQs · Vocab, Grammar &amp; Reading</span>
-          </div>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={arenaMode === 'roleplay'}
-          className={`battle-hub-tab${arenaMode === 'roleplay' ? ' is-active' : ''}`}
-          onClick={() => {
-            playSound('select');
-            setArenaMode('roleplay');
-          }}
-        >
-          <SpeakingIcon size={16} />
-          <div>
-            <strong>Role Play</strong>
-            <span>Paired speaking booths · AI or classmate</span>
-          </div>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={arenaMode === 'debates'}
-          className={`battle-hub-tab${arenaMode === 'debates' ? ' is-active' : ''}`}
-          onClick={() => {
-            playSound('select');
-            setArenaMode('debates');
-          }}
-        >
-          <TrophyIcon size={16} />
-          <div>
-            <strong>Debates</strong>
-            <span>For vs Against · Timed arguments</span>
-          </div>
-        </button>
-      </div>
+      {!arenaInSession && (
+        <div className="battle-hub-switcher" role="tablist" aria-label="Live Battle and Role Play modes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={arenaMode === 'battles'}
+            className={`battle-hub-tab${arenaMode === 'battles' ? ' is-active' : ''}`}
+            onClick={() => {
+              playSound('select');
+              setArenaInSession(false);
+              setArenaMode('battles');
+            }}
+          >
+            <BattleIcon size={16} />
+            <div>
+              <strong>Live Battles</strong>
+              <span>5 MCQs · Vocab, Grammar &amp; Reading</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={arenaMode === 'roleplay'}
+            className={`battle-hub-tab${arenaMode === 'roleplay' ? ' is-active' : ''}`}
+            onClick={() => {
+              playSound('select');
+              setArenaInSession(false);
+              setArenaMode('roleplay');
+            }}
+          >
+            <SpeakingIcon size={16} />
+            <div>
+              <strong>Role Play</strong>
+              <span>Paired speaking booths · AI or classmate</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={arenaMode === 'debates'}
+            className={`battle-hub-tab${arenaMode === 'debates' ? ' is-active' : ''}`}
+            onClick={() => {
+              playSound('select');
+              setArenaInSession(false);
+              setArenaMode('debates');
+            }}
+          >
+            <TrophyIcon size={16} />
+            <div>
+              <strong>Debates</strong>
+              <span>For vs Against · Timed arguments</span>
+            </div>
+          </button>
+        </div>
+      )}
     </>
   );
 
   if (phase === 'lobby' && arenaMode === 'roleplay') {
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
-        {renderHubHeader()}
+        {!arenaInSession && renderHubHeader()}
         <RolePlayStudio
           session={session}
           onRecordSession={onRecordArenaSession}
+          onPhaseChange={setArenaInSession}
           onBackToHome={onBackToHome}
         />
       </section>
@@ -1008,10 +1021,11 @@ export function LiveBattleView({
   if (phase === 'lobby' && arenaMode === 'debates') {
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
-        {renderHubHeader()}
+        {!arenaInSession && renderHubHeader()}
         <DebateStudio
           session={session}
           onRecordSession={onRecordArenaSession}
+          onPhaseChange={setArenaInSession}
           onBackToHome={onBackToHome}
         />
       </section>
@@ -1119,7 +1133,7 @@ export function LiveBattleView({
             </div>
             <p className="muted-copy">
               Queue up for an instant {battleSkillLabel(selectedSkill)} duel against another student. Same 5 MCQs
-              {selectedSkill === 'reading' ? ' on 1 paragraph' : ''}—highest accuracy wins, faster time breaks ties.
+              {selectedSkill === 'reading' ? ' on 1 paragraph' : ''} - highest score wins, equal scores end in a tie.
             </p>
             <div className="battle-code-actions">
               <button
@@ -1145,7 +1159,7 @@ export function LiveBattleView({
             <div className="battle-stat-pills">
               <span className="status-tag status-tag-passed">{historyStats.wins}W</span>
               <span className="status-tag status-tag-blocked">{historyStats.losses}L</span>
-              <span className="status-tag">{historyStats.draws}D</span>
+              <span className="status-tag">{historyStats.ties}T</span>
             </div>
           </div>
           {myHistory.length === 0 ? (
@@ -1154,19 +1168,22 @@ export function LiveBattleView({
             </p>
           ) : (
             <div className="battle-history-list">
-              {myHistory.slice(0, 6).map((item) => (
+              {myHistory.slice(0, 6).map((item) => {
+                const effectiveOutcome =
+                  item.playerScore === item.opponentScore ? 'draw' : item.outcome;
+                return (
                 <div key={item.id} className="battle-history-row">
                   <div className="battle-history-main">
                     <span
                       className={`status-tag ${
-                        item.outcome === 'win'
+                        effectiveOutcome === 'win'
                           ? 'status-tag-passed'
-                          : item.outcome === 'loss'
+                          : effectiveOutcome === 'loss'
                             ? 'status-tag-blocked'
                             : ''
                       }`}
                     >
-                      {item.outcome === 'win' ? 'Victory' : item.outcome === 'loss' ? 'Defeat' : 'Draw'}
+                      {effectiveOutcome === 'win' ? 'Victory' : effectiveOutcome === 'loss' ? 'Defeat' : 'Tie'}
                     </span>
                     <strong>{battleSkillLabel(item.skill)}</strong>
                     <span className="muted-copy">vs {item.opponentName}</span>
@@ -1179,7 +1196,8 @@ export function LiveBattleView({
                     <span className="battle-mini-code">{item.roomCode}</span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1532,12 +1550,12 @@ export function LiveBattleView({
                 {outcome === 'win'
                   ? 'Victory!'
                   : outcome === 'loss'
-                    ? 'Defeat — Good Fight!'
-                    : 'It’s a Draw!'}
+                    ? 'Defeat - Good Fight!'
+                    : 'Tie!'}
               </h1>
-              {opponentSnapshot && playerSummary.score === opponentSnapshot.correctCount && outcome !== 'draw' && (
+              {outcome === 'draw' && (
                 <p className="muted-copy">
-                  Scores tied at {playerSummary.score}/{packet.questions.length} — decided by faster completion time.
+                  Both players scored {playerSummary.score}/{packet.questions.length}. It is a tie!
                 </p>
               )}
 
