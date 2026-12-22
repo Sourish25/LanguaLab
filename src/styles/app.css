@@ -677,105 +677,46 @@ select option {
   scroll-behavior: smooth;
 }
 
-/* Apply Chromium/WebKit custom scrollbars directly; Firefox gets thin scrollbar-color inside @supports (-moz-appearance: none). */
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-.main-container::-webkit-scrollbar,
-.login-hero-grid::-webkit-scrollbar,
-.question-grid-dots::-webkit-scrollbar,
-.data-table-wrap::-webkit-scrollbar,
-.tablist-bar::-webkit-scrollbar,
-textarea.field-control::-webkit-scrollbar,
-dialog.modal-dialog::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Global flat-obsidian scrollbars across every scrollable element (dialogs, profile, panels, lists, tables, textareas). */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-html::-webkit-scrollbar-track,
-body::-webkit-scrollbar-track,
-.main-container::-webkit-scrollbar-track,
-.login-hero-grid::-webkit-scrollbar-track,
-.question-grid-dots::-webkit-scrollbar-track,
-.data-table-wrap::-webkit-scrollbar-track,
-.tablist-bar::-webkit-scrollbar-track,
-textarea.field-control::-webkit-scrollbar-track,
-dialog.modal-dialog::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
   background: var(--scrollbar-track);
   border-radius: var(--radius-pill);
 }
 
-html::-webkit-scrollbar-thumb,
-body::-webkit-scrollbar-thumb,
-.main-container::-webkit-scrollbar-thumb,
-.login-hero-grid::-webkit-scrollbar-thumb,
-.question-grid-dots::-webkit-scrollbar-thumb,
-.data-table-wrap::-webkit-scrollbar-thumb,
-.tablist-bar::-webkit-scrollbar-thumb,
-textarea.field-control::-webkit-scrollbar-thumb,
-dialog.modal-dialog::-webkit-scrollbar-thumb {
+*::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: var(--radius-pill);
-  border: 2px solid var(--scrollbar-track);
+  border: 1px solid var(--scrollbar-track);
 }
 
-html::-webkit-scrollbar-thumb:hover,
-body::-webkit-scrollbar-thumb:hover,
-.main-container::-webkit-scrollbar-thumb:hover,
-.login-hero-grid::-webkit-scrollbar-thumb:hover,
-.question-grid-dots::-webkit-scrollbar-thumb:hover,
-.data-table-wrap::-webkit-scrollbar-thumb:hover,
-.tablist-bar::-webkit-scrollbar-thumb:hover,
-textarea.field-control::-webkit-scrollbar-thumb:hover,
-dialog.modal-dialog::-webkit-scrollbar-thumb:hover {
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
   background: var(--accent-lime);
-  box-shadow: 0 0 8px rgba(184, 242, 90, 0.45);
+  box-shadow: none;
 }
 
-html::-webkit-scrollbar-button,
-body::-webkit-scrollbar-button,
-.main-container::-webkit-scrollbar-button,
-.login-hero-grid::-webkit-scrollbar-button,
-.question-grid-dots::-webkit-scrollbar-button,
-.data-table-wrap::-webkit-scrollbar-button,
-.tablist-bar::-webkit-scrollbar-button,
-textarea.field-control::-webkit-scrollbar-button,
-dialog.modal-dialog::-webkit-scrollbar-button,
-html::-webkit-scrollbar-button:single-button,
-body::-webkit-scrollbar-button:single-button,
-.main-container::-webkit-scrollbar-button:single-button,
-.login-hero-grid::-webkit-scrollbar-button:single-button,
-.question-grid-dots::-webkit-scrollbar-button:single-button,
-.data-table-wrap::-webkit-scrollbar-button:single-button,
-.tablist-bar::-webkit-scrollbar-button:single-button,
-textarea.field-control::-webkit-scrollbar-button:single-button,
-dialog.modal-dialog::-webkit-scrollbar-button:single-button {
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-button:single-button,
+*::-webkit-scrollbar-button:vertical:decrement,
+*::-webkit-scrollbar-button:vertical:increment,
+*::-webkit-scrollbar-button:horizontal:decrement,
+*::-webkit-scrollbar-button:horizontal:increment {
   display: none;
   width: 0;
   height: 0;
 }
 
-html::-webkit-scrollbar-corner,
-body::-webkit-scrollbar-corner,
-.main-container::-webkit-scrollbar-corner,
-.login-hero-grid::-webkit-scrollbar-corner,
-.question-grid-dots::-webkit-scrollbar-corner,
-.data-table-wrap::-webkit-scrollbar-corner,
-.tablist-bar::-webkit-scrollbar-corner,
-textarea.field-control::-webkit-scrollbar-corner,
-dialog.modal-dialog::-webkit-scrollbar-corner {
+*::-webkit-scrollbar-corner {
   background: var(--scrollbar-track);
 }
 
 @supports (-moz-appearance: none) {
-  html,
-  body,
-  .main-container,
-  .login-hero-grid,
-  .question-grid-dots,
-  .data-table-wrap,
-  .tablist-bar,
-  textarea.field-control,
-  dialog.modal-dialog {
+  * {
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
