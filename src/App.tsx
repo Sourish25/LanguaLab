@@ -451,7 +451,7 @@ export function App() {
   );
 
   const hydrateFromCloud = useCallback(
-    async (options?: { background?: boolean }) => {
+    async (options?: { background?: boolean; skipProfileCheck?: boolean }) => {
       if (!isSupabaseConfigured || !supabase || !sessionRef.current) return;
       if (hydrateInFlightRef.current) {
         hydrateQueuedRef.current = true;
@@ -460,30 +460,33 @@ export function App() {
 
       const epoch = authEpochRef.current;
       const isBackground = Boolean(options?.background);
+      const skipProfileCheck = Boolean(options?.skipProfileCheck);
       if (!isBackground) {
         cloudHydratedRef.current = false;
       }
 
       const run = async () => {
         try {
-          const { data: authData } = await supabase!.auth.getSession();
-          if (epoch !== authEpochRef.current) return;
-          if (!authData.session) {
-            performSignOut({
-              skipFlush: true,
-              revokedReason: 'Your sign-in session expired. Sign in again to continue.',
-            });
-            return;
+          if (!skipProfileCheck) {
+            const { data: authData } = await supabase!.auth.getSession();
+            if (epoch !== authEpochRef.current) return;
+            if (!authData.session) {
+              performSignOut({
+                skipFlush: true,
+                revokedReason: 'Your sign-in session expired. Sign in again to continue.',
+              });
+              return;
+            }
           }
 
           const [snapRes, profileStatus] = await Promise.all([
             pullWorkspaceSnapshotFromSupabase(),
-            fetchCurrentSupabaseProfileStatus(),
+            skipProfileCheck ? Promise.resolve(null) : fetchCurrentSupabaseProfileStatus(),
           ]);
 
           if (epoch !== authEpochRef.current) return;
 
-          if (profileStatus.status === 'revoked') {
+          if (profileStatus && profileStatus.status === 'revoked') {
             performSignOut({
               skipFlush: true,
               revokedReason:
@@ -531,7 +534,7 @@ export function App() {
 
           if (epoch !== authEpochRef.current) return;
 
-          if (profileStatus.status === 'ok' && sessionRef.current) {
+          if (profileStatus && profileStatus.status === 'ok' && sessionRef.current) {
             const p = profileStatus.profile;
             const cur = sessionRef.current;
             const nextDisplayName = p.display_name || cur.displayName;
@@ -562,7 +565,7 @@ export function App() {
 
           if (snapRes.profileError) {
             setSyncError(`Profile sync warning: ${snapRes.profileError}`);
-          } else if (profileStatus.status === 'error') {
+          } else if (profileStatus && profileStatus.status === 'error') {
             setSyncError(`Profile check warning: ${profileStatus.error}`);
           } else {
             setSyncError(null);
@@ -1101,7 +1104,7 @@ export function App() {
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
     sessionRef.current = nextSession;
-    void hydrateFromCloud({ background: false });
+    void hydrateFromCloud({ background: false, skipProfileCheck: true });
   };
 
   // Terminate idle student sessions after 10 minutes and launch the interactive floating letters screen.

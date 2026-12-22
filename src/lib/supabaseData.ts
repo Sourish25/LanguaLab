@@ -23,6 +23,27 @@ import {
 } from './syncMerge';
 
 const DEMO_ACCOUNT_IDS = new Set(DEFAULT_ACCESS_IDS.map((c) => normalizeAccessId(c.id)));
+const DEMO_BOOTSTRAP_READY_KEY = 'langualab:demo-ready:v1';
+const DEMO_BOOTSTRAP_CACHE_MS = 30 * 60 * 1000;
+
+function isDemoBootstrapRecentlyConfirmed(): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(DEMO_BOOTSTRAP_READY_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < DEMO_BOOTSTRAP_CACHE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markDemoBootstrapConfirmed(): void {
+  try {
+    window.sessionStorage.setItem(DEMO_BOOTSTRAP_READY_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage errors.
+  }
+}
 // All accounts currently share snapshot '00001'. Passing a custom instituteId requires matching RLS.
 const DEFAULT_SNAPSHOT_INSTITUTE_ID = '00001';
 const MAX_PUSH_CONFLICT_RETRIES = 3;
@@ -372,25 +393,9 @@ function isLikelyAuthRevocationError(err: { status?: number; message?: string } 
   );
 }
 
-export async function fetchCurrentSupabaseProfileStatus(): Promise<SupabaseProfileStatusResult> {
+async function fetchProfileStatusByUserId(userId: string): Promise<SupabaseProfileStatusResult> {
   if (!supabase || !isSupabaseConfigured) {
     return { status: 'unconfigured', profile: null, error: null };
-  }
-
-  const { data: userData, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !userData.user) {
-    if (isLikelyAuthRevocationError(userErr) || (!userErr && !userData.user)) {
-      return {
-        status: 'revoked',
-        profile: null,
-        error: userErr?.message ?? 'Your session is no longer valid. Please sign in again.',
-      };
-    }
-    return {
-      status: 'error',
-      profile: null,
-      error: userErr?.message ?? 'Could not verify your session right now.',
-    };
   }
 
   const { data, error } = await supabase
@@ -398,7 +403,7 @@ export async function fetchCurrentSupabaseProfileStatus(): Promise<SupabaseProfi
     .select(
       'user_id, access_id, role, institute_id, teacher_code, student_code, assigned_teacher_id, student_seat_limit, display_name, handle, avatar_url, is_demo, created_at, updated_at',
     )
-    .eq('user_id', userData.user.id)
+    .eq('user_id', userId)
     .maybeSingle();
 
   if (error) {
@@ -421,6 +426,30 @@ export async function fetchCurrentSupabaseProfileStatus(): Promise<SupabaseProfi
   }
 
   return { status: 'ok', profile: data as SupabaseProfileRow, error: null };
+}
+
+export async function fetchCurrentSupabaseProfileStatus(): Promise<SupabaseProfileStatusResult> {
+  if (!supabase || !isSupabaseConfigured) {
+    return { status: 'unconfigured', profile: null, error: null };
+  }
+
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !userData.user) {
+    if (isLikelyAuthRevocationError(userErr) || (!userErr && !userData.user)) {
+      return {
+        status: 'revoked',
+        profile: null,
+        error: userErr?.message ?? 'Your session is no longer valid. Please sign in again.',
+      };
+    }
+    return {
+      status: 'error',
+      profile: null,
+      error: userErr?.message ?? 'Could not verify your session right now.',
+    };
+  }
+
+  return fetchProfileStatusByUserId(userData.user.id);
 }
 
 export async function fetchCurrentSupabaseProfile(): Promise<SupabaseProfileRow | null> {
@@ -479,9 +508,15 @@ export async function signInSupabaseAccessIdWithBootstrap(
     attempt.error !== null &&
     /invalid login credentials|invalid credentials/i.test(attempt.error);
 
-  if (!attempt.session && isInvalidCreds && DEMO_ACCOUNT_IDS.has(normalized)) {
+  if (
+    !attempt.session &&
+    isInvalidCreds &&
+    DEMO_ACCOUNT_IDS.has(normalized) &&
+    !isDemoBootstrapRecentlyConfirmed()
+  ) {
     const bootstrapped = await bootstrapDemoAccountsDetailed();
     if (bootstrapped.ok) {
+      markDemoBootstrapConfirmed();
       // Skip redundant second sign-in when server confirmed zero demo accounts were newly created.
       if (bootstrapped.createdCount !== 0) {
         attempt = await signInSupabaseByAccessId(normalized, password);
@@ -509,7 +544,8 @@ export async function signInSupabaseAccessIdWithBootstrap(
     };
   }
 
-  const profileStatus = await fetchCurrentSupabaseProfileStatus();
+  // Skip redundant auth.getUser() RTT by reading the profile directly with the fresh session user id.
+  const profileStatus = await fetchProfileStatusByUserId(attempt.session.user.id);
   if (profileStatus.status === 'revoked') {
     await signOutSupabase();
     return {
@@ -525,6 +561,7 @@ export async function signInSupabaseAccessIdWithBootstrap(
     };
   }
 
+  markDemoBootstrapConfirmed();
   return { ok: true, session: profileRowToSession(profileStatus.profile) };
 }
 

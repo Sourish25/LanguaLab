@@ -18,6 +18,22 @@ const supabaseAnonKey = isTestEnv ? '' : (import.meta.env.VITE_SUPABASE_ANON_KEY
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+// Warm DNS/TLS to Supabase early so the first Sign In request skips connection setup.
+if (isSupabaseConfigured && typeof document !== 'undefined') {
+  try {
+    const origin = new URL(supabaseUrl).origin;
+    if (!document.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+      const link = document.createElement('link');
+      link.rel = 'preconnect';
+      link.href = origin;
+      link.crossOrigin = 'anonymous';
+      document.head.appendChild(link);
+    }
+  } catch {
+    // Ignore malformed URL or DOM restrictions.
+  }
+}
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
