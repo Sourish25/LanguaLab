@@ -5,6 +5,7 @@ import App from '../App';
 import { SpeakingView } from '../components/SpeakingView';
 import { WritingView } from '../components/WritingView';
 import { createInitialState } from '../data/seedBank';
+import { extractInsertedSlice, isClipboardLikeInsertion } from '../domain/antiAi';
 import {
   DEMO_STUDENT_ID,
   DEMO_STUDENT_PASSWORD,
@@ -226,6 +227,28 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Submit Writing Response/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/unrecognized or gibberish/i);
     expect(onSubmitMock).not.toHaveBeenCalled();
+  });
+
+  it('detects mobile and desktop clipboard insertions silently without blocking normal typing or swipe', () => {
+    expect(extractInsertedSlice('Hello ', 'Hello world')).toBe('world');
+    expect(extractInsertedSlice('I went to the lib', 'I went to the library ')).toBe('rary ');
+    expect(extractInsertedSlice('Hello world', 'Hello ')).toBe('');
+
+    // Allowed: single-char typing, newline key, autocorrect, single-word swipe, undo/redo, delete
+    expect(isClipboardLikeInsertion('', 'H', { inputType: 'insertText', insertedData: 'H' })).toBe(false);
+    expect(isClipboardLikeInsertion('Hello', 'Hello\n', { inputType: 'insertLineBreak', insertedData: '\n' })).toBe(false);
+    expect(isClipboardLikeInsertion('She is ', 'She is beautiful ', { inputType: 'insertText', insertedData: 'beautiful ' })).toBe(false);
+    expect(isClipboardLikeInsertion('teh', 'the', { inputType: 'insertReplacementText', insertedData: 'the' })).toBe(false);
+    expect(isClipboardLikeInsertion('abc def ghi', 'abc', { inputType: 'historyUndo' })).toBe(false);
+    expect(isClipboardLikeInsertion('Delete all of this text', '')).toBe(false);
+
+    // Blocked: explicit paste/drop events (even 1 word) + mobile clipboard chips (multi-word / newline / long token)
+    expect(isClipboardLikeInsertion('', 'word', { inputType: 'insertFromPaste', insertedData: 'word' })).toBe(true);
+    expect(isClipboardLikeInsertion('', 'word', { inputType: 'insertFromPasteAsQuotation', insertedData: 'word' })).toBe(true);
+    expect(isClipboardLikeInsertion('', 'word', { inputType: 'insertFromDrop', insertedData: 'word' })).toBe(true);
+    expect(isClipboardLikeInsertion('Hello ', 'Hello copied text', { inputType: 'insertText', insertedData: 'copied text' })).toBe(true);
+    expect(isClipboardLikeInsertion('Line 1', 'Line 1\nLine 2', { inputType: 'insertText', insertedData: '\nLine 2' })).toBe(true);
+    expect(isClipboardLikeInsertion('', 'https://example.com/long-copied-essay')).toBe(true);
   });
 
   it('hydrates legacy snapshots missing writing/speaking fields and isolates submissions per student', () => {

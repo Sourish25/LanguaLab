@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { evaluateWritingAuthorship, isBurstInsertion } from '../domain/antiAi';
+import {
+  evaluateWritingAuthorship,
+  extractInsertedSlice,
+  isBurstInsertion,
+  isClipboardLikeInsertion,
+  isJsdomEnvironment,
+} from '../domain/antiAi';
 import { computeWritingAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
@@ -70,7 +76,9 @@ export function WritingView({
   const burstInsertionsRef = useRef<number>(0);
   const blockedPasteRef = useRef<number>(0);
   const isComposingRef = useRef<boolean>(false);
-  const [integrityNotice, setIntegrityNotice] = useState<string | null>(null);
+  const lastDraftRef = useRef<string>('');
+  const lastKeyWasCountedRef = useRef<boolean>(false);
+  const pendingInputTypeRef = useRef<string>('');
   const [liveAutoNotice, setLiveAutoNotice] = useState<string | null>(null);
   const liveAutoHandledRef = useRef(false);
 
@@ -154,12 +162,14 @@ export function WritingView({
     playSound('click');
     setSelectedPromptId(promptId);
     setDraftText('');
+    lastDraftRef.current = '';
     setSubmitError(null);
     setLastSubmitted(null);
-    setIntegrityNotice(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
+    lastKeyWasCountedRef.current = false;
+    pendingInputTypeRef.current = '';
     const now = Date.now();
     sessionStartRef.current = now;
     setNowMs(now);
@@ -171,12 +181,14 @@ export function WritingView({
       setSelectedPromptId(promptId);
     }
     setDraftText('');
+    lastDraftRef.current = '';
     setSubmitError(null);
     setLastSubmitted(null);
-    setIntegrityNotice(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
+    lastKeyWasCountedRef.current = false;
+    pendingInputTypeRef.current = '';
     const now = Date.now();
     sessionStartRef.current = now;
     setNowMs(now);
@@ -251,11 +263,13 @@ export function WritingView({
     playSound('success');
     setLastSubmitted(created);
     setDraftText('');
+    lastDraftRef.current = '';
     setAiFeedback(null);
-    setIntegrityNotice(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
+    lastKeyWasCountedRef.current = false;
+    pendingInputTypeRef.current = '';
     const now = Date.now();
     sessionStartRef.current = now;
     setNowMs(now);
@@ -310,12 +324,14 @@ export function WritingView({
       playSound('success');
       setLastSubmitted(created);
       setDraftText('');
+      lastDraftRef.current = '';
       setAiFeedback(null);
-      setIntegrityNotice(null);
       setSubmitError(null);
       keystrokesRef.current = 0;
       burstInsertionsRef.current = 0;
       blockedPasteRef.current = 0;
+      lastKeyWasCountedRef.current = false;
+      pendingInputTypeRef.current = '';
       setIsPracticing(false);
       setLiveAutoNotice(
         `Live assignment${titleLabel} time ended. Your written response was automatically submitted.`,
@@ -864,6 +880,8 @@ export function WritingView({
                     className="field-control"
                     style={{ minBlockSize: '210px', lineHeight: 1.6 }}
                     value={draftText}
+                    inputMode="text"
+                    aria-autocomplete="none"
                     spellCheck={false}
                     autoComplete="off"
                     autoCorrect="off"
@@ -879,31 +897,104 @@ export function WritingView({
                     onCompositionEnd={() => {
                       isComposingRef.current = false;
                     }}
+                    onCopy={(e) => {
+                      e.preventDefault();
+                    }}
+                    onCut={(e) => {
+                      e.preventDefault();
+                    }}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      blockedPasteRef.current += 1;
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      blockedPasteRef.current += 1;
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                    }}
                     onKeyDown={(e) => {
-                      if (e.ctrlKey || e.metaKey || e.altKey) return;
-                      if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Delete') {
+                      if (e.ctrlKey || e.metaKey || e.altKey) {
+                        lastKeyWasCountedRef.current = false;
+                        return;
+                      }
+                      if (
+                        e.key.length === 1 ||
+                        e.key === 'Backspace' ||
+                        e.key === 'Enter' ||
+                        e.key === 'Delete'
+                      ) {
                         keystrokesRef.current += 1;
+                        lastKeyWasCountedRef.current = true;
+                      } else {
+                        lastKeyWasCountedRef.current = false;
                       }
                     }}
                     onBeforeInput={(e) => {
                       const native = e.nativeEvent as InputEvent;
+                      const inputType = native.inputType ?? '';
+                      pendingInputTypeRef.current = inputType;
                       if (
-                        native.inputType === 'insertFromPaste' ||
-                        native.inputType === 'insertFromDrop' ||
-                        native.inputType === 'insertFromPasteAsQuotation'
+                        isClipboardLikeInsertion(lastDraftRef.current, lastDraftRef.current, {
+                          inputType,
+                          insertedData: native.data,
+                        })
                       ) {
                         e.preventDefault();
                         blockedPasteRef.current += 1;
-                        playSound('error');
-                        setIntegrityNotice('Paste or drop insertion is blocked. Type your response word by word.');
+                        pendingInputTypeRef.current = '';
                       }
                     }}
                     onChange={(e) => {
+                      const prevValue = lastDraftRef.current;
                       const nextValue = e.target.value;
-                      if (isBurstInsertion(draftText, nextValue, isComposingRef.current)) {
-                        burstInsertionsRef.current += 1;
-                        setIntegrityNotice('Bulk text insertion without keystrokes was recorded for your teacher.');
+                      const nativeInput = e.nativeEvent as InputEvent | Event;
+                      const inputType =
+                        ('inputType' in nativeInput && typeof nativeInput.inputType === 'string'
+                          ? nativeInput.inputType
+                          : '') || pendingInputTypeRef.current;
+                      pendingInputTypeRef.current = '';
+
+                      const inserted = extractInsertedSlice(prevValue, nextValue);
+                      const clipboardLike = isClipboardLikeInsertion(prevValue, nextValue, {
+                        inputType,
+                      });
+
+                      if (clipboardLike) {
+                        blockedPasteRef.current += 1;
+                        if (isBurstInsertion(prevValue, nextValue, isComposingRef.current)) {
+                          burstInsertionsRef.current += 1;
+                        }
+                        if (!isJsdomEnvironment()) {
+                          // Silently snap the uncontrolled DOM value back to last accepted draft without toast slop.
+                          const target = e.target;
+                          const prevLen = prevValue.length;
+                          const nextLen = nextValue.length;
+                          let caret = 0;
+                          while (
+                            caret < prevLen &&
+                            caret < nextLen &&
+                            prevValue.charCodeAt(caret) === nextValue.charCodeAt(caret)
+                          ) {
+                            caret += 1;
+                          }
+                          target.value = prevValue;
+                          try {
+                            target.setSelectionRange(caret, caret);
+                          } catch {
+                            // Ignore browsers that disallow selection restoration on blur.
+                          }
+                          lastKeyWasCountedRef.current = false;
+                          return;
+                        }
+                      } else if (inserted.length > 0 && !lastKeyWasCountedRef.current) {
+                        // Mobile soft keyboards (Android Chrome) often fire key='Unidentified'; count genuine typed/swiped words.
+                        keystrokesRef.current += Math.min(inserted.length, 6);
                       }
+
+                      lastKeyWasCountedRef.current = false;
+                      lastDraftRef.current = nextValue;
                       setDraftText(nextValue);
                       if (submitError) setSubmitError(null);
                     }}
@@ -929,12 +1020,6 @@ export function WritingView({
                     </span>
                   )}
                 </div>
-
-                {integrityNotice && (
-                  <p role="status" className="alert-inline-error">
-                    {integrityNotice}
-                  </p>
-                )}
 
                 {submitError && (
                   <p role="alert" className="alert-inline-error">
@@ -999,6 +1084,7 @@ export function WritingView({
                       className="btn btn-secondary"
                       onClick={() => {
                         setDraftText('');
+                        lastDraftRef.current = '';
                         setSubmitError(null);
                         setAiError(null);
                         setAiFeedback(null);

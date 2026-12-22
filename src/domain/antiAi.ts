@@ -157,6 +157,77 @@ export function isBurstInsertion(
   return nextText.length - previousText.length > maxSingleInputChars;
 }
 
+const CLIPBOARD_INPUT_TYPES = new Set([
+  'insertFromPaste',
+  'insertFromPasteAsQuotation',
+  'insertFromDrop',
+  'insertFromYank',
+]);
+
+export function extractInsertedSlice(previousText: string, nextText: string): string {
+  if (nextText === previousText) return '';
+  const prevLen = previousText.length;
+  const nextLen = nextText.length;
+  let prefix = 0;
+  const maxPrefix = Math.min(prevLen, nextLen);
+  while (prefix < maxPrefix && previousText.charCodeAt(prefix) === nextText.charCodeAt(prefix)) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  const maxSuffix = Math.min(prevLen - prefix, nextLen - prefix);
+  while (
+    suffix < maxSuffix &&
+    previousText.charCodeAt(prevLen - 1 - suffix) === nextText.charCodeAt(nextLen - 1 - suffix)
+  ) {
+    suffix += 1;
+  }
+  return nextText.slice(prefix, nextLen - suffix);
+}
+
+/**
+ * Detects desktop and mobile clipboard insertions (including keyboard clipboard
+ * chips that fire `insertText` or IME commits without a `paste` event) while
+ * still allowing single-character typing, autocorrect, and single-word swipe typing.
+ */
+export function isClipboardLikeInsertion(
+  previousText: string,
+  nextText: string,
+  meta?: {
+    inputType?: string;
+    insertedData?: string | null;
+    maxSingleTokenChars?: number;
+  },
+): boolean {
+  const inputType = meta?.inputType ?? '';
+  if (CLIPBOARD_INPUT_TYPES.has(inputType)) {
+    return true;
+  }
+  if (inputType === 'historyUndo' || inputType === 'historyRedo') {
+    return false;
+  }
+
+  const inserted =
+    typeof meta?.insertedData === 'string' && meta.insertedData.length > 0
+      ? meta.insertedData
+      : extractInsertedSlice(previousText, nextText);
+
+  if (inserted.length <= 1) return false;
+
+  // Reject multi-character insertions containing newlines (e.g., pasted paragraphs or lists).
+  if (/\r|\n/.test(inserted)) {
+    return true;
+  }
+
+  // Reject multi-word insertions in a single input event (clipboard chips / dictation dumps).
+  // Single-word swipe typing and mobile autocorrect only insert one token plus optional edge space.
+  if (/\S+\s+\S+/.test(inserted)) {
+    return true;
+  }
+
+  const maxTokenChars = meta?.maxSingleTokenChars ?? 18;
+  return inserted.length > maxTokenChars;
+}
+
 export interface WritingAuthorshipMetrics {
   typedKeystrokes: number;
   burstInsertions: number;

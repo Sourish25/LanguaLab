@@ -60,6 +60,14 @@ export function useCopyPasteGuard(
     [showTimedNotice],
   );
 
+  const isSilentWritingTarget = (target: EventTarget | null): boolean =>
+    target instanceof HTMLElement && target.id === 'student-writing-response';
+
+  const blockClipboardSilently = useCallback(() => {
+    setSessionBlockedAttempts((prev) => prev + 1);
+    onBlockedRef.current?.();
+  }, []);
+
   useEffect(() => {
     if (role !== 'student') {
       clearNotice();
@@ -78,6 +86,10 @@ export function useCopyPasteGuard(
           // Ignore browsers that block setData during synthetic events.
         }
       }
+      if (isSilentWritingTarget(event.target)) {
+        blockClipboardSilently();
+        return;
+      }
       triggerBlockNotice(label);
     };
 
@@ -87,11 +99,18 @@ export function useCopyPasteGuard(
 
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
+      if (isSilentWritingTarget(e.target)) {
+        return;
+      }
       triggerBlockNotice('Context menu copy/paste');
     };
 
     const handleDrop = (e: DragEvent) => {
       e.preventDefault();
+      if (isSilentWritingTarget(e.target)) {
+        blockClipboardSilently();
+        return;
+      }
       triggerBlockNotice('Drag-and-drop text entry');
     };
 
@@ -112,10 +131,15 @@ export function useCopyPasteGuard(
         e.inputType === 'insertFromPaste' ||
         e.inputType === 'insertFromPasteAsQuotation' ||
         e.inputType === 'insertFromDrop' ||
+        e.inputType === 'insertFromYank' ||
         e.inputType === 'deleteByCut'
       ) {
         e.preventDefault();
         e.stopPropagation();
+        if (isSilentWritingTarget(e.target)) {
+          blockClipboardSilently();
+          return;
+        }
         triggerBlockNotice(e.inputType === 'deleteByCut' ? 'Cutting' : 'Pasting');
       }
     };
@@ -140,6 +164,10 @@ export function useCopyPasteGuard(
       if (isClipboardShortcut) {
         e.preventDefault();
         e.stopPropagation();
+        if (isSilentWritingTarget(e.target)) {
+          blockClipboardSilently();
+          return;
+        }
         const isPaste =
           key === 'v' || code === 'KeyV' || (e.shiftKey && (e.key === 'Insert' || code === 'Insert'));
         triggerBlockNotice(isPaste ? 'Pasting' : 'Copying');
@@ -231,7 +259,7 @@ export function useCopyPasteGuard(
         timerRef.current = null;
       }
     };
-  }, [role, clearNotice, triggerBlockNotice, showTimedNotice]);
+  }, [role, clearNotice, triggerBlockNotice, blockClipboardSilently, showTimedNotice]);
 
   return {
     lastNotice,
