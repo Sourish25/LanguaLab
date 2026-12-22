@@ -67,6 +67,7 @@ import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 export interface TeacherStudioProps {
   state: LanguaLabState;
   session: UserSession;
+  avatarsByAccessId?: Record<string, string>;
   activeTab: TeacherTab;
   searchQuery: string;
   onChangeTab: (tab: TeacherTab) => void;
@@ -169,6 +170,7 @@ const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> 
 export function TeacherStudio({
   state,
   session,
+  avatarsByAccessId,
   activeTab,
   searchQuery,
   onChangeTab,
@@ -1684,6 +1686,7 @@ export function TeacherStudio({
           <TeacherHomeDashboard
             state={state}
             session={session}
+            avatarsByAccessId={avatarsByAccessId}
             onNavigateTab={onChangeTab}
           />
         )}
@@ -4462,6 +4465,7 @@ export function TeacherStudio({
             <TeacherStudentReportsPanel
               state={state}
               session={session}
+              avatarsByAccessId={avatarsByAccessId}
               searchQuery={searchQuery}
               onSendTeacherMessage={onSendTeacherMessage}
               onSendTeacherAnnouncement={onSendTeacherAnnouncement}
@@ -4475,6 +4479,7 @@ export function TeacherStudio({
           <LeaderboardView
             state={state}
             teacherId={currentTeacherId}
+            avatarsByAccessId={avatarsByAccessId}
             searchQuery={searchQuery}
             onBackToHome={() => onChangeTab('home')}
           />

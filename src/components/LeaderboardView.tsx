@@ -14,6 +14,7 @@ export interface LeaderboardViewProps {
   state: LanguaLabState;
   teacherId?: string;
   currentStudentId?: string;
+  avatarsByAccessId?: Record<string, string>;
   searchQuery?: string;
   onBackToHome?: () => void;
 }
@@ -151,6 +152,7 @@ export function LeaderboardView({
   state,
   teacherId,
   currentStudentId,
+  avatarsByAccessId,
   searchQuery = '',
   onBackToHome,
 }: LeaderboardViewProps) {
@@ -268,7 +270,14 @@ export function LeaderboardView({
                         <RankCrown rank={entry.rank} size="lg" />
                       </span>
                       <div className={`greek-avatar ${rankClass}`}>
-                        {getInitials(entry.displayName)}
+                        {(() => {
+                          const avatarUrl = avatarsByAccessId?.[normalizeAccessId(entry.studentId)];
+                          return avatarUrl ? (
+                            <img src={avatarUrl} alt="" className="greek-avatar-img" />
+                          ) : (
+                            getInitials(entry.displayName)
+                          );
+                        })()}
                       </div>
                     </div>
                     <h2 className="greek-athlete-name">{entry.displayName}</h2>
@@ -453,6 +462,18 @@ export function LeaderboardView({
                       </td>
                       <td>
                         <span className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                          {(() => {
+                            const avatarUrl = avatarsByAccessId?.[normalizeAccessId(entry.studentId)];
+                            return (
+                              <span className="leaderboard-row-avatar" aria-hidden="true">
+                                {avatarUrl ? (
+                                  <img src={avatarUrl} alt="" className="leaderboard-row-avatar-img" />
+                                ) : (
+                                  getInitials(entry.displayName)
+                                )}
+                              </span>
+                            );
+                          })()}
                           <strong>{entry.displayName}</strong>
                           {isSelf && (
                             <span className="status-tag status-tag-passed" style={{ fontSize: '0.7rem' }}>

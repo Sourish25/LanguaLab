@@ -121,4 +121,52 @@ describe('Profile customization, isolation, and teacher password resets', () => 
     expect(within(dialog2).getByRole('button', { name: /^Upload Photo$/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
   }, 15000);
+
+  it('propagates updated student display name and profile picture to Leaderboard and Teacher views', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await signInWithId(user, DEMO_STUDENT_ID, DEMO_STUDENT_PASSWORD);
+    await user.click(screen.getByRole('button', { name: /Open student profile/i }));
+    const dialog = screen.getByRole('dialog');
+
+    // Update Student 1 display name and upload PNG avatar
+    const nameInput = within(dialog).getByLabelText(/^Display Name$/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Rohan Verma');
+    await user.click(within(dialog).getByRole('button', { name: /^Save Name$/i }));
+    expect(within(dialog).getByText(/Display name updated/i)).toBeInTheDocument();
+
+    const fileInput = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'rohan.png', {
+      type: 'image/png',
+    });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    expect(await within(dialog).findByText(/Profile photo updated/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^Close$/i }));
+
+    // Student Leaderboard podium & table show updated name and avatar image
+    const studentNav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(studentNav).getByRole('button', { name: /^Leaderboard$/i }));
+    expect(screen.getAllByText('Rohan Verma').length).toBeGreaterThanOrEqual(2);
+    expect(document.querySelectorAll('.greek-avatar-img').length).toBeGreaterThanOrEqual(1);
+    expect(document.querySelectorAll('.leaderboard-row-avatar-img').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /^Sign Out$/i }));
+
+    // Teacher sees updated name and avatar image in Teacher Home, Assigned Students, and Leaderboard
+    await signInWithId(user, DEMO_TEACHER_ID, DEMO_TEACHER_PASSWORD);
+    expect(screen.getByText('Rohan Verma')).toBeInTheDocument();
+    expect(document.querySelectorAll('.standings-avatar-img').length).toBeGreaterThanOrEqual(1);
+
+    const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
+    await user.click(within(teacherNav).getByRole('button', { name: /^Assigned Students/i }));
+    expect(screen.getByText('Rohan Verma')).toBeInTheDocument();
+    expect(document.querySelectorAll('.leaderboard-row-avatar-img').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(within(teacherNav).getByRole('button', { name: /^Leaderboard$/i }));
+    expect(screen.getAllByText('Rohan Verma').length).toBeGreaterThanOrEqual(2);
+    expect(document.querySelectorAll('.greek-avatar-img').length).toBeGreaterThanOrEqual(1);
+    expectNoEmDashesInUi();
+  }, 20000);
 });

@@ -48,6 +48,7 @@ import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, SkillIcon } from './Icons';
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
   session: UserSession;
+  avatarsByAccessId?: Record<string, string>;
   searchQuery: string;
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
   onSendTeacherAnnouncement: (payload: SendTeacherAnnouncementPayload) => number;
@@ -130,6 +131,7 @@ function scopeStrictlyForStudent(
 export function TeacherStudentReportsPanel({
   state,
   session,
+  avatarsByAccessId,
   searchQuery,
   onSendTeacherMessage,
   onSendTeacherAnnouncement,
@@ -209,7 +211,7 @@ export function TeacherStudentReportsPanel({
       const existing = map.get(norm);
       map.set(norm, {
         studentId: norm,
-        displayName: attempt.studentName || existing?.displayName || norm,
+        displayName: existing?.displayName || attempt.studentName || norm,
       });
     }
 
@@ -804,9 +806,28 @@ export function TeacherStudentReportsPanel({
                       style={{ flex: '1 1 220px' }}
                       onClick={() => handleSelectStudent(student.studentId)}
                     >
-                      <span className="assigned-student-identity">
-                        <span className="assigned-student-name">{student.displayName}</span>
-                        <span className="assigned-student-id">{student.studentId}</span>
+                      <span className="assigned-student-identity" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexDirection: 'row' }}>
+                        <span className="leaderboard-row-avatar" aria-hidden="true">
+                          {(() => {
+                            const avatarUrl = avatarsByAccessId?.[normalizeAccessId(student.studentId)];
+                            const parts = student.displayName.trim().split(/\s+/).filter(Boolean);
+                            const initials =
+                              parts.length === 0
+                                ? 'ST'
+                                : parts.length === 1
+                                  ? parts[0].slice(0, 2).toUpperCase()
+                                  : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+                            return avatarUrl ? (
+                              <img src={avatarUrl} alt="" className="leaderboard-row-avatar-img" />
+                            ) : (
+                              initials
+                            );
+                          })()}
+                        </span>
+                        <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}>
+                          <span className="assigned-student-name">{student.displayName}</span>
+                          <span className="assigned-student-id">{student.studentId}</span>
+                        </span>
                       </span>
                       <span className="btn btn-secondary btn-sm" aria-hidden="true">
                         View Progress
@@ -1195,13 +1216,32 @@ export function TeacherStudentReportsPanel({
             gap: '10px',
           }}
         >
-          <div>
-            <h2 style={{ fontSize: '1.25rem' }}>{selectedStudent.displayName}</h2>
-            <div
-              className="muted-copy"
-              style={{ fontSize: '0.88rem', fontFamily: 'var(--font-mono)' }}
-            >
-              {selectedStudent.studentId}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+            <span className="standings-avatar" aria-hidden="true" style={{ inlineSize: '42px', blockSize: '42px', flexShrink: 0 }}>
+              {(() => {
+                const avatarUrl = avatarsByAccessId?.[normalizeAccessId(selectedStudent.studentId)];
+                const parts = selectedStudent.displayName.trim().split(/\s+/).filter(Boolean);
+                const initials =
+                  parts.length === 0
+                    ? 'ST'
+                    : parts.length === 1
+                      ? parts[0].slice(0, 2).toUpperCase()
+                      : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+                return avatarUrl ? (
+                  <img src={avatarUrl} alt="" className="standings-avatar-img" />
+                ) : (
+                  initials
+                );
+              })()}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ fontSize: '1.25rem' }}>{selectedStudent.displayName}</h2>
+              <div
+                className="muted-copy"
+                style={{ fontSize: '0.88rem', fontFamily: 'var(--font-mono)' }}
+              >
+                {selectedStudent.studentId}
+              </div>
             </div>
           </div>
           <div className="row-wrap">

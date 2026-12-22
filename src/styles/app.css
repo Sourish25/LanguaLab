@@ -8185,6 +8185,36 @@ body.is-dragging-letter * {
   display: block;
 }
 
+.greek-avatar-img,
+.standings-avatar-img,
+.leaderboard-row-avatar-img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  display: block;
+}
+
+.greek-avatar,
+.standings-avatar {
+  overflow: hidden;
+}
+
+.leaderboard-row-avatar {
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 999px;
+  background: #222222;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
 .ai-rubric-card {
   display: flex;
   flex-direction: column;

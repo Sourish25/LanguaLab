@@ -9,6 +9,7 @@ import type { LanguaLabState, TeacherTab, UserSession } from '../types/domain';
 export interface TeacherHomeDashboardProps {
   state: LanguaLabState;
   session: UserSession;
+  avatarsByAccessId?: Record<string, string>;
   onNavigateTab: (tab: TeacherTab) => void;
 }
 
@@ -51,6 +52,7 @@ function compactAxisLabel(text: string): string {
 export function TeacherHomeDashboard({
   state,
   session,
+  avatarsByAccessId,
   onNavigateTab,
 }: TeacherHomeDashboardProps) {
   const teacherId = session.accessId ?? '';
@@ -692,7 +694,14 @@ export function TeacherHomeDashboard({
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <span className="standings-avatar" aria-hidden="true">
-                        {row.initials}
+                        {(() => {
+                          const avatarUrl = avatarsByAccessId?.[normalizeAccessId(row.studentId)];
+                          return avatarUrl ? (
+                            <img src={avatarUrl} alt="" className="standings-avatar-img" />
+                          ) : (
+                            row.initials
+                          );
+                        })()}
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className="standings-name">{row.name}</div>

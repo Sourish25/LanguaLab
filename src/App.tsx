@@ -310,6 +310,9 @@ export function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
+  const [avatarsByAccessId, setAvatarsByAccessId] = useState<Record<string, string>>(() =>
+    isSupabaseConfigured ? {} : loadLocalAvatars(),
+  );
   const [session, setSession] = useState<UserSession | null>(() => loadSession());
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -580,6 +583,18 @@ export function App() {
           }
 
           if (epoch !== authEpochRef.current) return;
+
+          if (Array.isArray(snapRes.profiles) && snapRes.profiles.length > 0) {
+            const nextAvatars: Record<string, string> = {};
+            for (const row of snapRes.profiles) {
+              const normId = normalizeAccessId(row.access_id);
+              const url = (row.avatar_url ?? '').trim();
+              if (normId && url && !/^data:image\/svg/i.test(url)) {
+                nextAvatars[normId] = url;
+              }
+            }
+            setAvatarsByAccessId(nextAvatars);
+          }
 
           if (profileStatus && profileStatus.status === 'ok' && sessionRef.current) {
             const p = profileStatus.profile;
@@ -2141,6 +2156,7 @@ export function App() {
             <TeacherStudio
               state={state}
               session={session}
+              avatarsByAccessId={avatarsByAccessId}
               activeTab={teacherTab}
               searchQuery={searchQuery}
               onChangeTab={handleSelectTeacherTab}
@@ -2231,6 +2247,7 @@ export function App() {
               state={state}
               teacherId={activeCredential?.assignedTeacherId}
               currentStudentId={session.accessId}
+              avatarsByAccessId={avatarsByAccessId}
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
             />
@@ -2547,8 +2564,12 @@ export function App() {
         onUpdateAvatar={(avatarUrl) => {
           const cur = sessionRef.current;
           if (!cur) return;
-          if (!isSupabaseConfigured && cur.accessId) {
-            saveLocalAvatarForAccessId(cur.accessId, avatarUrl);
+          if (cur.accessId) {
+            const normId = normalizeAccessId(cur.accessId);
+            if (!isSupabaseConfigured) {
+              saveLocalAvatarForAccessId(normId, avatarUrl);
+            }
+            setAvatarsByAccessId((prev) => ({ ...prev, [normId]: avatarUrl }));
           }
           const updated = { ...cur, avatarUrl };
           sessionRef.current = updated;
@@ -2573,6 +2594,15 @@ export function App() {
             }
           } else if (cur.accessId) {
             saveLocalAvatarForAccessId(cur.accessId, null);
+          }
+          if (cur.accessId) {
+            const normId = normalizeAccessId(cur.accessId);
+            setAvatarsByAccessId((prev) => {
+              if (!(normId in prev)) return prev;
+              const next = { ...prev };
+              delete next[normId];
+              return next;
+            });
           }
           const updated = { ...cur };
           delete updated.avatarUrl;
