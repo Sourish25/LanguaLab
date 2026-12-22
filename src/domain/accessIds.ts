@@ -1,12 +1,20 @@
 import type { AccessCredential, AppRole, InstituteRecord } from '../types/domain';
 
 export const DEMO_ADMIN_ID = 'ADM-LANGUALAB-1';
-export const DEMO_ADMIN_PASSWORD = 'Admin#LanguaLab1';
+// Strip offline demo passwords from cloud production bundles (Supabase Auth verifies live logins).
+export const DEMO_ADMIN_PASSWORD =
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Admin#LanguaLab1';
 export const DEFAULT_INSTITUTE_ID = '00001';
 export const DEMO_TEACHER_ID = 'TCH-00001-1';
 export const DEMO_STUDENT_ID = 'STU-00001-1-1';
-export const DEMO_TEACHER_PASSWORD = 'Teacher#00001';
-export const DEMO_STUDENT_PASSWORD = 'Student#00001';
+export const DEMO_TEACHER_PASSWORD =
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Teacher#00001';
+export const DEMO_STUDENT_PASSWORD =
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Student#00001';
+const OFFLINE_TEACHER_2_PASSWORD =
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Teacher#00002';
+const OFFLINE_STUDENT_2_PASSWORD =
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Student#00002';
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -225,7 +233,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     instituteId: 'LANGUALAB',
     teacherCode: '1',
     label: 'Startup Admin',
-    passwordHash: hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID),
+    passwordHash: DEMO_ADMIN_PASSWORD ? hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID) : '',
     isDemo: true,
     createdAt: '2026-01-15T08:55:00.000Z',
   },
@@ -236,7 +244,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     teacherCode: '1',
     studentSeatLimit: 25,
     label: 'Demo Teacher',
-    passwordHash: hashPassword(DEMO_TEACHER_PASSWORD, DEMO_TEACHER_ID),
+    passwordHash: DEMO_TEACHER_PASSWORD ? hashPassword(DEMO_TEACHER_PASSWORD, DEMO_TEACHER_ID) : '',
     isDemo: true,
     createdAt: '2026-01-15T09:00:00.000Z',
   },
@@ -247,7 +255,9 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     teacherCode: '2',
     studentSeatLimit: 25,
     label: 'Teacher 00001-2',
-    passwordHash: hashPassword('Teacher#00002', 'TCH-00001-2'),
+    passwordHash: OFFLINE_TEACHER_2_PASSWORD
+      ? hashPassword(OFFLINE_TEACHER_2_PASSWORD, 'TCH-00001-2')
+      : '',
     createdAt: '2026-01-15T09:01:00.000Z',
   },
   {
@@ -258,7 +268,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     studentCode: '1',
     assignedTeacherId: DEMO_TEACHER_ID,
     label: 'Demo Student',
-    passwordHash: hashPassword(DEMO_STUDENT_PASSWORD, DEMO_STUDENT_ID),
+    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, DEMO_STUDENT_ID) : '',
     isDemo: true,
     createdAt: '2026-01-15T09:00:00.000Z',
   },
@@ -270,7 +280,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     studentCode: '2',
     assignedTeacherId: DEMO_TEACHER_ID,
     label: 'Student 1-2',
-    passwordHash: hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-2'),
+    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-2') : '',
     createdAt: '2026-01-15T09:01:00.000Z',
   },
   {
@@ -281,7 +291,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     studentCode: '3',
     assignedTeacherId: DEMO_TEACHER_ID,
     label: 'Student 1-3',
-    passwordHash: hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-3'),
+    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-3') : '',
     createdAt: '2026-01-15T09:02:00.000Z',
   },
   {
@@ -292,7 +302,9 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
     studentCode: '1',
     assignedTeacherId: 'TCH-00001-2',
     label: 'Student 2-1',
-    passwordHash: hashPassword('Student#00002', 'STU-00001-2-1'),
+    passwordHash: OFFLINE_STUDENT_2_PASSWORD
+      ? hashPassword(OFFLINE_STUDENT_2_PASSWORD, 'STU-00001-2-1')
+      : '',
     createdAt: '2026-01-15T09:03:00.000Z',
   },
 ];

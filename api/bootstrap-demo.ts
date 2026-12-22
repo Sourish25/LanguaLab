@@ -33,6 +33,60 @@ interface DemoSeedSpec {
   isDemo: boolean;
 }
 
+const IS_PROD_CLOUD = process.env.VERCEL_ENV === 'production';
+const RATE_LIMIT_WINDOW_MS = 60000;
+const RATE_LIMIT_MAX_REQUESTS = 15;
+const MAX_RATE_BUCKETS = 500;
+const rateBuckets = new Map<string, number[]>();
+
+function isRateLimited(key: string, now = Date.now()): boolean {
+  if (rateBuckets.size > MAX_RATE_BUCKETS) {
+    for (const [bucketKey, timestamps] of rateBuckets) {
+      const fresh = timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) {
+        rateBuckets.delete(bucketKey);
+      } else {
+        rateBuckets.set(bucketKey, fresh);
+      }
+    }
+  }
+  const active = (rateBuckets.get(key) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (active.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateBuckets.set(key, active);
+    return true;
+  }
+  active.push(now);
+  rateBuckets.set(key, active);
+  return false;
+}
+
+function getClientIp(req: VercelRequest): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return 'unknown';
+}
+
+function resolveDemoPassword(role: DemoSeedSpec['role'], id: string): string {
+  if (role === 'admin') {
+    const fromEnv = (process.env.DEMO_ADMIN_PASSWORD ?? '').trim();
+    if (fromEnv) return fromEnv;
+    // Never recreate a missing production admin account from a hardcoded source password.
+    return IS_PROD_CLOUD ? '' : 'Admin#LanguaLab1';
+  }
+  if (id === 'TCH-00001-2') {
+    return (process.env.DEMO_TEACHER_2_PASSWORD ?? '').trim() || (IS_PROD_CLOUD ? '' : 'Teacher#00002');
+  }
+  if (role === 'teacher') {
+    return (process.env.DEMO_TEACHER_PASSWORD ?? '').trim() || (IS_PROD_CLOUD ? '' : 'Teacher#00001');
+  }
+  if (id === 'STU-00001-2-1') {
+    return (process.env.DEMO_STUDENT_2_PASSWORD ?? '').trim() || (IS_PROD_CLOUD ? '' : 'Student#00002');
+  }
+  return (process.env.DEMO_STUDENT_PASSWORD ?? '').trim() || (IS_PROD_CLOUD ? '' : 'Student#00001');
+}
+
 const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
   {
     id: 'ADM-LANGUALAB-1',
@@ -43,7 +97,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: null,
     studentSeatLimit: null,
     label: 'Startup Admin',
-    password: 'Admin#LanguaLab1',
+    password: resolveDemoPassword('admin', 'ADM-LANGUALAB-1'),
     isDemo: true,
   },
   {
@@ -55,7 +109,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: null,
     studentSeatLimit: 25,
     label: 'Demo Teacher',
-    password: 'Teacher#00001',
+    password: resolveDemoPassword('teacher', 'TCH-00001-1'),
     isDemo: true,
   },
   {
@@ -67,7 +121,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: null,
     studentSeatLimit: 25,
     label: 'Teacher 00001-2',
-    password: 'Teacher#00002',
+    password: resolveDemoPassword('teacher', 'TCH-00001-2'),
     isDemo: false,
   },
   {
@@ -79,7 +133,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: 'TCH-00001-1',
     studentSeatLimit: null,
     label: 'Demo Student',
-    password: 'Student#00001',
+    password: resolveDemoPassword('student', 'STU-00001-1-1'),
     isDemo: true,
   },
   {
@@ -91,7 +145,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: 'TCH-00001-1',
     studentSeatLimit: null,
     label: 'Student 1-2',
-    password: 'Student#00001',
+    password: resolveDemoPassword('student', 'STU-00001-1-2'),
     isDemo: false,
   },
   {
@@ -103,7 +157,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: 'TCH-00001-1',
     studentSeatLimit: null,
     label: 'Student 1-3',
-    password: 'Student#00001',
+    password: resolveDemoPassword('student', 'STU-00001-1-3'),
     isDemo: false,
   },
   {
@@ -115,7 +169,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: 'TCH-00001-2',
     studentSeatLimit: null,
     label: 'Student 2-1',
-    password: 'Student#00002',
+    password: resolveDemoPassword('student', 'STU-00001-2-1'),
     isDemo: false,
   },
 ];
@@ -131,6 +185,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ ok: false, error: 'Method not allowed.' });
+  }
+
+  if (process.env.DISABLE_DEMO_BOOTSTRAP === 'true') {
+    return res.status(403).json({ ok: false, error: 'Demo bootstrap is disabled.' });
+  }
+
+  if (isRateLimited(`ip:${getClientIp(req)}`)) {
+    return res.status(429).json({ ok: false, error: 'Too many bootstrap attempts. Wait a minute and retry.' });
   }
 
   const supabaseUrl = (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '').trim();
@@ -201,6 +263,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ ok: true, createdCount: 0, alreadyReady: true });
     }
 
+    const creatableSpecs = specsToEnsure.filter((spec) => spec.password.length >= 6);
+    if (creatableSpecs.length === 0) {
+      return res.status(503).json({
+        ok: false,
+        error: 'Demo bootstrap passwords are not configured in server environment variables.',
+      });
+    }
+
     // Ensure flagship institute exists without overwriting customized name or seat counts.
     const { error: instErr } = await adminClient.from('institutes').upsert(
       {
@@ -217,7 +287,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Paginate Auth users only for missing profiles, stopping early once all targets are located.
-    const neededEmails = new Set(specsToEnsure.map((spec) => accessIdToAuthEmail(spec.id).toLowerCase()));
+    const neededEmails = new Set(creatableSpecs.map((spec) => accessIdToAuthEmail(spec.id).toLowerCase()));
     const existingByEmail = new Map<string, string>();
 
     for (let page = 1; page <= MAX_LIST_PAGES && existingByEmail.size < neededEmails.size; page += 1) {
@@ -247,7 +317,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let repairedCount = 0;
     let failedCount = 0;
 
-    for (const spec of specsToEnsure) {
+    for (const spec of creatableSpecs) {
       const email = accessIdToAuthEmail(spec.id).toLowerCase();
       let userId = existingByEmail.get(email);
       let newlyCreated = false;
