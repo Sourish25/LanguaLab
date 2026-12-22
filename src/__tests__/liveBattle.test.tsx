@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../data/seedBank';
 import {
@@ -498,5 +498,110 @@ describe('Live Battle Practice', () => {
     expect(section.textContent).toContain('Ordering at a Busy Cafe');
     expect(section.textContent).toContain('Schools should ban smartphones');
     expect(section.textContent).toContain('4 markers');
+  });
+
+  it('shows a Join Room form on the Share This Battle Code waiting screen and cleans up the old room when joining a friend', () => {
+    const seed = createInitialState();
+
+    // Another student already created room LL-PEER
+    saveLiveBattleRoom({
+      code: 'LL-PEER',
+      mode: 'code',
+      skill: 'vocabulary',
+      seed: 4242,
+      status: 'waiting',
+      createdAt: Date.now(),
+      host: {
+        id: 'STU-00001-1-2',
+        name: 'Student 1-2',
+        answeredCount: 0,
+        correctCount: 0,
+        totalMs: 0,
+        answers: [],
+        finished: false,
+        updatedAt: Date.now(),
+      },
+    });
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
+    const createdCode = screen.getByTestId('battle-room-code').textContent?.trim() ?? '';
+    expect(createdCode).toMatch(/^LL-/);
+    expect(getLiveBattleRoom(createdCode)).not.toBeNull();
+
+    const joinInput = screen.getByLabelText(/Have a friend's code\? Join their room instead/i);
+    fireEvent.change(joinInput, { target: { value: 'LL-PEER' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Join Room$/i }));
+
+    // Old waiting room is cleaned up and student enters the friend's active battle
+    expect(getLiveBattleRoom(createdCode)).toBeNull();
+    expect(getLiveBattleRoom('LL-PEER')?.status).toBe('active');
+    expect(screen.getByText(/Question 1 of 5/i)).toBeInTheDocument();
+  });
+
+  it('lets players choose the same or a different skill for a rematch after a round finishes', () => {
+    const seed = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    // Create a Vocabulary code room and play against AI
+    fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));
+
+    // Answer all 5 MCQs
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(screen.getAllByRole('radio')[0]);
+      fireEvent.click(
+        screen.getByRole('button', { name: i === 4 ? /Finish Battle/i : /Next Question/i }),
+      );
+    }
+
+    // Reveal results and verify Rematch Skill selector defaults to Vocabulary
+    fireEvent.click(screen.getByRole('button', { name: /Show My Results Now/i }));
+    const rematchGroup = screen.getByRole('group', { name: /Choose skill for rematch/i });
+    expect(within(rematchGroup).getByRole('button', { name: /^Vocabulary$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // Switch rematch skill to Grammar and start rematch
+    fireEvent.click(within(rematchGroup).getByRole('button', { name: /^Grammar$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Rematch \(Grammar\)/i }));
+
+    expect(screen.getByText(/Question 1 of 5/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Grammar$/i)).toBeInTheDocument();
   });
 });

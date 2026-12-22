@@ -95,6 +95,7 @@ export function LiveBattleView({
 
   const [arenaMode, setArenaMode] = useState<'battles' | 'roleplay' | 'debates'>('battles');
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
+  const [rematchSkill, setRematchSkill] = useState<BattleSkill>('vocabulary');
   const [phase, setPhase] = useState<BattlePhase>('lobby');
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [lobbyError, setLobbyError] = useState<string | null>(null);
@@ -318,27 +319,29 @@ export function LiveBattleView({
     startSimulatedOpponent(built, updatedRoom, rival);
   };
 
-  const handleCreateCodeRoom = () => {
+  const handleCreateCodeRoom = (overrideSkill?: BattleSkill | React.MouseEvent) => {
+    const skill: BattleSkill = typeof overrideSkill === 'string' ? overrideSkill : selectedSkill;
     playSound('click');
     setLobbyError(null);
     setCopyStatus('idle');
     const code = generateBattleCode();
     const seed = createSeedNumber();
-    const built = buildLiveBattlePacket(selectedSkill, bank, seed);
+    const built = buildLiveBattlePacket(skill, bank, seed);
     if (built.questions.length < BATTLE_QUESTION_COUNT) {
-      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(selectedSkill)} MCQ questions to start a battle.`);
+      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(skill)} MCQ questions to start a battle.`);
       return;
     }
     const newRoom: LiveBattleRoom = {
       code,
       mode: 'code',
-      skill: selectedSkill,
+      skill,
       seed,
       status: 'waiting',
       createdAt: Date.now(),
       host: makeSnapshot(playerId, playerName),
     };
     saveLiveBattleRoom(newRoom, { isCreate: true });
+    setSelectedSkill(skill);
     setRoom(newRoom);
     setMyRole('host');
     setOpponentSnapshot(null);
@@ -351,6 +354,11 @@ export function LiveBattleView({
     if (built.questions.length < BATTLE_QUESTION_COUNT) {
       setLobbyError(`Not enough ${battleSkillLabel(found.skill)} questions are available.`);
       return;
+    }
+
+    if (room && room.status === 'waiting' && room.code !== found.code) {
+      dequeueRandomEntry(room.code);
+      deleteLiveBattleRoom(room.code);
     }
 
     const guestSnap = makeSnapshot(playerId, playerName);
@@ -417,20 +425,21 @@ export function LiveBattleView({
     });
   };
 
-  const queueForRandomOpponent = () => {
+  const queueForRandomOpponent = (overrideSkill?: BattleSkill) => {
+    const skill: BattleSkill = typeof overrideSkill === 'string' ? overrideSkill : selectedSkill;
     // Queue ourselves briefly so a second live tab or online peer can pair; otherwise match a random student
     const code = generateBattleCode();
     const seed = createSeedNumber();
-    const built = buildLiveBattlePacket(selectedSkill, bank, seed);
+    const built = buildLiveBattlePacket(skill, bank, seed);
     if (built.questions.length < BATTLE_QUESTION_COUNT) {
-      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(selectedSkill)} MCQ questions to start a battle.`);
+      setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(skill)} MCQ questions to start a battle.`);
       return;
     }
 
     const queuedRoom: LiveBattleRoom = {
       code,
       mode: 'random',
-      skill: selectedSkill,
+      skill,
       seed,
       status: 'waiting',
       createdAt: Date.now(),
@@ -443,11 +452,12 @@ export function LiveBattleView({
         roomCode: code,
         studentId: playerId,
         studentName: playerName,
-        skill: selectedSkill,
+        skill,
         createdAt: Date.now(),
       },
     ]);
 
+    setSelectedSkill(skill);
     setRoom(queuedRoom);
     setMyRole('host');
     setOpponentSnapshot(null);
@@ -465,15 +475,17 @@ export function LiveBattleView({
     }, 2800);
   };
 
-  const handleGoRandom = () => {
+  const handleGoRandom = (overrideSkill?: BattleSkill | React.MouseEvent) => {
+    const skill: BattleSkill = typeof overrideSkill === 'string' ? overrideSkill : selectedSkill;
     playSound('click');
     setLobbyError(null);
     clearRandomTimer();
+    setSelectedSkill(skill);
 
     // Check if another student tab is currently queued on the same skill
     const queue = loadRandomQueue();
     const matchEntry = queue.find(
-      (entry) => entry.skill === selectedSkill && entry.studentId !== playerId,
+      (entry) => entry.skill === skill && entry.studentId !== playerId,
     );
     if (matchEntry) {
       const targetRoom = getLiveBattleRoom(matchEntry.roomCode);
@@ -485,15 +497,15 @@ export function LiveBattleView({
     }
 
     if (!isSupabaseConfigured) {
-      queueForRandomOpponent();
+      queueForRandomOpponent(skill);
       return;
     }
 
-    void findRandomBattleRoomInCloud(selectedSkill, playerId).then((cloudRoom) => {
+    void findRandomBattleRoomInCloud(skill, playerId).then((cloudRoom) => {
       if (cloudRoom && cloudRoom.status === 'waiting') {
         enterBattleAsGuest(cloudRoom);
       } else {
-        queueForRandomOpponent();
+        queueForRandomOpponent(skill);
       }
     });
   };
@@ -573,6 +585,7 @@ export function LiveBattleView({
 
     if (isLast) {
       playSound('success');
+      setRematchSkill(mergedRoom.skill);
       setElapsedMs(totalMsSoFar);
       setPhase('results');
     } else {
@@ -689,13 +702,40 @@ export function LiveBattleView({
     setPhase('lobby');
   };
 
-  const handleRematch = () => {
+  const handleRematch = (overrideSkill?: BattleSkill | React.MouseEvent) => {
+    const skill: BattleSkill = typeof overrideSkill === 'string' ? overrideSkill : rematchSkill;
     playSound('click');
     clearBotTimers();
     clearRandomTimer();
-    const skill = room?.skill ?? selectedSkill;
+    setLobbyError(null);
     setSelectedSkill(skill);
-    handleGoRandom();
+
+    if (opponentSnapshot?.isBot) {
+      const seed = createSeedNumber();
+      const built = buildLiveBattlePacket(skill, bank, seed);
+      if (built.questions.length < BATTLE_QUESTION_COUNT) {
+        setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(skill)} MCQ questions to start a rematch.`);
+        return;
+      }
+      const freshRoom: LiveBattleRoom = {
+        code: generateBattleCode(),
+        mode: room?.mode ?? 'random',
+        skill,
+        seed,
+        status: 'waiting',
+        createdAt: Date.now(),
+        host: makeSnapshot(playerId, playerName),
+      };
+      launchBattleWithBot(freshRoom);
+      return;
+    }
+
+    if (room?.mode === 'code') {
+      handleCreateCodeRoom(skill);
+      return;
+    }
+
+    handleGoRandom(skill);
   };
 
   const renderHubHeader = () => (
@@ -1029,6 +1069,53 @@ export function LiveBattleView({
             <span className="battle-pulse-dot" aria-hidden="true" />
             <span>Waiting for opponent to join {room.code}...</span>
           </div>
+
+          <div
+            style={{
+              width: '100%',
+              paddingTop: '16px',
+              marginTop: '4px',
+              borderTop: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              textAlign: 'left',
+            }}
+          >
+            <label
+              htmlFor="battle-waiting-join-code-input"
+              className="muted-copy"
+              style={{ fontSize: '0.84rem', fontWeight: 600, textAlign: 'center' }}
+            >
+              Have a friend&apos;s code? Join their room instead
+            </label>
+            <form
+              className="battle-join-form"
+              style={{ justifyContent: 'center' }}
+              onSubmit={handleJoinByCode}
+            >
+              <input
+                id="battle-waiting-join-code-input"
+                type="text"
+                className="text-input battle-code-input"
+                placeholder="Enter code (e.g. LL-4K9M)"
+                value={joinCodeInput}
+                onChange={(e) => {
+                  setLobbyError(null);
+                  setJoinCodeInput(e.target.value.toUpperCase());
+                }}
+                maxLength={10}
+              />
+              <button type="submit" className="btn btn-secondary">
+                Join Room
+              </button>
+            </form>
+            {lobbyError && (
+              <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
+                {lobbyError}
+              </p>
+            )}
+          </div>
         </div>
       </section>
     );
@@ -1317,13 +1404,61 @@ export function LiveBattleView({
                 </div>
               </div>
 
-              <div className="battle-waiting-actions">
-                <button type="button" className="btn btn-primary" onClick={handleRematch}>
-                  <BattleIcon size={15} /> Play Again ({battleSkillLabel(room.skill)})
-                </button>
-                <button type="button" className="btn btn-secondary" onClick={handleReturnToLobby}>
-                  Choose Another Skill
-                </button>
+              <div
+                style={{
+                  width: '100%',
+                  maxWidth: '520px',
+                  marginInline: 'auto',
+                  paddingTop: '14px',
+                  borderTop: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '12px',
+                }}
+              >
+                <span className="muted-copy" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                  Rematch Skill (keep {battleSkillLabel(room.skill)} or switch)
+                </span>
+                <div
+                  className="row-wrap"
+                  role="group"
+                  aria-label="Choose skill for rematch"
+                  style={{ justifyContent: 'center', gap: '8px' }}
+                >
+                  {BATTLE_SKILLS.map((sk) => (
+                    <button
+                      key={sk}
+                      type="button"
+                      className={`btn btn-sm ${rematchSkill === sk ? 'btn-primary' : 'btn-secondary'}`}
+                      aria-pressed={rematchSkill === sk}
+                      onClick={() => {
+                        playSound('select');
+                        setLobbyError(null);
+                        setRematchSkill(sk);
+                      }}
+                    >
+                      {battleSkillLabel(sk)}
+                    </button>
+                  ))}
+                </div>
+                {lobbyError && (
+                  <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
+                    {lobbyError}
+                  </p>
+                )}
+                <div className="battle-waiting-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handleRematch(rematchSkill)}
+                  >
+                    <BattleIcon size={15} /> Rematch ({battleSkillLabel(rematchSkill)})
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={handleReturnToLobby}>
+                    Back to Lobby
+                  </button>
+                </div>
               </div>
             </div>
 
