@@ -604,4 +604,128 @@ describe('Live Battle Practice', () => {
     expect(screen.getByText(/Question 1 of 5/i)).toBeInTheDocument();
     expect(screen.getByText(/^Grammar$/i)).toBeInTheDocument();
   });
+
+  it('syncs two-player rematch requests: waits for opponent, prompts the other player, and starts immediately when both accept', () => {
+    const seed = createInitialState();
+
+    // Render Host (Student 1-1)
+    const hostView = render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(within(hostView.container).getByRole('button', { name: /Create Battle Code/i }));
+    const code = within(hostView.container).getByTestId('battle-room-code').textContent?.trim() ?? '';
+
+    // Render Guest (Student 1-2) and join Host's room
+    const guestView = render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-2',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Student 1-2',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(within(guestView.container).getByLabelText(/Enter battle room code/i), {
+      target: { value: code },
+    });
+    fireEvent.click(within(guestView.container).getByRole('button', { name: /^Join Battle$/i }));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'langualab:live-battle:rooms:v1',
+          newValue: window.localStorage.getItem('langualab:live-battle:rooms:v1'),
+        }),
+      );
+    });
+
+    // Both finish all 5 MCQs
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(within(hostView.container).getAllByRole('radio')[0]);
+      fireEvent.click(
+        within(hostView.container).getByRole('button', {
+          name: i === 4 ? /Finish Battle/i : /Next Question/i,
+        }),
+      );
+      fireEvent.click(within(guestView.container).getAllByRole('radio')[0]);
+      fireEvent.click(
+        within(guestView.container).getByRole('button', {
+          name: i === 4 ? /Finish Battle/i : /Next Question/i,
+        }),
+      );
+    }
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'langualab:live-battle:rooms:v1',
+          newValue: window.localStorage.getItem('langualab:live-battle:rooms:v1'),
+        }),
+      );
+    });
+
+    // Host chooses Grammar and presses Rematch -> sees Waiting for Student 1-2
+    const hostRematchGroup = within(hostView.container).getByRole('group', {
+      name: /Choose skill for rematch/i,
+    });
+    fireEvent.click(within(hostRematchGroup).getByRole('button', { name: /^Grammar$/i }));
+    fireEvent.click(within(hostView.container).getByRole('button', { name: /Rematch \(Grammar\)/i }));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'langualab:live-battle:rooms:v1',
+          newValue: window.localStorage.getItem('langualab:live-battle:rooms:v1'),
+        }),
+      );
+    });
+
+    expect(
+      within(hostView.container).getByText(/Waiting for Student 1-2 to accept rematch \(Grammar\)/i),
+    ).toBeInTheDocument();
+
+    // Guest is prompted to accept or decline the Grammar rematch
+    expect(
+      within(guestView.container).getByText(/Demo Student wants a rematch in Grammar!/i),
+    ).toBeInTheDocument();
+
+    // Guest accepts -> BOTH players immediately start the new Grammar battle!
+    fireEvent.click(
+      within(guestView.container).getByRole('button', { name: /Accept Rematch \(Grammar\)/i }),
+    );
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'langualab:live-battle:rooms:v1',
+          newValue: window.localStorage.getItem('langualab:live-battle:rooms:v1'),
+        }),
+      );
+    });
+
+    expect(within(hostView.container).getByText(/Question 1 of 5/i)).toBeInTheDocument();
+    expect(within(hostView.container).getByText(/^Grammar$/i)).toBeInTheDocument();
+    expect(within(guestView.container).getByText(/Question 1 of 5/i)).toBeInTheDocument();
+    expect(within(guestView.container).getByText(/^Grammar$/i)).toBeInTheDocument();
+  });
 });

@@ -29,6 +29,19 @@ export interface BattlePlayerSnapshot {
   updatedAt: number;
 }
 
+export interface LiveBattleRematchState {
+  hostReady?: boolean;
+  guestReady?: boolean;
+  hostSkill?: BattleSkill;
+  guestSkill?: BattleSkill;
+  requestedBy?: 'host' | 'guest';
+  requestedAt?: number;
+  declinedBy?: 'host' | 'guest';
+  nextRoomCode?: string;
+  nextSeed?: number;
+  nextSkill?: BattleSkill;
+}
+
 export interface LiveBattleRoom {
   code: string;
   mode: 'code' | 'random';
@@ -39,6 +52,7 @@ export interface LiveBattleRoom {
   startedAt?: number;
   host: BattlePlayerSnapshot;
   guest?: BattlePlayerSnapshot;
+  rematch?: LiveBattleRematchState;
 }
 
 export interface RandomQueueEntry {
@@ -282,6 +296,80 @@ function mergePlayerSnapshot(
   return a.updatedAt >= b.updatedAt ? a : b;
 }
 
+function mergeRematchState(
+  base?: LiveBattleRematchState,
+  incoming?: LiveBattleRematchState,
+): LiveBattleRematchState | undefined {
+  if (!base && !incoming) return undefined;
+  if (!base) return incoming;
+  if (!incoming) return base;
+
+  const baseReqAt = base.requestedAt ?? 0;
+  const incReqAt = incoming.requestedAt ?? 0;
+
+  // If one side explicitly declined or cancelled more recently, prefer the newer reset/decline state
+  if (incoming.declinedBy && !base.declinedBy && incReqAt >= baseReqAt) {
+    return incoming;
+  }
+  if (base.declinedBy && !incoming.declinedBy && baseReqAt > incReqAt) {
+    return base;
+  }
+
+  // If one side cancelled (cleared both ready flags with a newer timestamp)
+  const baseAnyReady = Boolean(base.hostReady || base.guestReady);
+  const incAnyReady = Boolean(incoming.hostReady || incoming.guestReady);
+  if (!incAnyReady && baseAnyReady && incReqAt > baseReqAt) {
+    return incoming;
+  }
+  if (!baseAnyReady && incAnyReady && baseReqAt > incReqAt) {
+    return base;
+  }
+
+  const hostReady = Boolean(base.hostReady || incoming.hostReady);
+  const guestReady = Boolean(base.guestReady || incoming.guestReady);
+  const hostSkill = incoming.hostSkill ?? base.hostSkill;
+  const guestSkill = incoming.guestSkill ?? base.guestSkill;
+
+  // Pick deterministic initiator (earliest requestedAt; host breaks ties)
+  const pickBase =
+    base.nextRoomCode && !incoming.nextRoomCode
+      ? true
+      : incoming.nextRoomCode && !base.nextRoomCode
+        ? false
+        : base.nextRoomCode && incoming.nextRoomCode
+          ? base.requestedBy === 'host'
+            ? true
+            : incoming.requestedBy === 'host'
+              ? false
+              : base.nextRoomCode <= incoming.nextRoomCode
+          : baseReqAt > 0 && (incReqAt === 0 || baseReqAt <= incReqAt);
+
+  const primary = pickBase ? base : incoming;
+  const secondary = pickBase ? incoming : base;
+
+  return {
+    ...(hostReady ? { hostReady: true } : {}),
+    ...(guestReady ? { guestReady: true } : {}),
+    ...(hostSkill ? { hostSkill } : {}),
+    ...(guestSkill ? { guestSkill } : {}),
+    ...(primary.requestedBy ?? secondary.requestedBy
+      ? { requestedBy: primary.requestedBy ?? secondary.requestedBy }
+      : {}),
+    ...(primary.requestedAt ?? secondary.requestedAt
+      ? { requestedAt: Math.max(baseReqAt, incReqAt) }
+      : {}),
+    ...(primary.nextRoomCode ?? secondary.nextRoomCode
+      ? { nextRoomCode: primary.nextRoomCode ?? secondary.nextRoomCode }
+      : {}),
+    ...(primary.nextSeed ?? secondary.nextSeed
+      ? { nextSeed: primary.nextSeed ?? secondary.nextSeed }
+      : {}),
+    ...(primary.nextSkill ?? secondary.nextSkill
+      ? { nextSkill: primary.nextSkill ?? secondary.nextSkill }
+      : {}),
+  };
+}
+
 /** Merges two snapshots of the same battle room monotonically so concurrent answers never clobber each other. */
 export function mergeLiveBattleRooms(
   base: LiveBattleRoom | null | undefined,
@@ -300,12 +388,14 @@ export function mergeLiveBattleRooms(
     typeof base.startedAt === 'number' && typeof incoming.startedAt === 'number'
       ? Math.min(base.startedAt, incoming.startedAt)
       : (incoming.startedAt ?? base.startedAt);
+  const rematch = mergeRematchState(base.rematch, incoming.rematch);
   return {
     ...incoming,
     status,
     ...(typeof startedAt === 'number' ? { startedAt } : {}),
     host,
     ...(guest ? { guest } : {}),
+    ...(rematch ? { rematch } : {}),
   };
 }
 

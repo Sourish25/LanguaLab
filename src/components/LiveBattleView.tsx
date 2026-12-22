@@ -123,6 +123,7 @@ export function LiveBattleView({
   const activeRoomRef = useRef<LiveBattleRoom | null>(null);
   const opponentSnapshotRef = useRef<BattlePlayerSnapshot | null>(null);
   const myRoleRef = useRef<'host' | 'guest'>('host');
+  const launchedRematchCodeRef = useRef<string | null>(null);
   const applyIncomingRoomRef = useRef<(incoming: LiveBattleRoom) => void>(() => undefined);
 
   activeRoomCodeRef.current = room?.code ?? null;
@@ -151,6 +152,74 @@ export function LiveBattleView({
     };
   }, []);
 
+  const startPeerRematch = (merged: LiveBattleRoom) => {
+    const rematch = merged.rematch;
+    if (
+      !rematch?.hostReady ||
+      !rematch?.guestReady ||
+      !rematch.nextRoomCode ||
+      !rematch.nextSeed ||
+      !rematch.nextSkill ||
+      !merged.guest
+    ) {
+      return;
+    }
+    if (launchedRematchCodeRef.current === rematch.nextRoomCode) return;
+
+    const built = buildLiveBattlePacket(rematch.nextSkill, bank, rematch.nextSeed);
+    if (built.questions.length < BATTLE_QUESTION_COUNT) {
+      setLobbyError(
+        `Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(rematch.nextSkill)} MCQ questions to start a rematch.`,
+      );
+      return;
+    }
+
+    launchedRematchCodeRef.current = rematch.nextRoomCode;
+    clearBotTimers();
+    clearRandomTimer();
+    const now = Date.now();
+    const nextHost = makeSnapshot(merged.host.id, merged.host.name);
+    const nextGuest = makeSnapshot(merged.guest.id, merged.guest.name);
+    const nextRoom: LiveBattleRoom = {
+      code: rematch.nextRoomCode,
+      mode: merged.mode,
+      skill: rematch.nextSkill,
+      seed: rematch.nextSeed,
+      status: 'active',
+      createdAt: now,
+      startedAt: now,
+      host: nextHost,
+      guest: nextGuest,
+    };
+
+    // Only the host creates the cloud row so Supabase RLS host_access_id checks pass cleanly.
+    if (myRoleRef.current === 'host') {
+      saveLiveBattleRoom(nextRoom, { isCreate: true });
+    }
+
+    activeRoomRef.current = nextRoom;
+    activeRoomCodeRef.current = nextRoom.code;
+    setSelectedSkill(nextRoom.skill);
+    setRematchSkill(nextRoom.skill);
+    setRoom(nextRoom);
+    const nextOpp = myRoleRef.current === 'host' ? nextGuest : nextHost;
+    opponentSnapshotRef.current = nextOpp;
+    setOpponentSnapshot(nextOpp);
+    setPacket(built);
+    setCurrentIndex(0);
+    setSelectedOption(null);
+    setPlayerAnswers([]);
+    setPlayerQuestionMs([]);
+    setForceRevealResults(false);
+    setLobbyError(null);
+    recordedRoomRef.current = null;
+    battleStartRef.current = now;
+    questionStartRef.current = now;
+    setElapsedMs(0);
+    setPhase('battle');
+    playSound('start');
+  };
+
   const applyIncomingRoom = (incoming: LiveBattleRoom) => {
     const merged = mergeLiveBattleRooms(activeRoomRef.current, incoming);
     activeRoomRef.current = merged;
@@ -159,6 +228,19 @@ export function LiveBattleView({
     if (other) {
       opponentSnapshotRef.current = other;
       setOpponentSnapshot(other);
+    }
+
+    if (
+      merged.rematch?.hostReady &&
+      merged.rematch?.guestReady &&
+      merged.rematch.nextRoomCode &&
+      merged.rematch.nextSeed &&
+      merged.rematch.nextSkill &&
+      merged.guest &&
+      !other?.isBot
+    ) {
+      startPeerRematch(merged);
+      return;
     }
 
     if ((merged.status === 'active' || merged.status === 'finished') && merged.guest) {
@@ -201,7 +283,7 @@ export function LiveBattleView({
   useEffect(() => {
     if (!isSupabaseConfigured || !room?.code) return;
     if (phase === 'lobby') return;
-    if (phase === 'results' && (opponentSnapshot?.finished || opponentSnapshot?.isBot)) return;
+    if (phase === 'results' && opponentSnapshot?.isBot) return;
     if (phase === 'battle' && opponentSnapshot?.isBot) return;
 
     const code = room.code;
@@ -699,6 +781,7 @@ export function LiveBattleView({
     setCurrentIndex(0);
     setSelectedOption(null);
     setForceRevealResults(false);
+    launchedRematchCodeRef.current = null;
     setPhase('lobby');
   };
 
@@ -730,12 +813,86 @@ export function LiveBattleView({
       return;
     }
 
+    if (room && room.guest) {
+      const built = buildLiveBattlePacket(skill, bank, createSeedNumber());
+      if (built.questions.length < BATTLE_QUESTION_COUNT) {
+        setLobbyError(`Need at least ${BATTLE_QUESTION_COUNT} ${battleSkillLabel(skill)} MCQ questions to start a rematch.`);
+        return;
+      }
+      const latestBase = mergeLiveBattleRooms(getLiveBattleRoom(room.code), room);
+      const prevRematch = latestBase.rematch?.declinedBy ? undefined : latestBase.rematch;
+      const requestedNow = Date.now();
+      const nextRematch = {
+        ...prevRematch,
+        ...(myRole === 'host'
+          ? { hostReady: true, hostSkill: skill }
+          : { guestReady: true, guestSkill: skill }),
+        requestedBy: prevRematch?.requestedBy ?? myRole,
+        requestedAt: requestedNow,
+        nextRoomCode: prevRematch?.nextRoomCode ?? generateBattleCode(),
+        nextSeed: prevRematch?.nextSeed ?? createSeedNumber(),
+        nextSkill: prevRematch?.nextSkill ?? skill,
+      };
+      const updatedRoom: LiveBattleRoom = {
+        ...latestBase,
+        rematch: nextRematch,
+      };
+      activeRoomRef.current = updatedRoom;
+      setRoom(updatedRoom);
+      saveLiveBattleRoom(updatedRoom);
+
+      if (updatedRoom.rematch?.hostReady && updatedRoom.rematch?.guestReady) {
+        startPeerRematch(updatedRoom);
+      }
+      return;
+    }
+
     if (room?.mode === 'code') {
       handleCreateCodeRoom(skill);
       return;
     }
 
     handleGoRandom(skill);
+  };
+
+  const handleAcceptRematch = () => {
+    if (!room || !room.guest || !room.rematch) return;
+    const requestedSkill =
+      room.rematch.nextSkill ??
+      (myRole === 'host' ? room.rematch.guestSkill : room.rematch.hostSkill) ??
+      room.skill;
+    handleRematch(requestedSkill);
+  };
+
+  const handleDeclineRematch = () => {
+    if (!room) return;
+    playSound('click');
+    const latestBase = mergeLiveBattleRooms(getLiveBattleRoom(room.code), room);
+    const updatedRoom: LiveBattleRoom = {
+      ...latestBase,
+      rematch: {
+        declinedBy: myRole,
+        requestedAt: Date.now(),
+      },
+    };
+    activeRoomRef.current = updatedRoom;
+    setRoom(updatedRoom);
+    saveLiveBattleRoom(updatedRoom);
+  };
+
+  const handleCancelRematch = () => {
+    if (!room) return;
+    playSound('click');
+    const latestBase = mergeLiveBattleRooms(getLiveBattleRoom(room.code), room);
+    const updatedRoom: LiveBattleRoom = {
+      ...latestBase,
+      rematch: {
+        requestedAt: Date.now(),
+      },
+    };
+    activeRoomRef.current = updatedRoom;
+    setRoom(updatedRoom);
+    saveLiveBattleRoom(updatedRoom);
   };
 
   const renderHubHeader = () => (
@@ -1404,62 +1561,178 @@ export function LiveBattleView({
                 </div>
               </div>
 
-              <div
-                style={{
-                  width: '100%',
-                  maxWidth: '520px',
-                  marginInline: 'auto',
-                  paddingTop: '14px',
-                  borderTop: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '12px',
-                }}
-              >
-                <span className="muted-copy" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                  Rematch Skill (keep {battleSkillLabel(room.skill)} or switch)
-                </span>
-                <div
-                  className="row-wrap"
-                  role="group"
-                  aria-label="Choose skill for rematch"
-                  style={{ justifyContent: 'center', gap: '8px' }}
-                >
-                  {BATTLE_SKILLS.map((sk) => (
-                    <button
-                      key={sk}
-                      type="button"
-                      className={`btn btn-sm ${rematchSkill === sk ? 'btn-primary' : 'btn-secondary'}`}
-                      aria-pressed={rematchSkill === sk}
-                      onClick={() => {
-                        playSound('select');
-                        setLobbyError(null);
-                        setRematchSkill(sk);
+              {(() => {
+                const isBotMatch = Boolean(opponentSnapshot?.isBot);
+                const rematch = room.rematch;
+                const myReady = !isBotMatch && Boolean(myRole === 'host' ? rematch?.hostReady : rematch?.guestReady);
+                const oppReady = !isBotMatch && Boolean(myRole === 'host' ? rematch?.guestReady : rematch?.hostReady);
+                const oppName = opponentSnapshot?.name ?? 'Opponent';
+                const requestedSkill =
+                  rematch?.nextSkill ??
+                  (myRole === 'host' ? rematch?.guestSkill : rematch?.hostSkill) ??
+                  room.skill;
+                const myChosenSkill =
+                  (myRole === 'host' ? rematch?.hostSkill : rematch?.guestSkill) ??
+                  rematchSkill;
+                const oppDeclined = !isBotMatch && rematch?.declinedBy && rematch.declinedBy !== myRole;
+
+                if (myReady && !oppReady) {
+                  return (
+                    <div
+                      style={{
+                        width: '100%',
+                        maxWidth: '520px',
+                        marginInline: 'auto',
+                        paddingTop: '14px',
+                        borderTop: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '12px',
                       }}
                     >
-                      {battleSkillLabel(sk)}
-                    </button>
-                  ))}
-                </div>
-                {lobbyError && (
-                  <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
-                    {lobbyError}
-                  </p>
-                )}
-                <div className="battle-waiting-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => handleRematch(rematchSkill)}
+                      <span className="status-tag status-tag-neutral">
+                        Waiting for {oppName}
+                      </span>
+                      <div className="battle-radar-status">
+                        <span className="battle-pulse-dot" aria-hidden="true" />
+                        <span>
+                          Waiting for {oppName} to accept rematch ({battleSkillLabel(myChosenSkill)})...
+                        </span>
+                      </div>
+                      <div className="battle-waiting-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={handleCancelRematch}
+                        >
+                          Cancel Rematch
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={handleReturnToLobby}
+                        >
+                          Back to Lobby
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (!myReady && oppReady) {
+                  return (
+                    <div
+                      role="status"
+                      style={{
+                        width: '100%',
+                        maxWidth: '520px',
+                        marginInline: 'auto',
+                        padding: '16px',
+                        borderRadius: 'var(--radius-tile)',
+                        border: '1px solid var(--accent-lime)',
+                        background: '#19210e',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '12px',
+                      }}
+                    >
+                      <span className="status-tag status-tag-passed">Rematch Request</span>
+                      <p style={{ margin: 0, fontWeight: 700, textAlign: 'center' }}>
+                        {oppName} wants a rematch in {battleSkillLabel(requestedSkill)}!
+                      </p>
+                      <div className="battle-waiting-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={handleAcceptRematch}
+                        >
+                          <BattleIcon size={15} /> Accept Rematch ({battleSkillLabel(requestedSkill)})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={handleDeclineRematch}
+                        >
+                          Decline
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={handleReturnToLobby}
+                        >
+                          Back to Lobby
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: '520px',
+                      marginInline: 'auto',
+                      paddingTop: '14px',
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '12px',
+                    }}
                   >
-                    <BattleIcon size={15} /> Rematch ({battleSkillLabel(rematchSkill)})
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={handleReturnToLobby}>
-                    Back to Lobby
-                  </button>
-                </div>
-              </div>
+                    {oppDeclined && (
+                      <p role="status" className="muted-copy" style={{ margin: 0, fontSize: '0.84rem' }}>
+                        {oppName} declined the rematch.
+                      </p>
+                    )}
+                    <span className="muted-copy" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                      Rematch Skill (keep {battleSkillLabel(room.skill)} or switch)
+                    </span>
+                    <div
+                      className="row-wrap"
+                      role="group"
+                      aria-label="Choose skill for rematch"
+                      style={{ justifyContent: 'center', gap: '8px' }}
+                    >
+                      {BATTLE_SKILLS.map((sk) => (
+                        <button
+                          key={sk}
+                          type="button"
+                          className={`btn btn-sm ${rematchSkill === sk ? 'btn-primary' : 'btn-secondary'}`}
+                          aria-pressed={rematchSkill === sk}
+                          onClick={() => {
+                            playSound('select');
+                            setLobbyError(null);
+                            setRematchSkill(sk);
+                          }}
+                        >
+                          {battleSkillLabel(sk)}
+                        </button>
+                      ))}
+                    </div>
+                    {lobbyError && (
+                      <p role="alert" className="alert-inline-error" style={{ textAlign: 'center' }}>
+                        {lobbyError}
+                      </p>
+                    )}
+                    <div className="battle-waiting-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => handleRematch(rematchSkill)}
+                      >
+                        <BattleIcon size={15} /> Rematch ({battleSkillLabel(rematchSkill)})
+                      </button>
+                      <button type="button" className="btn btn-secondary" onClick={handleReturnToLobby}>
+                        Back to Lobby
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="panel-card battle-review-panel">
