@@ -260,27 +260,98 @@ export function loadLiveBattleRooms(): Record<string, LiveBattleRoom> {
   return clean;
 }
 
-export function saveLiveBattleRoom(room: LiveBattleRoom): void {
+const ROOM_STATUS_RANK: Record<LiveBattleRoom['status'], number> = {
+  waiting: 0,
+  countdown: 1,
+  active: 2,
+  finished: 3,
+};
+
+function mergePlayerSnapshot(
+  a?: BattlePlayerSnapshot,
+  b?: BattlePlayerSnapshot,
+): BattlePlayerSnapshot | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  if (a.finished !== b.finished) {
+    return a.finished ? a : b;
+  }
+  if (a.answeredCount !== b.answeredCount) {
+    return a.answeredCount > b.answeredCount ? a : b;
+  }
+  return a.updatedAt >= b.updatedAt ? a : b;
+}
+
+/** Merges two snapshots of the same battle room monotonically so concurrent answers never clobber each other. */
+export function mergeLiveBattleRooms(
+  base: LiveBattleRoom | null | undefined,
+  incoming: LiveBattleRoom,
+): LiveBattleRoom {
+  if (!base || base.code !== incoming.code) return incoming;
+  const host = mergePlayerSnapshot(base.host, incoming.host) ?? incoming.host;
+  const guest = mergePlayerSnapshot(base.guest, incoming.guest);
+  const bothFinished = Boolean(host.finished && guest?.finished);
+  const status: LiveBattleRoom['status'] = bothFinished
+    ? 'finished'
+    : ROOM_STATUS_RANK[incoming.status] >= ROOM_STATUS_RANK[base.status]
+      ? incoming.status
+      : base.status;
+  const startedAt =
+    typeof base.startedAt === 'number' && typeof incoming.startedAt === 'number'
+      ? Math.min(base.startedAt, incoming.startedAt)
+      : (incoming.startedAt ?? base.startedAt);
+  return {
+    ...incoming,
+    status,
+    ...(typeof startedAt === 'number' ? { startedAt } : {}),
+    host,
+    ...(guest ? { guest } : {}),
+  };
+}
+
+export function saveLiveBattleRoom(
+  room: LiveBattleRoom,
+  options?: { isCreate?: boolean },
+): void {
   const rooms = loadLiveBattleRooms();
-  rooms[room.code] = room;
+  const merged = mergeLiveBattleRooms(rooms[room.code], room);
+  rooms[merged.code] = merged;
   writeJsonMap(ROOMS_STORAGE_KEY, rooms);
-  broadcastBattleEvent({ type: 'room-updated', room });
+  broadcastBattleEvent({ type: 'room-updated', room: merged });
   if (isSupabaseConfigured && supabase) {
-    void supabase
-      .from('live_battle_rooms')
-      .upsert(
-        {
-          code: room.code,
-          mode: room.mode,
-          skill: room.skill,
-          status: room.status,
-          host_access_id: room.host.id,
-          room_json: room,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'code' },
-      )
-      .then(() => undefined, () => undefined);
+    const nowIso = new Date().toISOString();
+    const client = supabase;
+    const writePromise = options?.isCreate
+      ? client.from('live_battle_rooms').upsert(
+          {
+            code: merged.code,
+            mode: merged.mode,
+            skill: merged.skill,
+            status: merged.status,
+            host_access_id: merged.host.id,
+            room_json: merged,
+            updated_at: nowIso,
+          },
+          { onConflict: 'code' },
+        )
+      : client
+          .from('live_battle_rooms')
+          .update({
+            status: merged.status,
+            room_json: merged,
+            updated_at: nowIso,
+          })
+          .eq('code', merged.code);
+    void writePromise.then(
+      ({ error }) => {
+        if (error) {
+          console.warn('[LiveBattle] Cloud room sync error:', error.message);
+        }
+      },
+      (err: unknown) => {
+        console.warn('[LiveBattle] Cloud room sync failed:', err);
+      },
+    );
   }
 }
 
@@ -291,25 +362,32 @@ export function getLiveBattleRoom(rawCode: string): LiveBattleRoom | null {
   return rooms[code] ?? null;
 }
 
-export async function fetchLiveBattleRoomFromCloud(rawCode: string): Promise<LiveBattleRoom | null> {
+export async function fetchLiveBattleRoomFromCloud(
+  rawCode: string,
+  preferCloud = false,
+): Promise<LiveBattleRoom | null> {
   const local = getLiveBattleRoom(rawCode);
-  if (local) return local;
-  if (!isSupabaseConfigured || !supabase) return null;
+  if (local && !preferCloud) return local;
+  if (!isSupabaseConfigured || !supabase) return local;
   const code = normalizeBattleCode(rawCode);
-  if (!code) return null;
+  if (!code) return local;
   try {
     const { data, error } = await supabase
       .from('live_battle_rooms')
       .select('room_json, updated_at')
       .eq('code', code)
       .maybeSingle();
-    if (error || !data?.room_json) return null;
-    const room = data.room_json as LiveBattleRoom;
-    if (!room || typeof room.createdAt !== 'number') return null;
-    if (Date.now() - room.createdAt > STALE_ROOM_MS) return null;
-    return room;
+    if (error || !data?.room_json) return local;
+    const remote = data.room_json as LiveBattleRoom;
+    if (!remote || typeof remote.createdAt !== 'number') return local;
+    if (Date.now() - remote.createdAt > STALE_ROOM_MS) return null;
+    const merged = mergeLiveBattleRooms(local, remote);
+    const rooms = loadLiveBattleRooms();
+    rooms[merged.code] = merged;
+    writeJsonMap(ROOMS_STORAGE_KEY, rooms);
+    return merged;
   } catch {
-    return null;
+    return local;
   }
 }
 
@@ -318,6 +396,7 @@ export async function findRandomBattleRoomInCloud(
   excludePlayerId: string,
 ): Promise<LiveBattleRoom | null> {
   if (!isSupabaseConfigured || !supabase) return null;
+  const normalizedSelf = excludePlayerId.trim().toUpperCase().replace(/\s+/g, '');
   try {
     const cutoffIso = new Date(Date.now() - STALE_QUEUE_MS).toISOString();
     const { data, error } = await supabase
@@ -326,14 +405,19 @@ export async function findRandomBattleRoomInCloud(
       .eq('mode', 'random')
       .eq('skill', skill)
       .eq('status', 'waiting')
-      .neq('host_access_id', excludePlayerId)
+      .neq('host_access_id', normalizedSelf)
       .gte('updated_at', cutoffIso)
       .order('updated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error || !data?.room_json) return null;
-    const room = data.room_json as LiveBattleRoom;
-    return room && room.status === 'waiting' && room.host.id !== excludePlayerId ? room : null;
+      .limit(5);
+    if (error || !Array.isArray(data)) return null;
+    for (const row of data) {
+      const candidate = row.room_json as LiveBattleRoom | undefined;
+      if (!candidate || candidate.status !== 'waiting' || candidate.guest) continue;
+      const hostNorm = candidate.host.id.trim().toUpperCase().replace(/\s+/g, '');
+      if (hostNorm === normalizedSelf) continue;
+      return candidate;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -442,9 +526,10 @@ export function subscribeToBattleEvents(
             const incoming = row?.room_json;
             if (incoming && typeof incoming.code === 'string') {
               const rooms = loadLiveBattleRooms();
-              rooms[incoming.code] = incoming;
+              const merged = mergeLiveBattleRooms(rooms[incoming.code], incoming);
+              rooms[merged.code] = merged;
               writeJsonMap(ROOMS_STORAGE_KEY, rooms);
-              onEvent({ type: 'room-updated', room: incoming });
+              onEvent({ type: 'room-updated', room: merged });
             }
           },
         )

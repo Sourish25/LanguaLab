@@ -15,6 +15,7 @@ import {
   generateBattleCode,
   getLiveBattleRoom,
   loadRandomQueue,
+  mergeLiveBattleRooms,
   normalizeBattleCode,
   pickRandomOpponent,
   saveLiveBattleRoom,
@@ -118,9 +119,14 @@ export function LiveBattleView({
   const recordedRoomRef = useRef<string | null>(null);
   const randomTimerRef = useRef<number | null>(null);
   const activeRoomCodeRef = useRef<string | null>(null);
+  const activeRoomRef = useRef<LiveBattleRoom | null>(null);
+  const opponentSnapshotRef = useRef<BattlePlayerSnapshot | null>(null);
   const myRoleRef = useRef<'host' | 'guest'>('host');
+  const applyIncomingRoomRef = useRef<(incoming: LiveBattleRoom) => void>(() => undefined);
 
   activeRoomCodeRef.current = room?.code ?? null;
+  activeRoomRef.current = room;
+  opponentSnapshotRef.current = opponentSnapshot;
   myRoleRef.current = myRole;
 
   const clearBotTimers = () => {
@@ -144,45 +150,94 @@ export function LiveBattleView({
     };
   }, []);
 
-  // Cross-tab live sync for room code sharing and random queue pairing
+  const applyIncomingRoom = (incoming: LiveBattleRoom) => {
+    const merged = mergeLiveBattleRooms(activeRoomRef.current, incoming);
+    activeRoomRef.current = merged;
+    setRoom(merged);
+    const other = myRoleRef.current === 'host' ? merged.guest : merged.host;
+    if (other) {
+      opponentSnapshotRef.current = other;
+      setOpponentSnapshot(other);
+    }
+
+    if ((merged.status === 'active' || merged.status === 'finished') && merged.guest) {
+      setPhase((prev) => {
+        if (prev === 'waiting-code' || prev === 'matching-random') {
+          clearRandomTimer();
+          dequeueRandomEntry(merged.code);
+          const built = buildLiveBattlePacket(merged.skill, bank, merged.seed);
+          setPacket(built);
+          setCurrentIndex(0);
+          setSelectedOption(null);
+          setPlayerAnswers([]);
+          setPlayerQuestionMs([]);
+          setForceRevealResults(false);
+          recordedRoomRef.current = null;
+          const now = Date.now();
+          battleStartRef.current = now;
+          questionStartRef.current = now;
+          setElapsedMs(0);
+          playSound('start');
+          return 'battle';
+        }
+        return prev;
+      });
+    }
+  };
+  applyIncomingRoomRef.current = applyIncomingRoom;
+
+  // Cross-tab & Realtime live sync for room code sharing and random queue pairing
   useEffect(() => {
     const unsubscribe = subscribeToBattleEvents((event) => {
       if (event.type !== 'room-updated') return;
-      const incoming = event.room;
-      if (incoming.code !== activeRoomCodeRef.current) return;
-
-      setRoom(incoming);
-      const other = myRoleRef.current === 'host' ? incoming.guest : incoming.host;
-      if (other) {
-        setOpponentSnapshot(other);
-      }
-
-      if (incoming.status === 'active' && incoming.guest) {
-        setPhase((prev) => {
-          if (prev === 'waiting-code' || prev === 'matching-random') {
-            clearRandomTimer();
-            dequeueRandomEntry(incoming.code);
-            const built = buildLiveBattlePacket(incoming.skill, bank, incoming.seed);
-            setPacket(built);
-            setCurrentIndex(0);
-            setSelectedOption(null);
-            setPlayerAnswers([]);
-            setPlayerQuestionMs([]);
-            setForceRevealResults(false);
-            recordedRoomRef.current = null;
-            const now = Date.now();
-            battleStartRef.current = now;
-            questionStartRef.current = now;
-            setElapsedMs(0);
-            playSound('start');
-            return 'battle';
-          }
-          return prev;
-        });
-      }
+      if (event.room.code !== activeRoomCodeRef.current) return;
+      applyIncomingRoomRef.current(event.room);
     });
     return unsubscribe;
-  }, [bank]);
+  }, []);
+
+  // Cloud fallback polling so mobile WebSocket hiccups or simultaneous random searches never stall.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !room?.code) return;
+    if (phase === 'lobby') return;
+    if (phase === 'results' && (opponentSnapshot?.finished || opponentSnapshot?.isBot)) return;
+    if (phase === 'battle' && opponentSnapshot?.isBot) return;
+
+    const code = room.code;
+    const poll = async () => {
+      const latest = await fetchLiveBattleRoomFromCloud(code, true);
+      if (activeRoomCodeRef.current !== code) return;
+      if (latest) {
+        applyIncomingRoomRef.current(latest);
+        if (latest.status === 'active' && latest.guest) {
+          return;
+        }
+      }
+
+      if (phase === 'matching-random' && !latest?.guest) {
+        const candidate = await findRandomBattleRoomInCloud(selectedSkill, playerId);
+        if (
+          candidate &&
+          candidate.code !== code &&
+          candidate.status === 'waiting' &&
+          !candidate.guest &&
+          activeRoomCodeRef.current === code &&
+          // Deterministic tie-break so two simultaneous searchers don't cross-join each other.
+          code > candidate.code
+        ) {
+          clearRandomTimer();
+          dequeueRandomEntry(code);
+          deleteLiveBattleRoom(code);
+          enterBattleAsGuest(candidate);
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, 1800);
+    return () => window.clearInterval(intervalId);
+  }, [phase, room?.code, selectedSkill, playerId, opponentSnapshot?.finished, opponentSnapshot?.isBot]);
 
   // Live stopwatch timer during battle
   useEffect(() => {
@@ -283,7 +338,7 @@ export function LiveBattleView({
       createdAt: Date.now(),
       host: makeSnapshot(playerId, playerName),
     };
-    saveLiveBattleRoom(newRoom);
+    saveLiveBattleRoom(newRoom, { isCreate: true });
     setRoom(newRoom);
     setMyRole('host');
     setOpponentSnapshot(null);
@@ -353,11 +408,11 @@ export function LiveBattleView({
       return;
     }
     const localFound = getLiveBattleRoom(code);
-    if (localFound || !isSupabaseConfigured) {
+    if (!isSupabaseConfigured) {
       applyJoinFoundRoom(code, localFound);
       return;
     }
-    void fetchLiveBattleRoomFromCloud(code).then((cloudFound) => {
+    void fetchLiveBattleRoomFromCloud(code, true).then((cloudFound) => {
       applyJoinFoundRoom(code, cloudFound);
     });
   };
@@ -381,7 +436,7 @@ export function LiveBattleView({
       createdAt: Date.now(),
       host: makeSnapshot(playerId, playerName),
     };
-    saveLiveBattleRoom(queuedRoom);
+    saveLiveBattleRoom(queuedRoom, { isCreate: true });
     saveRandomQueue([
       ...loadRandomQueue().filter((e) => e.studentId !== playerId),
       {
@@ -402,7 +457,7 @@ export function LiveBattleView({
 
     // Give a real player time to join; if none is found, ask before starting vs AI
     randomTimerRef.current = window.setTimeout(() => {
-      const latest = getLiveBattleRoom(code);
+      const latest = activeRoomRef.current?.code === code ? activeRoomRef.current : getLiveBattleRoom(code);
       if (latest && latest.status === 'active' && latest.guest) {
         return;
       }
@@ -502,13 +557,19 @@ export function LiveBattleView({
       updatedAt: Date.now(),
     };
 
+    const latestBase = activeRoomRef.current?.code === room.code ? activeRoomRef.current : room;
+    const latestOpp = opponentSnapshotRef.current;
     const nextRoom: LiveBattleRoom = {
-      ...room,
-      status: isLast && opponentSnapshot?.finished ? 'finished' : room.status,
-      ...(myRole === 'host' ? { host: updatedSelf } : { guest: updatedSelf }),
+      ...latestBase,
+      status: isLast && latestOpp?.finished ? 'finished' : latestBase.status,
+      ...(myRole === 'host'
+        ? { host: updatedSelf, ...(latestOpp ? { guest: latestOpp } : {}) }
+        : { guest: updatedSelf, ...(latestOpp ? { host: latestOpp } : {}) }),
     };
-    setRoom(nextRoom);
-    saveLiveBattleRoom(nextRoom);
+    const mergedRoom = mergeLiveBattleRooms(getLiveBattleRoom(nextRoom.code), nextRoom);
+    activeRoomRef.current = mergedRoom;
+    setRoom(mergedRoom);
+    saveLiveBattleRoom(mergedRoom);
 
     if (isLast) {
       playSound('success');

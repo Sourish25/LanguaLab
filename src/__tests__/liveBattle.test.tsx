@@ -7,6 +7,7 @@ import {
   buildLiveBattlePacket,
   determineBattleOutcome,
   getLiveBattleRoom,
+  mergeLiveBattleRooms,
   saveLiveBattleRoom,
 } from '../domain/liveBattle';
 import { LiveBattleView } from '../components/LiveBattleView';
@@ -59,6 +60,65 @@ describe('Live Battle Practice', () => {
     expect(determineBattleOutcome(4, 4, 25_000, 30_000)).toBe('win');
     expect(determineBattleOutcome(4, 4, 35_000, 30_000)).toBe('loss');
     expect(determineBattleOutcome(4, 4, 30_000, 30_000)).toBe('draw');
+  });
+
+  it('merges concurrent host and guest battle room updates monotonically without losing progress', () => {
+    const hostAhead = {
+      code: 'LL-SYNC',
+      mode: 'code' as const,
+      skill: 'vocabulary' as const,
+      seed: 101,
+      status: 'active' as const,
+      createdAt: 1000,
+      startedAt: 2000,
+      host: {
+        id: 'STU-00001-1-1',
+        name: 'Host',
+        answeredCount: 5,
+        correctCount: 4,
+        totalMs: 12000,
+        answers: [0, 1, 2, 3, 0] as Array<-1 | 0 | 1 | 2 | 3>,
+        finished: true,
+        updatedAt: 5000,
+      },
+      guest: {
+        id: 'STU-00001-1-2',
+        name: 'Guest',
+        answeredCount: 1,
+        correctCount: 1,
+        totalMs: 3000,
+        answers: [0] as Array<-1 | 0 | 1 | 2 | 3>,
+        finished: false,
+        updatedAt: 2500,
+      },
+    };
+    const guestAhead = {
+      ...hostAhead,
+      host: {
+        ...hostAhead.host,
+        answeredCount: 1,
+        correctCount: 1,
+        totalMs: 2000,
+        answers: [0] as Array<-1 | 0 | 1 | 2 | 3>,
+        finished: false,
+        updatedAt: 2200,
+      },
+      guest: {
+        ...hostAhead.guest,
+        answeredCount: 5,
+        correctCount: 5,
+        totalMs: 15000,
+        answers: [0, 1, 2, 3, 1] as Array<-1 | 0 | 1 | 2 | 3>,
+        finished: true,
+        updatedAt: 5100,
+      },
+    };
+    const merged = mergeLiveBattleRooms(hostAhead, guestAhead);
+    expect(merged.status).toBe('finished');
+    expect(merged.host.answeredCount).toBe(5);
+    expect(merged.host.finished).toBe(true);
+    expect(merged.guest?.answeredCount).toBe(5);
+    expect(merged.guest?.finished).toBe(true);
   });
 
   it('shows only Vocabulary, Grammar, and Reading in the Student Live Battle tab and runs a share-code battle', () => {
