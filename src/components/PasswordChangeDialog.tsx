@@ -21,6 +21,47 @@ const OVERVIEW_SKILL_LABELS: Record<ActiveSkill, string> = {
   reading: 'Reading',
 };
 
+const ALLOWED_LOCAL_AVATAR_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+const ALLOWED_LOCAL_AVATAR_EXT = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
+function readValidatedLocalAvatar(file: File): Promise<{ url: string | null; error: string | null }> {
+  const mime = file.type.trim().toLowerCase();
+  const ext = (file.name.split('.').pop() ?? '').trim().toLowerCase();
+  if (!ALLOWED_LOCAL_AVATAR_MIME.has(mime) || (ext && !ALLOWED_LOCAL_AVATAR_EXT.has(ext))) {
+    return Promise.resolve({
+      url: null,
+      error: 'Select a valid image file (PNG, JPG, WebP, or GIF). SVG files are not allowed.',
+    });
+  }
+  if (file.size > MAX_AVATAR_BYTES) {
+    return Promise.resolve({
+      url: null,
+      error: 'Profile picture must be 2 MB or smaller.',
+    });
+  }
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result.startsWith('data:image/') || result.startsWith('data:image/svg')) {
+        resolve({ url: null, error: 'Selected file could not be read as a safe image.' });
+        return;
+      }
+      resolve({ url: result, error: null });
+    };
+    reader.onerror = () => {
+      resolve({ url: null, error: 'Could not read the selected image file.' });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export interface PasswordChangeDialogProps {
   open: boolean;
   session: UserSession | null;
@@ -31,7 +72,11 @@ export interface PasswordChangeDialogProps {
   onUpdatePassword: (
     newPassword: string,
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onUpdateDisplayName?: (
+    newDisplayName: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
   onUpdateAvatar?: (avatarUrl: string) => void;
+  onRemoveAvatar?: () => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
 }
 
@@ -50,7 +95,9 @@ export function PasswordChangeDialog({
   allowPasswordChange = true,
   studentOverview = [],
   onUpdatePassword,
+  onUpdateDisplayName,
   onUpdateAvatar,
+  onRemoveAvatar,
   onClose,
 }: PasswordChangeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -59,6 +106,9 @@ export function PasswordChangeDialog({
   const [profileTab, setProfileTab] = useState<'profile' | 'overview'>('profile');
   const [overviewSkill, setOverviewSkill] = useState<'all' | ActiveSkill>('all');
   const [overviewStatus, setOverviewStatus] = useState<'all' | 'mastered' | 'needs-attention'>('all');
+  const [nameDraft, setNameDraft] = useState('');
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameStatus, setNameStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -78,6 +128,9 @@ export function PasswordChangeDialog({
 
     if (open) {
       openSeqRef.current += 1;
+      setNameDraft(session?.displayName ?? credential?.label ?? '');
+      setNameBusy(false);
+      setNameStatus(null);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -103,7 +156,9 @@ export function PasswordChangeDialog({
         dialog.removeAttribute('open');
       }
     }
-  }, [open]);
+    // Reset only when opening/closing or switching accounts, not when saving a new display name in place.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, session?.accessId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -209,6 +264,40 @@ export function PasswordChangeDialog({
     }
   };
 
+  const handleDisplayNameSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!onUpdateDisplayName || nameBusy) return;
+    const clean = nameDraft.trim();
+    if (clean.length < 2) {
+      playSound('error');
+      setNameStatus({ ok: false, text: 'Display name must be at least 2 characters.' });
+      return;
+    }
+    const activeSeq = openSeqRef.current;
+    setNameBusy(true);
+    setNameStatus(null);
+    try {
+      const res = await onUpdateDisplayName(clean);
+      if (activeSeq !== openSeqRef.current) return;
+      if (!res.ok) {
+        playSound('error');
+        setNameStatus({ ok: false, text: res.error ?? 'Could not update display name.' });
+        return;
+      }
+      playSound('success');
+      setNameDraft(clean);
+      setNameStatus({ ok: true, text: 'Display name updated.' });
+    } catch {
+      if (activeSeq !== openSeqRef.current) return;
+      playSound('error');
+      setNameStatus({ ok: false, text: 'Could not update display name. Check your connection and retry.' });
+    } finally {
+      if (activeSeq === openSeqRef.current) {
+        setNameBusy(false);
+      }
+    }
+  };
+
   const handleAvatarSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -217,7 +306,9 @@ export function PasswordChangeDialog({
     setAvatarBusy(true);
     setAvatarStatus(null);
     try {
-      const { url, error } = await uploadProfileAvatar(file);
+      const { url, error } = isSupabaseConfigured
+        ? await uploadProfileAvatar(file)
+        : await readValidatedLocalAvatar(file);
       if (error || !url) {
         if (activeSeq !== openSeqRef.current) return;
         playSound('error');
@@ -232,6 +323,32 @@ export function PasswordChangeDialog({
       if (activeSeq !== openSeqRef.current) return;
       playSound('error');
       setAvatarStatus({ ok: false, text: 'Could not upload profile photo. Check your connection and retry.' });
+    } finally {
+      if (activeSeq === openSeqRef.current) {
+        setAvatarBusy(false);
+      }
+    }
+  };
+
+  const handleRemoveAvatarClick = async () => {
+    if (!onRemoveAvatar || avatarBusy) return;
+    const activeSeq = openSeqRef.current;
+    setAvatarBusy(true);
+    setAvatarStatus(null);
+    try {
+      const res = await onRemoveAvatar();
+      if (activeSeq !== openSeqRef.current) return;
+      if (!res.ok) {
+        playSound('error');
+        setAvatarStatus({ ok: false, text: res.error ?? 'Could not remove profile photo.' });
+        return;
+      }
+      playSound('click');
+      setAvatarStatus({ ok: true, text: 'Profile photo removed.' });
+    } catch {
+      if (activeSeq !== openSeqRef.current) return;
+      playSound('error');
+      setAvatarStatus({ ok: false, text: 'Could not remove profile photo. Check your connection and retry.' });
     } finally {
       if (activeSeq === openSeqRef.current) {
         setAvatarBusy(false);
@@ -317,6 +434,30 @@ export function PasswordChangeDialog({
             <p className="profile-subtitle">
               {displayName} · <span style={{ fontFamily: 'var(--font-mono)' }}>{accessId}</span>
             </p>
+            <div className="row-wrap" style={{ gap: '6px', marginTop: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={avatarBusy}
+                onClick={() => avatarInputRef.current?.click()}
+              >
+                {avatarBusy
+                  ? 'Saving...'
+                  : session?.avatarUrl
+                    ? 'Change Photo'
+                    : 'Upload Photo'}
+              </button>
+              {session?.avatarUrl && onRemoveAvatar && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={avatarBusy}
+                  onClick={() => void handleRemoveAvatarClick()}
+                >
+                  Remove Photo
+                </button>
+              )}
+            </div>
             {avatarStatus && (
               <p
                 role="status"
@@ -515,6 +656,44 @@ export function PasswordChangeDialog({
             </li>
           )}
         </ul>
+
+        {onUpdateDisplayName && (
+          <form onSubmit={(e) => void handleDisplayNameSubmit(e)} className="profile-security-card">
+            <div className="profile-security-head">
+              <h3>Display Name</h3>
+              <p className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                Update the name shown on your profile, header, and reports.
+              </p>
+            </div>
+            <div className="field-group">
+              <label htmlFor="profile-display-name">Display Name</label>
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <input
+                  id="profile-display-name"
+                  type="text"
+                  className="field-control"
+                  style={{ flex: '1 1 200px' }}
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  maxLength={60}
+                  disabled={nameBusy}
+                  required
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={nameBusy}>
+                  {nameBusy ? 'Saving...' : 'Save Name'}
+                </button>
+              </div>
+            </div>
+            {nameStatus && (
+              <p
+                role="status"
+                className={nameStatus.ok ? 'alert-inline-pass' : 'alert-inline-error'}
+              >
+                {nameStatus.text}
+              </p>
+            )}
+          </form>
+        )}
 
         {allowPasswordChange ? (
           <form onSubmit={handleSubmit} className="profile-security-card">

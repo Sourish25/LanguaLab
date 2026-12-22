@@ -185,7 +185,7 @@ export function AssessmentsView({
                 assignment.skills.some((s) => s !== 'writing' && s !== 'speaking');
               const hasWriting = assignment.skills.includes('writing');
               const hasSpeaking = assignment.skills.includes('speaking');
-              const dueLabel = formatDueDateLabel(assignment.dueDate);
+              const dueLabel = assignment.liveSchedule ? null : formatDueDateLabel(assignment.dueDate);
               const overdue =
                 Boolean(dueLabel) &&
                 report?.status !== 'passed' &&

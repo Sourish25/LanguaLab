@@ -192,9 +192,7 @@ select option {
 }
 
 .top-header.is-scrolled {
-  background-color: rgba(12, 12, 12, 0.86);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(12, 12, 12, 0.96);
   border-bottom-color: rgba(184, 242, 90, 0.24);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
 }
@@ -1669,9 +1667,7 @@ select.field-control option {
 .app-shell .mistake-card,
 .app-shell .question-stage,
 .app-shell .leaderboard-podium-card {
-  background-color: rgba(22, 22, 22, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: rgba(20, 20, 20, 0.95);
 }
 
 .app-shell .leaderboard-podium-card.rank-1 {
@@ -1680,12 +1676,7 @@ select.field-control option {
 }
 
 .app-shell .assignments-empty-card {
-  background:
-    radial-gradient(circle at 50% 0%, rgba(184, 242, 90, 0.11), transparent 55%),
-    radial-gradient(circle at 88% 92%, rgba(255, 138, 30, 0.08), transparent 48%),
-    linear-gradient(180deg, rgba(27, 29, 25, 0.84) 0%, rgba(20, 21, 19, 0.86) 100%);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(20, 21, 19, 0.95);
 }
 
 .app-shell .nav-tab-btn,
@@ -1694,8 +1685,7 @@ select.field-control option {
 .app-shell .search-pill-btn,
 .app-shell .avatar-badge-btn,
 .app-shell .signout-btn {
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background-color: rgba(20, 20, 20, 0.92);
 }
 
 .login-letters-stage {
@@ -1728,7 +1718,11 @@ select.field-control option {
   transition:
     transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 280ms ease;
-  will-change: transform, opacity;
+}
+
+.login-letter-slot[data-near='true'],
+.login-letter-slot[data-holding='true'] {
+  will-change: transform;
 }
 
 .login-letter-slot[data-holding='true'] {
@@ -2024,9 +2018,7 @@ select.field-control option {
   position: relative;
   z-index: 12;
   width: 100%;
-  background: rgba(22, 22, 22, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(20, 20, 20, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 22px;
   padding: 44px 44px 38px;
@@ -3481,8 +3473,7 @@ dialog.modal-dialog:modal {
 }
 
 dialog.modal-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.78);
   overflow: hidden;
   overscroll-behavior: contain;
 }
@@ -3703,9 +3694,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   padding: 0 14px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(22, 22, 22, 0.86);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(20, 20, 20, 0.95);
   color: var(--text-primary);
   font-size: 0.82rem;
   font-weight: 600;
@@ -4118,18 +4107,15 @@ dialog.modal-dialog.profile-dialog:not([open]) {
 }
 
 .greek-crown-gold {
-  filter: drop-shadow(0 0 10px rgba(245, 197, 66, 0.65)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
-  animation: crownFloatGold 3.4s ease-in-out infinite;
+  filter: none;
 }
 
 .greek-crown-silver {
-  filter: drop-shadow(0 0 8px rgba(203, 213, 225, 0.55)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
-  animation: crownFloatSilver 3.8s ease-in-out infinite;
+  filter: none;
 }
 
 .greek-crown-bronze {
-  filter: drop-shadow(0 0 8px rgba(205, 127, 50, 0.55)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
-  animation: crownFloatBronze 4.2s ease-in-out infinite;
+  filter: none;
 }
 
 @keyframes crownFloatGold {
@@ -4561,29 +4547,37 @@ dialog.modal-dialog.profile-dialog:not([open]) {
 
 @media (max-width: 720px) {
   .greek-podium-stage {
-    padding: 12px 0 0;
+    padding: 12px 4px 0;
   }
   .greek-podium-cluster {
-    grid-template-columns: 1fr;
-    gap: 18px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px;
+    max-width: 100%;
   }
-  .greek-temple-step-top,
+  .greek-temple-step-top {
+    max-width: 100%;
+  }
   .greek-temple-floor {
-    display: none;
+    max-width: 100%;
   }
   .greek-pillar-slot.rank-1 {
-    order: 1;
+    order: 0;
   }
   .greek-pillar-slot.rank-2 {
-    order: 2;
+    order: 0;
   }
   .greek-pillar-slot.rank-3 {
-    order: 3;
+    order: 0;
   }
-  .greek-column.rank-1 .greek-shaft,
-  .greek-column.rank-2 .greek-shaft,
+  .greek-column.rank-1 .greek-shaft {
+    min-height: 126px;
+  }
+  .greek-column.rank-2 .greek-shaft {
+    min-height: 98px;
+  }
   .greek-column.rank-3 .greek-shaft {
-    min-height: 136px;
+    min-height: 78px;
   }
 }
 
@@ -4742,8 +4736,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
     0 8px 0 #0e100f,
     0 18px 28px rgba(0, 0, 0, 0.82);
   transform: translate3d(0, 0, 0);
-  will-change: transform, filter;
-  transition: color 160ms ease, text-shadow 160ms ease, filter 160ms ease;
+  transition: color 160ms ease, text-shadow 160ms ease;
 }
 
 .idle-letter-tile.tone-lime {
@@ -4821,6 +4814,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   cursor: grabbing;
   z-index: 20;
   color: #ffffff;
+  will-change: transform;
   filter: drop-shadow(0 24px 28px rgba(0, 0, 0, 0.82));
   text-shadow:
     0 1px 0 #5c7a2a,
@@ -4895,9 +4889,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   padding: 32px 28px;
   border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(18, 18, 18, 0.82);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(18, 18, 18, 0.95);
   box-shadow: 0 24px 68px rgba(0, 0, 0, 0.78);
   text-align: center;
   display: flex;
@@ -5962,11 +5954,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   text-align: center;
   gap: 18px;
   border-color: rgba(184, 242, 90, 0.25);
-  background:
-    radial-gradient(circle at 50% 0%, rgba(184, 242, 90, 0.08), transparent 55%),
-    rgba(20, 22, 20, 0.9);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(20, 22, 20, 0.95);
 }
 
 .battle-waiting-card h1 {
@@ -6439,8 +6427,6 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
 }
 
@@ -7920,9 +7906,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   background:
     radial-gradient(circle at 0% 0%, rgba(184, 242, 90, 0.1), transparent 52%),
     radial-gradient(circle at 100% 100%, rgba(255, 138, 30, 0.07), transparent 48%),
-    rgba(16, 18, 16, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+    rgba(16, 18, 16, 0.95);
   display: flex;
   flex-direction: column;
   gap: 18px;

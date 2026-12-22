@@ -388,7 +388,7 @@ export function TeacherStudentReportsPanel({
     );
   }, [teacherAssignments, selectedStudent, selectedStudentScoped]);
 
-  const handleSelectStudent = (studentId: string) => {
+  const handleSelectStudent = (studentId: string, options?: { openResetPassword?: boolean }) => {
     playSound('click');
     setSelectedStudentId(studentId);
     setActiveDetailSection('grammar');
@@ -397,7 +397,7 @@ export function TeacherStudentReportsPanel({
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
-    setResetOpenStudentId(null);
+    setResetOpenStudentId(options?.openResetPassword ? studentId : null);
     setResetPwDraft('');
     setResetPwBusy(false);
     setResetPwNotice({});
@@ -782,22 +782,52 @@ export function TeacherStudentReportsPanel({
             </div>
           ) : (
             <div className="assigned-students-roster-list">
-              {filteredSummaries.map((student) => (
-                <button
-                  key={student.studentId}
-                  type="button"
-                  className="assigned-student-roster-btn"
-                  onClick={() => handleSelectStudent(student.studentId)}
-                >
-                  <span className="assigned-student-identity">
-                    <span className="assigned-student-name">{student.displayName}</span>
-                    <span className="assigned-student-id">{student.studentId}</span>
-                  </span>
-                  <span className="btn btn-secondary btn-sm" aria-hidden="true">
-                    View Progress
-                  </span>
-                </button>
-              ))}
+              {filteredSummaries.map((student) => {
+                const canResetPw =
+                  Boolean(onResetStudentPassword) &&
+                  assignedIdSet.has(normalizeAccessId(student.studentId)) &&
+                  normalizeAccessId(student.studentId) !== normTeacherId;
+                return (
+                  <div
+                    key={student.studentId}
+                    className="assigned-student-roster-row"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="assigned-student-roster-btn"
+                      style={{ flex: '1 1 220px' }}
+                      onClick={() => handleSelectStudent(student.studentId)}
+                    >
+                      <span className="assigned-student-identity">
+                        <span className="assigned-student-name">{student.displayName}</span>
+                        <span className="assigned-student-id">{student.studentId}</span>
+                      </span>
+                      <span className="btn btn-secondary btn-sm" aria-hidden="true">
+                        View Progress
+                      </span>
+                    </button>
+                    {canResetPw && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ whiteSpace: 'nowrap' }}
+                        title={`Reset password for ${student.displayName} (${student.studentId})`}
+                        onClick={() =>
+                          handleSelectStudent(student.studentId, { openResetPassword: true })
+                        }
+                      >
+                        Reset Password
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

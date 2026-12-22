@@ -586,7 +586,7 @@ export function TeacherStudio({
     }
 
     const cleanTopic = normalizeTopicName(assignTopic);
-    const cleanDue = assignDueDate.trim();
+    const cleanDue = liveSchedulePayload ? '' : assignDueDate.trim();
     const skillSummary = assignSkills.map((s) => getSkillLabel(s)).join(', ');
     const newAssignment: Assignment = {
       id: `teacher-assign-${Date.now()}`,
@@ -1883,7 +1883,7 @@ export function TeacherStudio({
                   />
                 </div>
 
-                <div className="responsive-two-col">
+                <div className={assignIsLive ? 'field-group' : 'responsive-two-col'}>
                   <div className="field-group">
                     <label htmlFor="teacher-assign-topic">Topic (Optional)</label>
                     <input
@@ -1896,31 +1896,33 @@ export function TeacherStudio({
                       placeholder="e.g., Verb Tenses & Aspect"
                     />
                   </div>
-                  <div className="field-group">
-                    <label htmlFor="teacher-assign-due-date">Due Date (Optional)</label>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input
-                        id="teacher-assign-due-date"
-                        type="date"
-                        className="field-control"
-                        style={{ flex: 1 }}
-                        value={assignDueDate}
-                        onChange={(e) => setAssignDueDate(e.target.value)}
-                      />
-                      {assignDueDate && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setAssignDueDate('')}
-                        >
-                          No Due Date
-                        </button>
-                      )}
+                  {!assignIsLive && (
+                    <div className="field-group">
+                      <label htmlFor="teacher-assign-due-date">Due Date (Optional)</label>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          id="teacher-assign-due-date"
+                          type="date"
+                          className="field-control"
+                          style={{ flex: 1 }}
+                          value={assignDueDate}
+                          onChange={(e) => setAssignDueDate(e.target.value)}
+                        />
+                        {assignDueDate && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setAssignDueDate('')}
+                          >
+                            No Due Date
+                          </button>
+                        )}
+                      </div>
+                      <span className="field-hint">
+                        Leave blank to keep no due date (nothing will be shown to students).
+                      </span>
                     </div>
-                    <span className="field-hint">
-                      Leave blank to keep no due date (nothing will be shown to students).
-                    </span>
-                  </div>
+                  )}
                 </div>
 
                 <div className="field-group">
@@ -2271,8 +2273,12 @@ export function TeacherStudio({
                       type="checkbox"
                       checked={assignIsLive}
                       onChange={(e) => {
+                        const checked = e.target.checked;
                         setAssignFeedback(null);
-                        setAssignIsLive(e.target.checked);
+                        setAssignIsLive(checked);
+                        if (checked) {
+                          setAssignDueDate('');
+                        }
                       }}
                       style={{ inlineSize: '1.1rem', blockSize: '1.1rem', accentColor: 'var(--accent-lime)' }}
                     />
@@ -2554,14 +2560,15 @@ export function TeacherStudio({
                                       {a.resultsPublishedAt ? 'Results Published' : 'Results Hidden'}
                                     </span>
                                   )}
-                                  {dueLabel ? (
-                                    <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
-                                      Due: {dueLabel}
-                                      {overdue ? ' (Overdue)' : ''}
-                                    </span>
-                                  ) : (
-                                    <span className="status-tag status-tag-neutral">No due date</span>
-                                  )}
+                                  {!a.liveSchedule &&
+                                    (dueLabel ? (
+                                      <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-passed'}`}>
+                                        Due: {dueLabel}
+                                        {overdue ? ' (Overdue)' : ''}
+                                      </span>
+                                    ) : (
+                                      <span className="status-tag status-tag-neutral">No due date</span>
+                                    ))}
                                   <span className="meta-label">
                                     {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
                                   </span>
@@ -2602,54 +2609,58 @@ export function TeacherStudio({
                         {a.createdBy === 'teacher' && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                              <label className="visually-hidden" htmlFor={`assign-due-edit-${a.id}`}>
-                                Due date for {a.title}
-                              </label>
-                              <input
-                                id={`assign-due-edit-${a.id}`}
-                                type="date"
-                                className="field-control"
-                                style={{ flex: '1 1 150px' }}
-                                value={dueDraft}
-                                onChange={(e) =>
-                                  setAssignmentDueDrafts((prev) => ({
-                                    ...prev,
-                                    [a.id]: e.target.value,
-                                  }))
-                                }
-                              />
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => {
-                                  const nextDue = dueDraft.trim();
-                                  onUpdateAssignmentDueDate(a.id, nextDue || undefined);
-                                  playSound('success');
-                                  setAssignmentDueNotice((prev) => ({
-                                    ...prev,
-                                    [a.id]: nextDue
-                                      ? `Due date updated to ${formatDueDateLabel(nextDue)}.`
-                                      : 'Cleared due date (no due date shown to students).',
-                                  }));
-                                }}
-                              >
-                                {a.dueDate ? 'Extend / Update Due Date' : 'Set Due Date'}
-                              </button>
-                              {a.dueDate && (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => {
-                                    onUpdateAssignmentDueDate(a.id, undefined);
-                                    setAssignmentDueDrafts((prev) => ({ ...prev, [a.id]: '' }));
-                                    setAssignmentDueNotice((prev) => ({
-                                      ...prev,
-                                      [a.id]: 'Removed due date (no due date shown to students).',
-                                    }));
-                                  }}
-                                >
-                                  Remove Due Date
-                                </button>
+                              {!a.liveSchedule && (
+                                <>
+                                  <label className="visually-hidden" htmlFor={`assign-due-edit-${a.id}`}>
+                                    Due date for {a.title}
+                                  </label>
+                                  <input
+                                    id={`assign-due-edit-${a.id}`}
+                                    type="date"
+                                    className="field-control"
+                                    style={{ flex: '1 1 150px' }}
+                                    value={dueDraft}
+                                    onChange={(e) =>
+                                      setAssignmentDueDrafts((prev) => ({
+                                        ...prev,
+                                        [a.id]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                      const nextDue = dueDraft.trim();
+                                      onUpdateAssignmentDueDate(a.id, nextDue || undefined);
+                                      playSound('success');
+                                      setAssignmentDueNotice((prev) => ({
+                                        ...prev,
+                                        [a.id]: nextDue
+                                          ? `Due date updated to ${formatDueDateLabel(nextDue)}.`
+                                          : 'Cleared due date (no due date shown to students).',
+                                      }));
+                                    }}
+                                  >
+                                    {a.dueDate ? 'Extend / Update Due Date' : 'Set Due Date'}
+                                  </button>
+                                  {a.dueDate && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() => {
+                                        onUpdateAssignmentDueDate(a.id, undefined);
+                                        setAssignmentDueDrafts((prev) => ({ ...prev, [a.id]: '' }));
+                                        setAssignmentDueNotice((prev) => ({
+                                          ...prev,
+                                          [a.id]: 'Removed due date (no due date shown to students).',
+                                        }));
+                                      }}
+                                    >
+                                      Remove Due Date
+                                    </button>
+                                  )}
+                                </>
                               )}
                               {a.liveSchedule && !a.resultsPublishedAt && onPublishAssignmentResults && (
                                 <button

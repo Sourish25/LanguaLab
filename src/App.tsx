@@ -176,6 +176,49 @@ type PendingExitAction = 'exit-test' | 'sign-out' | null;
 
 export const STUDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const LOCAL_TOMBSTONES_KEY = 'langualab:tombstones:v1';
+const LOCAL_AVATARS_KEY = 'langualab:local-avatars:v1';
+
+function loadLocalAvatars(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_AVATARS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (typeof val === 'string' && val.startsWith('data:image/') && !val.startsWith('data:image/svg')) {
+        out[normalizeAccessId(key)] = val;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function getLocalAvatarForAccessId(accessId?: string): string | undefined {
+  if (!accessId) return undefined;
+  const map = loadLocalAvatars();
+  return map[normalizeAccessId(accessId)];
+}
+
+function saveLocalAvatarForAccessId(accessId: string, avatarUrl: string | null): void {
+  try {
+    const norm = normalizeAccessId(accessId);
+    if (!norm) return;
+    const map = loadLocalAvatars();
+    if (!avatarUrl) {
+      delete map[norm];
+    } else if (avatarUrl.startsWith('data:image/') && !avatarUrl.startsWith('data:image/svg')) {
+      map[norm] = avatarUrl;
+    } else {
+      return;
+    }
+    window.localStorage.setItem(LOCAL_AVATARS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors for local avatar cache.
+  }
+}
 
 function loadLocalTombstones(): WorkspaceTombstones {
   try {
@@ -317,7 +360,7 @@ export function App() {
   }, []);
 
   const performSignOut = useCallback(
-    (options?: { skipFlush?: boolean; revokedReason?: string }) => {
+    (options?: { skipFlush?: boolean; skipRemoteSignOut?: boolean; revokedReason?: string }) => {
       const shouldFlush =
         !options?.skipFlush &&
         isSupabaseConfigured &&
@@ -362,12 +405,16 @@ export function App() {
         void flushWorkspacePush(flushState, { deletedIds: flushTombstones }).finally(() => {
           if (signOutEpoch !== authEpochRef.current) return;
           resetWorkspaceSyncState();
-          void signOutSupabase();
+          if (!options?.skipRemoteSignOut) {
+            void signOutSupabase();
+          }
         });
       } else {
         cancelPendingWorkspacePush();
         resetWorkspaceSyncState();
-        void signOutSupabase();
+        if (!options?.skipRemoteSignOut) {
+          void signOutSupabase();
+        }
       }
     },
     [],
@@ -537,6 +584,12 @@ export function App() {
           if (profileStatus && profileStatus.status === 'ok' && sessionRef.current) {
             const p = profileStatus.profile;
             const cur = sessionRef.current;
+            const profileMatchesSession =
+              !cur.accessId ||
+              normalizeAccessId(p.access_id) === normalizeAccessId(cur.accessId);
+            if (!profileMatchesSession) {
+              return;
+            }
             const nextDisplayName = p.display_name || cur.displayName;
             const nextAvatarUrl = p.avatar_url ?? undefined;
             const nextInstituteId = p.institute_id || cur.instituteId;
@@ -638,11 +691,23 @@ export function App() {
     });
 
     const unsubscribeAuth = subscribeSupabaseAuthState((event, info) => {
+      if (event === 'INITIAL_SESSION' && !info.hasSession) {
+        return;
+      }
       if (event === 'SIGNED_OUT' || !info.hasSession) {
-        performSignOut({
-          skipFlush: true,
-          revokedReason: 'Your sign-in session ended. Sign in again to continue.',
-        });
+        const eventEpoch = authEpochRef.current;
+        void (async () => {
+          if (!supabase || eventEpoch !== authEpochRef.current || !sessionRef.current) return;
+          const { data } = await supabase.auth.getSession();
+          if (eventEpoch !== authEpochRef.current || !sessionRef.current) return;
+          if (!data.session) {
+            performSignOut({
+              skipFlush: true,
+              skipRemoteSignOut: true,
+              revokedReason: 'Your sign-in session ended. Sign in again to continue.',
+            });
+          }
+        })();
       } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
         void hydrateFromCloud({ background: true });
       }
@@ -1069,6 +1134,7 @@ export function App() {
     runner?.kind === 'assessment' && !runner.submitted && runner.built.allQuestions.length > 0;
 
   useEffect(() => {
+    if (!session) return undefined;
     const checkWeeklyAwards = () => {
       const res = awardCompletedWeeklyLeaderboardCycle(stateRef.current);
       if (res.awardedCount > 0) {
@@ -1078,7 +1144,7 @@ export function App() {
     checkWeeklyAwards();
     const intervalId = window.setInterval(checkWeeklyAwards, 60_000);
     return () => window.clearInterval(intervalId);
-  }, [commitState]);
+  }, [session, commitState]);
 
   const handleSignIn = (nextSession: UserSession) => {
     authEpochRef.current += 1;
@@ -1088,9 +1154,19 @@ export function App() {
     hydrateQueuedRef.current = false;
     setSyncError(null);
     setRevokedNotice(null);
-    const err = saveSession(nextSession);
+    const resolvedAvatar =
+      !isSupabaseConfigured && !nextSession.avatarUrl
+        ? getLocalAvatarForAccessId(nextSession.accessId)
+        : nextSession.avatarUrl;
+    const normalizedSession: UserSession = resolvedAvatar
+      ? { ...nextSession, avatarUrl: resolvedAvatar }
+      : { ...nextSession };
+    if (!resolvedAvatar) {
+      delete normalizedSession.avatarUrl;
+    }
+    const err = saveSession(normalizedSession);
     setSaveError(err);
-    setSession(nextSession);
+    setSession(normalizedSession);
     setSearchQuery('');
     setRunner(null);
     setActiveLiveSkillAssignment(null);
@@ -1103,7 +1179,7 @@ export function App() {
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
-    sessionRef.current = nextSession;
+    sessionRef.current = normalizedSession;
     void hydrateFromCloud({ background: false, skipProfileCheck: true });
   };
 
@@ -1391,7 +1467,10 @@ export function App() {
         if (assignment.createdBy !== 'teacher' || !assignment.teacherId) {
           return withAssignment;
         }
-        const dueLabel = assignment.dueDate ? formatDueDateLabel(assignment.dueDate) : null;
+        const dueLabel =
+          !assignment.liveSchedule && assignment.dueDate
+            ? formatDueDateLabel(assignment.dueDate)
+            : null;
         const duePart = dueLabel ? ` · Due ${dueLabel}` : '';
         const livePart = assignment.liveSchedule
           ? ` · Live (${assignment.liveSchedule.durationMinutes} min)`
@@ -2460,14 +2539,48 @@ export function App() {
             ? handleResetCredentialPassword(activeCredential.id, newPw)
             : { ok: false, error: 'Account not found.' }
         }
+        onUpdateDisplayName={(newName) =>
+          activeCredential
+            ? handleUpdateCredentialLabel(activeCredential.id, newName)
+            : { ok: false, error: 'Account not found.' }
+        }
         onUpdateAvatar={(avatarUrl) => {
           const cur = sessionRef.current;
           if (!cur) return;
+          if (!isSupabaseConfigured && cur.accessId) {
+            saveLocalAvatarForAccessId(cur.accessId, avatarUrl);
+          }
           const updated = { ...cur, avatarUrl };
           sessionRef.current = updated;
           const err = saveSession(updated);
           if (err) setSaveError(err);
           setSession(updated);
+        }}
+        onRemoveAvatar={async () => {
+          const cur = sessionRef.current;
+          if (!cur) return { ok: false, error: 'No active session.' };
+          if (isSupabaseConfigured && supabase) {
+            const { data: userData, error: userErr } = await supabase.auth.getUser();
+            if (userErr || !userData.user) {
+              return { ok: false, error: 'Sign in session expired. Sign in again to remove your photo.' };
+            }
+            const { error: profileErr } = await supabase
+              .from('profiles')
+              .update({ avatar_url: null, updated_at: new Date().toISOString() })
+              .eq('user_id', userData.user.id);
+            if (profileErr) {
+              return { ok: false, error: profileErr.message };
+            }
+          } else if (cur.accessId) {
+            saveLocalAvatarForAccessId(cur.accessId, null);
+          }
+          const updated = { ...cur };
+          delete updated.avatarUrl;
+          sessionRef.current = updated;
+          const err = saveSession(updated);
+          if (err) setSaveError(err);
+          setSession(updated);
+          return { ok: true };
         }}
         onClose={() => setPasswordModalOpen(false)}
       />

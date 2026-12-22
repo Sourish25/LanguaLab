@@ -688,99 +688,161 @@
 
 @media (max-width: 720px) {
   .greek-podium-stage {
-    padding: 12px 0 0;
+    padding: 12px 2px 0;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
   }
 
   .greek-podium-cluster {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-    max-width: 360px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 6px;
+    width: 100%;
+    max-width: 100%;
   }
 
   .greek-pillar-spacer {
-    display: none;
+    display: block;
+    min-height: 1px;
   }
 
   .greek-pillar-slot {
     width: 100%;
-    max-width: 320px;
-    margin-inline: auto;
+    max-width: none;
+    margin-inline: 0;
+    min-width: 0;
   }
 
-  .greek-pillar-slot.rank-1 {
-    order: 1;
-  }
-
-  .greek-pillar-slot.rank-2 {
-    order: 2;
-  }
-
+  .greek-pillar-slot.rank-1,
+  .greek-pillar-slot.rank-2,
   .greek-pillar-slot.rank-3 {
-    order: 3;
+    order: 0;
   }
 
   .greek-athlete-head {
     width: 100%;
-    padding: 0 6px 10px;
-    gap: 3px;
+    padding: 0 2px 8px;
+    gap: 2px;
+  }
+
+  .greek-avatar {
+    inline-size: 32px;
+    block-size: 32px;
+    font-size: 0.9rem;
+  }
+
+  .greek-crown-perch svg {
+    transform: scale(0.76);
+    transform-origin: bottom center;
+  }
+
+  .greek-athlete-name {
+    font-size: 0.72rem;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .greek-athlete-id {
+    font-size: 0.54rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .greek-athlete-stats {
+    font-size: 0.62rem;
+    gap: 2px 4px;
   }
 
   .greek-mini-cadence {
-    grid-template-columns: repeat(7, 14px);
-    gap: 4px;
-    margin-top: 8px;
+    grid-template-columns: repeat(7, 7px);
+    gap: 2px;
+    margin-top: 5px;
   }
 
   .greek-mini-day {
-    block-size: 6px;
+    block-size: 4px;
   }
 
   .greek-column {
-    max-width: 280px;
+    width: 100%;
+    max-width: 100%;
   }
 
   .greek-shaft {
-    width: 84%;
-    padding: 14px 10px 12px;
-    gap: 10px;
+    width: 88%;
+    padding: 10px 4px 8px;
+    gap: 6px;
   }
 
   .greek-column.rank-1 .greek-shaft {
-    min-height: 142px;
+    min-height: 122px;
   }
 
-  .greek-column.rank-2 .greek-shaft,
+  .greek-column.rank-2 .greek-shaft {
+    min-height: 94px;
+  }
+
   .greek-column.rank-3 .greek-shaft {
-    min-height: 128px;
+    min-height: 76px;
   }
 
   .greek-rank-plaque {
-    padding: 7px 18px 6px;
+    padding: 4px 10px 4px;
+  }
+
+  .greek-rank-numeral {
+    font-size: 1.15rem;
+  }
+
+  .greek-rank-caption {
+    font-size: 0.55rem;
   }
 
   .greek-pillar-metrics {
-    padding: 8px 10px;
-    gap: 4px;
+    padding: 5px 4px;
+    gap: 2px;
     background: #101010;
+    width: 100%;
   }
 
   .greek-metric-val {
-    font-size: 0.86rem;
+    font-size: 0.64rem;
     white-space: nowrap;
   }
 
   .greek-metric-lbl {
-    font-size: 0.62rem;
+    font-size: 0.5rem;
   }
 
   .greek-base-plinth {
-    min-height: 30px;
-    padding: 7px 10px;
+    min-height: 24px;
+    padding: 4px 4px;
   }
 
   .greek-plinth-inscription {
-    font-size: 0.68rem;
-    letter-spacing: 0.05em;
+    font-size: 0.52rem;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+  }
+
+  .greek-temple-step-top,
+  .greek-temple-floor {
+    display: grid;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .greek-temple-step-top {
+    display: block;
+    height: 5px;
+  }
+
+  .greek-temple-floor {
+    height: 9px;
   }
 }
 

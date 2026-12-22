@@ -182,6 +182,8 @@ export function LoginLettersBackdrop({
     specs.map((s) => ({ x: s.x, y: s.y })),
   );
   const rotationsRef = useRef<number[]>(specs.map((s) => s.rotZ));
+  const nearSetRef = useRef<Set<number>>(new Set());
+  const layerRectRef = useRef<DOMRect | null>(null);
   const rafRef = useRef<number | null>(null);
   const holdRef = useRef<{
     index: number;
@@ -213,20 +215,35 @@ export function LoginLettersBackdrop({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    const resetLetterAt = (i: number) => {
+      const el = slotRefs.current[i];
+      if (!el) return;
+      el.style.setProperty('--lift-y', '0px');
+      el.style.setProperty('--lift-z', '0px');
+      el.style.setProperty('--lift-scale', '1');
+      el.style.setProperty('--tilt-x', '0deg');
+      el.style.setProperty('--tilt-y', '0deg');
+      el.style.setProperty('--glow', '0');
+      el.removeAttribute('data-near');
+    };
+
     const resetLetters = () => {
       layer.style.setProperty('--stage-rx', '0deg');
       layer.style.setProperty('--stage-ry', '0deg');
-      for (let i = 0; i < slotRefs.current.length; i++) {
-        const el = slotRefs.current[i];
-        if (!el) continue;
-        el.style.setProperty('--lift-y', '0px');
-        el.style.setProperty('--lift-z', '0px');
-        el.style.setProperty('--lift-scale', '1');
-        el.style.setProperty('--tilt-x', '0deg');
-        el.style.setProperty('--tilt-y', '0deg');
-        el.style.setProperty('--glow', '0');
-        el.removeAttribute('data-near');
+      if (nearSetRef.current.size === 0) return;
+      nearSetRef.current.forEach((i) => resetLetterAt(i));
+      nearSetRef.current.clear();
+    };
+
+    const invalidateRect = () => {
+      layerRectRef.current = null;
+    };
+
+    const getLayerRect = () => {
+      if (!layerRectRef.current) {
+        layerRectRef.current = layer.getBoundingClientRect();
       }
+      return layerRectRef.current;
     };
 
     const applyFrame = () => {
@@ -238,7 +255,7 @@ export function LoginLettersBackdrop({
         return;
       }
 
-      const rect = layer.getBoundingClientRect();
+      const rect = getLayerRect();
       const width = rect.width || window.innerWidth || 1;
       const height = rect.height || window.innerHeight || 1;
 
@@ -258,16 +275,14 @@ export function LoginLettersBackdrop({
         const dist = Math.hypot(dx, dy);
 
         if (dist >= radius) {
-          el.style.setProperty('--lift-y', '0px');
-          el.style.setProperty('--lift-z', '0px');
-          el.style.setProperty('--lift-scale', '1');
-          el.style.setProperty('--tilt-x', '0deg');
-          el.style.setProperty('--tilt-y', '0deg');
-          el.style.setProperty('--glow', '0');
-          el.removeAttribute('data-near');
+          if (nearSetRef.current.has(i)) {
+            resetLetterAt(i);
+            nearSetRef.current.delete(i);
+          }
           continue;
         }
 
+        nearSetRef.current.add(i);
         const strength = smoothstep(1 - dist / radius);
         const liftY = maxLiftY * strength;
         const liftZ = maxLiftZ * strength;
@@ -518,16 +533,20 @@ export function LoginLettersBackdrop({
       }
     };
 
+    const hasPointerEvents = typeof window.PointerEvent === 'function';
     window.addEventListener('pointerdown', handleBackgroundPointerDown);
-    window.addEventListener('mousedown', handleBackgroundPointerDown);
+    if (!hasPointerEvents) {
+      window.addEventListener('mousedown', handleBackgroundPointerDown);
+      window.addEventListener('mousemove', handlePointerMove, { passive: true });
+      window.addEventListener('mouseup', handlePointerUp);
+    }
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('wheel', handleWheel, { passive: false });
     window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('mouseup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
     window.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('blur', handlePointerUp);
+    window.addEventListener('resize', invalidateRect, { passive: true });
     document.addEventListener('mouseleave', handlePointerLeave);
     document.addEventListener('selectstart', handleSelectStart);
 
@@ -536,15 +555,18 @@ export function LoginLettersBackdrop({
       releasePicked();
       setBodyDragging(false);
       window.removeEventListener('pointerdown', handleBackgroundPointerDown);
-      window.removeEventListener('mousedown', handleBackgroundPointerDown);
+      if (!hasPointerEvents) {
+        window.removeEventListener('mousedown', handleBackgroundPointerDown);
+        window.removeEventListener('mousemove', handlePointerMove);
+        window.removeEventListener('mouseup', handlePointerUp);
+      }
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('mouseup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
       window.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('blur', handlePointerUp);
+      window.removeEventListener('resize', invalidateRect);
       document.removeEventListener('mouseleave', handlePointerLeave);
       document.removeEventListener('selectstart', handleSelectStart);
       if (rafRef.current !== null) {
