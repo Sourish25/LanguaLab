@@ -1,6 +1,7 @@
 {
   "framework": "vite",
   "regions": ["bom1"],
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip npm install",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
