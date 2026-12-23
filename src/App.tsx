@@ -97,6 +97,13 @@ import {
   setSoundEnabled,
 } from './domain/soundFx';
 import {
+  applyTheme,
+  loadTheme,
+  saveTheme,
+  toggleTheme,
+  type ThemeMode,
+} from './domain/theme';
+import {
   awardCompletedWeeklyLeaderboardCycle,
   computeLeaderboardEntries,
   getWeeklyLeaderboardWindow,
@@ -344,6 +351,7 @@ export function App() {
   }>({ open: false });
   const [pendingExitAction, setPendingExitAction] = useState<PendingExitAction>(null);
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const mainContainerRef = useRef<HTMLElement | null>(null);
@@ -1401,6 +1409,17 @@ export function App() {
     launchMistakeClearance(filter);
   };
 
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    const next = toggleTheme(theme);
+    saveTheme(next);
+    applyTheme(next);
+    setTheme(next);
+  };
+
   const handleToggleSound = () => {
     const next = !soundOn;
     setSoundOn(next);
@@ -2055,8 +2074,10 @@ export function App() {
           role={session.role}
           isTesting={runner !== null}
           soundEnabled={soundOn}
+          theme={theme}
           canScrollTop={isScrolled}
           onToggleSound={handleToggleSound}
+          onToggleTheme={handleToggleTheme}
           onScrollTop={handleScrollToTop}
           onQuickAction={handleQuickAction}
         />

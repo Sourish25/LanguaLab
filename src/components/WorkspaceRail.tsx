@@ -1,13 +1,16 @@
 import { playSound } from '../domain/soundFx';
+import type { ThemeMode } from '../domain/theme';
 import type { AppRole } from '../types/domain';
-import { ArrowUpIcon, BellIcon, SoundOffIcon, SoundOnIcon } from './Icons';
+import { ArrowUpIcon, BellIcon, MoonIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './Icons';
 
 export interface WorkspaceRailProps {
   role: AppRole;
   isTesting: boolean;
   soundEnabled: boolean;
+  theme: ThemeMode;
   canScrollTop: boolean;
   onToggleSound: () => void;
+  onToggleTheme: () => void;
   onScrollTop: () => void;
   onQuickAction: () => void;
 }
@@ -16,11 +19,15 @@ export function WorkspaceRail({
   role,
   isTesting,
   soundEnabled,
+  theme,
   canScrollTop,
   onToggleSound,
+  onToggleTheme,
   onScrollTop,
   onQuickAction,
 }: WorkspaceRailProps) {
+  const isLight = theme === 'light';
+
   return (
     <aside className="workspace-rail" aria-label="Workspace tools">
       <div className="rail-stack">
@@ -33,6 +40,20 @@ export function WorkspaceRail({
           onClick={onToggleSound}
         >
           {soundEnabled ? <SoundOnIcon size={18} /> : <SoundOffIcon size={18} />}
+        </button>
+
+        <button
+          type="button"
+          className={`rail-icon-btn rail-theme-btn${isLight ? ' is-light' : ''}`}
+          aria-pressed={isLight}
+          aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
+          title={isLight ? 'Theme: Light (switch to dark)' : 'Theme: Dark (switch to light)'}
+          onClick={() => {
+            playSound('select');
+            onToggleTheme();
+          }}
+        >
+          {isLight ? <MoonIcon size={18} /> : <SunIcon size={18} />}
         </button>
 
         <button

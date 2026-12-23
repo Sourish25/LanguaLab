@@ -1,0 +1,1456 @@
+/* Light Mode: Live Battle Arena, Role Play, Debates, Leaderboard, Teacher Studio & Admin Console */
+/* Scoped strictly under :root[data-theme='light']. Flat editorial palette with solid surfaces. */
+
+/* =====================================================================
+   1. Shared Surfaces, Controls, Filters & Data Tables
+   ===================================================================== */
+
+:root[data-theme='light'] .data-table-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .data-table {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .data-table th {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .data-table td {
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+:root[data-theme='light'] .data-table tbody tr:hover td {
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .data-table tbody tr.leaderboard-row-self td {
+  background: var(--accent-lime-soft);
+}
+
+:root[data-theme='light'] .data-table tbody tr.leaderboard-row-self:hover td {
+  background: rgba(140, 205, 42, 0.22);
+}
+
+/* Filter pills & native/base-select dropdown popovers in Teacher, Admin & Arena views */
+:root[data-theme='light'] .filter-pill-wrap {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .filter-pill-wrap:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .filter-pill-wrap:focus-within {
+  border-color: var(--accent-lime-text);
+  box-shadow: 0 0 0 2px rgba(59, 102, 0, 0.16);
+}
+
+:root[data-theme='light'] .filter-pill-prefix {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .filter-pill-select {
+  color: var(--text-primary);
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .filter-pill-select option,
+:root[data-theme='light'] select.field-control option {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+@supports (appearance: base-select) {
+  :root[data-theme='light'] .filter-pill-select::picker-icon,
+  :root[data-theme='light'] select.field-control::picker-icon {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme='light'] .filter-pill-select:open::picker-icon,
+  :root[data-theme='light'] select.field-control:open::picker-icon {
+    color: var(--accent-lime-text);
+  }
+
+  :root[data-theme='light'] .filter-pill-select::picker(select),
+  :root[data-theme='light'] select.field-control::picker(select) {
+    background: var(--bg-card);
+    border: 1px solid var(--border-control);
+    box-shadow: 0 14px 32px rgba(17, 20, 14, 0.14);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option:hover,
+  :root[data-theme='light'] .filter-pill-select option:focus-visible,
+  :root[data-theme='light'] select.field-control option:hover,
+  :root[data-theme='light'] select.field-control option:focus-visible {
+    background: var(--bg-pill);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option:checked,
+  :root[data-theme='light'] select.field-control option:checked {
+    background: var(--accent-lime-soft);
+    color: var(--accent-lime-text);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option::checkmark,
+  :root[data-theme='light'] select.field-control option::checkmark {
+    color: var(--accent-lime-text);
+  }
+}
+
+:root[data-theme='light'] .filter-reset-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .filter-reset-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .filter-reset-btn:focus-visible {
+  border-color: var(--accent-lime-text);
+  box-shadow: 0 0 0 2px rgba(59, 102, 0, 0.16);
+}
+
+/* Form controls inside Arena, Teacher & Admin views */
+:root[data-theme='light'] .live-battle-view input[type='checkbox'],
+:root[data-theme='light'] .live-battle-view input[type='radio'],
+:root[data-theme='light'] .roleplay-studio input[type='checkbox'],
+:root[data-theme='light'] .teacher-grid input[type='checkbox'],
+:root[data-theme='light'] .teacher-grid input[type='radio'],
+:root[data-theme='light'] .question-set-card input[type='checkbox'],
+:root[data-theme='light'] .question-set-card input[type='radio'],
+:root[data-theme='light'] .assignment-card input[type='checkbox'] {
+  accent-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] input[type='datetime-local'].field-control,
+:root[data-theme='light'] input[type='date'].field-control,
+:root[data-theme='light'] input[type='time'].field-control {
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .meta-label {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .result-badges-cell .status-tag-neutral {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .result-badges-cell .status-tag-passed {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+  border-color: rgba(59, 102, 0, 0.36);
+}
+
+:root[data-theme='light'] .result-badges-cell .status-tag-blocked {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+  border-color: rgba(181, 74, 0, 0.38);
+}
+
+/* Shared KPI / Chart Primitives used across TeacherHomeDashboard & TeacherStudio */
+:root[data-theme='light'] .kpi-triangle-up {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .kpi-triangle-up[style*='accent-lime'] {
+  color: var(--accent-lime-text) !important;
+}
+
+:root[data-theme='light'] .kpi-triangle-down {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .accuracy-area-svg line {
+  stroke: rgba(17, 20, 14, 0.12);
+}
+
+:root[data-theme='light'] .accuracy-area-svg text {
+  fill: var(--text-muted);
+}
+
+:root[data-theme='light'] .accuracy-area-svg path[fill^='url('] {
+  fill: rgba(140, 205, 42, 0.16);
+}
+
+:root[data-theme='light'] .accuracy-area-svg path[stroke='#B8F25A'] {
+  stroke: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .accuracy-area-svg circle {
+  fill: var(--bg-card);
+  stroke: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .pace-bar-track,
+:root[data-theme='light'] .topic-mastery-track,
+:root[data-theme='light'] .single-bar-track,
+:root[data-theme='light'] .skill-progress-bar {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-lime,
+:root[data-theme='light'] .topic-mastery-seg.seg-lime,
+:root[data-theme='light'] .single-bar-fill.fill-lime {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-white {
+  background: var(--text-primary);
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-orange,
+:root[data-theme='light'] .topic-mastery-seg.seg-orange,
+:root[data-theme='light'] .single-bar-fill.fill-orange {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .skill-progress-bar::-webkit-progress-value {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .skill-progress-bar::-moz-progress-bar {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .continuous-tick-item.is-done {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .continuous-tick-item.is-active {
+  color: var(--text-primary);
+}
+
+/* =====================================================================
+   2. Live Battle Practice Arena
+   ===================================================================== */
+
+:root[data-theme='light'] .battle-hub-tab {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-hub-tab:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(59, 102, 0, 0.55);
+}
+
+:root[data-theme='light'] .battle-hub-tab.is-active {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-hub-tab strong {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-hub-tab.is-active strong {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-hub-tab span {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-step-pill {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-step-pill.is-lime {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .battle-skill-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-skill-card:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(59, 102, 0, 0.55);
+}
+
+:root[data-theme='light'] .battle-skill-card.is-selected {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-skill-icon {
+  background: var(--accent-lime);
+  border: 1px solid rgba(59, 102, 0, 0.35);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .battle-format-badge {
+  background: var(--accent-lime-soft);
+  border: 1px solid rgba(59, 102, 0, 0.38);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-pool-meta {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-mode-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-mode-card.is-highlight {
+  background: var(--bg-card);
+  border: 2px solid var(--accent-lime-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-code-input {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-history-row {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .battle-score-chip {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-mini-code {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-waiting-card {
+  background: var(--bg-card);
+  border: 1px solid rgba(59, 102, 0, 0.38);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-waiting-sub {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-ai-prompt-box {
+  background: var(--accent-orange-soft);
+  border: 1px solid rgba(181, 74, 0, 0.42);
+}
+
+:root[data-theme='light'] .battle-ai-prompt-copy strong {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .battle-ai-prompt-copy span {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-share-code-box {
+  background: var(--accent-lime-soft);
+  border: 2px dashed var(--accent-lime-text);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-radar-status {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-pulse-dot {
+  background: var(--accent-lime-text);
+  box-shadow: none;
+  animation: battlePulseLight 1.4s ease-in-out infinite;
+}
+
+@keyframes battlePulseLight {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+:root[data-theme='light'] .battle-vs-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .battle-fighter-tag {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-progress-track {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .battle-progress-fill.is-lime {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .battle-progress-fill.is-orange {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .battle-vs-badge {
+  background: var(--accent-lime);
+  border: 1px solid var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .battle-timer-pill {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-passage-card,
+:root[data-theme='light'] .battle-question-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-single-paragraph,
+:root[data-theme='light'] .battle-question-prompt {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-q-counter {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-mcq-option,
+:root[data-theme='light'] .live-battle-view .mcq-option-label {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-mcq-option:hover,
+:root[data-theme='light'] .live-battle-view .mcq-option-label:hover {
+  background: var(--bg-pill);
+  border-color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-mcq-option.is-selected,
+:root[data-theme='light'] .battle-mcq-option:has(input:checked),
+:root[data-theme='light'] .live-battle-view .mcq-option-label:has(input:checked) {
+  background: var(--accent-lime-soft);
+  border: 2px solid var(--accent-lime-text);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-option-badge {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-mcq-option.is-selected .battle-option-badge,
+:root[data-theme='light'] .battle-mcq-option:has(input:checked) .battle-option-badge {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .battle-option-text {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-result-hero {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .battle-result-hero.is-win {
+  background: var(--bg-card);
+  border: 2px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-result-hero.is-loss {
+  background: var(--bg-card);
+  border: 2px solid var(--accent-orange-text);
+}
+
+/* Override inline dark olive background (#19210e) on incoming rematch prompt */
+:root[data-theme='light'] .battle-result-hero div[role='status'] {
+  background: var(--accent-lime-soft) !important;
+  border-color: rgba(59, 102, 0, 0.42) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme='light'] .battle-scoreboard-final {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .battle-final-side.is-you strong {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-final-side.is-opponent strong {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .battle-time-sub {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .battle-review-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .battle-review-item {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .battle-review-item.is-correct {
+  border-left: 3px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .battle-review-item.is-wrong {
+  border-left: 3px solid var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .battle-review-prompt {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .battle-correct-text {
+  color: var(--accent-lime-text);
+  font-weight: 700;
+}
+
+:root[data-theme='light'] .live-battle-view .youtube-frame-wrap {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+}
+
+/* =====================================================================
+   3. Role Play Studio & Debate Studio
+   ===================================================================== */
+
+:root[data-theme='light'] .rp-scenario-card,
+:root[data-theme='light'] .rp-role-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .rp-scenario-card:hover,
+:root[data-theme='light'] .rp-role-card:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(59, 102, 0, 0.55);
+}
+
+:root[data-theme='light'] .rp-scenario-card.is-selected,
+:root[data-theme='light'] .rp-role-card.is-selected {
+  background: var(--accent-lime-soft);
+  border: 2px solid var(--accent-lime-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .rp-booth-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .rp-transcript {
+  background: var(--bg-shell);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .rp-bubble {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .rp-bubble.is-mine {
+  background: var(--accent-lime-soft);
+  border: 1px solid rgba(59, 102, 0, 0.36);
+}
+
+:root[data-theme='light'] .rp-bubble.is-partner {
+  background: var(--accent-orange-soft);
+  border: 1px solid rgba(181, 74, 0, 0.36);
+}
+
+:root[data-theme='light'] .rp-bubble-meta {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .rp-listen-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .rp-listen-btn:hover {
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+  background: var(--accent-lime-soft);
+}
+
+:root[data-theme='light'] .rp-audio-player {
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .rp-turn-composer {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .rp-turn-composer.is-active {
+  background: var(--bg-card);
+  border: 2px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .rp-cue-text {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .rp-phrase-chip {
+  background: var(--accent-lime-soft);
+  border: 1px solid rgba(59, 102, 0, 0.32);
+  color: var(--accent-lime-text);
+  font-weight: 600;
+}
+
+:root[data-theme='light'] .rp-phrase-chip:hover {
+  background: rgba(140, 205, 42, 0.28);
+  border-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .rp-textarea {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .debate-orange-pill {
+  background: var(--accent-orange);
+  border-color: #9A3F00;
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .debate-against-card.is-selected {
+  background: var(--accent-orange-soft);
+  border: 2px solid var(--accent-orange-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .debate-metric-box {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .debate-metric-box span {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .debate-metric-box strong {
+  color: var(--accent-lime-text);
+}
+
+/* =====================================================================
+   4. Leaderboard & Classical Carved Marble/Travertine Doric Podium
+   ===================================================================== */
+
+:root[data-theme='light'] .greek-podium-stage {
+  background: transparent;
+}
+
+/* Two-tier carved travertine temple stylobate */
+:root[data-theme='light'] .greek-temple-step-top {
+  background: #EAECE5;
+  border-top: 1px solid rgba(17, 20, 14, 0.18);
+  border-inline: 1px solid rgba(17, 20, 14, 0.14);
+}
+
+:root[data-theme='light'] .greek-temple-floor {
+  background: #DDE1D6;
+  border-top: 2px solid rgba(17, 20, 14, 0.26);
+  border-inline: 1px solid rgba(17, 20, 14, 0.18);
+  border-bottom: 1px solid rgba(17, 20, 14, 0.18);
+}
+
+:root[data-theme='light'] .greek-floor-joint {
+  border-right: 1px solid #C5CBBB;
+}
+
+/* Athlete crowns: flat editorial metallic fills & crisp dark strokes */
+:root[data-theme='light'] .greek-crown-gold path {
+  fill: #EAB308;
+  stroke: #854D0E;
+}
+
+:root[data-theme='light'] .greek-crown-gold rect {
+  fill: #CA8A04;
+  stroke: #713F12;
+}
+
+:root[data-theme='light'] .greek-crown-gold circle[fill='#FFF2AE'] {
+  fill: #FEF08A;
+  stroke: #854D0E;
+  stroke-width: 0.9;
+}
+
+:root[data-theme='light'] .greek-crown-gold circle[fill='#B8F25A'] {
+  fill: var(--accent-lime);
+  stroke: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .greek-crown-gold circle[fill='#FF8A1E'] {
+  fill: var(--accent-orange);
+  stroke: #9A3F00;
+  stroke-width: 0.8;
+}
+
+:root[data-theme='light'] .greek-crown-silver path:first-of-type {
+  fill: #E2E8F0;
+  stroke: #475569;
+}
+
+:root[data-theme='light'] .greek-crown-silver rect {
+  fill: #CBD5E1;
+  stroke: #475569;
+}
+
+:root[data-theme='light'] .greek-crown-silver path[fill='#8DD6FF'] {
+  fill: #38BDF8;
+  stroke: #0369A1;
+}
+
+:root[data-theme='light'] .greek-crown-silver circle {
+  fill: #FFFFFF;
+  stroke: #475569;
+  stroke-width: 0.9;
+}
+
+:root[data-theme='light'] .greek-crown-bronze path {
+  fill: #E08236;
+  stroke: #7C370A;
+}
+
+:root[data-theme='light'] .greek-crown-bronze rect {
+  fill: #C4681E;
+  stroke: #6B2E08;
+}
+
+:root[data-theme='light'] .greek-crown-bronze circle {
+  fill: #FED7AA;
+  stroke: #7C370A;
+}
+
+/* Athlete avatars & headers */
+:root[data-theme='light'] .greek-avatar {
+  color: var(--text-on-accent);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .greek-avatar.rank-1 {
+  background: var(--accent-lime);
+  border: 2px solid var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .greek-avatar.rank-2 {
+  background: #E2E8F0;
+  border: 2px solid #64748B;
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .greek-avatar.rank-3 {
+  background: var(--accent-orange);
+  border: 2px solid #9A3F00;
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .greek-athlete-name {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .greek-athlete-id,
+:root[data-theme='light'] .greek-stat-dot {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .greek-you-inline,
+:root[data-theme='light'] .greek-stat-inline.is-correct {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .greek-stat-inline.is-daily {
+  color: var(--accent-orange-text);
+}
+
+/* 7-day cadence micro-bars */
+:root[data-theme='light'] .greek-mini-day {
+  background: #E2E6DC;
+  border: 1px solid rgba(17, 20, 14, 0.16);
+}
+
+:root[data-theme='light'] .greek-mini-day.is-today:not(.is-active) {
+  border-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .greek-mini-day.is-active {
+  background: var(--accent-orange);
+  border-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .greek-pillar-slot.rank-1 .greek-mini-day.is-active {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+}
+
+/* Solid accent abacus caps & carved stone entablature */
+:root[data-theme='light'] .greek-abacus {
+  background: #DDE1D6;
+  border: 1px solid rgba(17, 20, 14, 0.22);
+  border-bottom: 2px solid rgba(17, 20, 14, 0.26);
+}
+
+:root[data-theme='light'] .greek-column.rank-1 .greek-abacus {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+  border-bottom-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .greek-column.rank-2 .greek-abacus {
+  background: #CBD5E1;
+  border-color: #64748B;
+  border-bottom-color: #475569;
+}
+
+:root[data-theme='light'] .greek-column.rank-3 .greek-abacus {
+  background: var(--accent-orange);
+  border-color: #9A3F00;
+  border-bottom-color: #9A3F00;
+}
+
+:root[data-theme='light'] .greek-frieze {
+  background: #EAECE5;
+  border-inline: 1px solid rgba(17, 20, 14, 0.18);
+  border-bottom: 1px solid rgba(17, 20, 14, 0.18);
+}
+
+:root[data-theme='light'] .greek-triglyph {
+  background: #D1D6C8;
+  border-inline: 1px solid rgba(17, 20, 14, 0.14);
+}
+
+:root[data-theme='light'] .greek-column.rank-1 .greek-triglyph {
+  background: #9CD63D;
+  border-inline-color: rgba(59, 102, 0, 0.35);
+}
+
+:root[data-theme='light'] .greek-column.rank-2 .greek-triglyph {
+  background: #8F98A3;
+  border-inline-color: rgba(51, 65, 85, 0.35);
+}
+
+:root[data-theme='light'] .greek-column.rank-3 .greek-triglyph {
+  background: #F08A2E;
+  border-inline-color: rgba(154, 63, 0, 0.32);
+}
+
+:root[data-theme='light'] .greek-echinus {
+  background: #FFFFFF;
+  border-inline: 1px solid rgba(17, 20, 14, 0.2);
+  border-bottom: 1px solid rgba(17, 20, 14, 0.22);
+}
+
+:root[data-theme='light'] .greek-annulet {
+  background: #D1D6C8;
+}
+
+:root[data-theme='light'] .greek-column.rank-1 .greek-annulet {
+  background: rgba(59, 102, 0, 0.45);
+}
+
+:root[data-theme='light'] .greek-column.rank-2 .greek-annulet {
+  background: #8F98A3;
+}
+
+:root[data-theme='light'] .greek-column.rank-3 .greek-annulet {
+  background: rgba(181, 74, 0, 0.45);
+}
+
+/* White Pentelic marble shaft & recessed travertine flutes */
+:root[data-theme='light'] .greek-shaft {
+  background: #FFFFFF;
+  border-inline: 1px solid rgba(17, 20, 14, 0.22);
+}
+
+:root[data-theme='light'] .greek-column.rank-1 .greek-shaft {
+  border-inline-color: rgba(59, 102, 0, 0.38);
+}
+
+:root[data-theme='light'] .greek-column.rank-2 .greek-shaft {
+  border-inline-color: rgba(71, 85, 105, 0.36);
+}
+
+:root[data-theme='light'] .greek-column.rank-3 .greek-shaft {
+  border-inline-color: rgba(154, 63, 0, 0.38);
+}
+
+:root[data-theme='light'] .greek-flute {
+  background: #EAECE5;
+  border-inline: 1px solid #D1D6C8;
+}
+
+/* Crisp Roman rank plaques */
+:root[data-theme='light'] .greek-rank-plaque {
+  background: #FFFFFF;
+  border: 1px solid var(--border-control);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .greek-rank-plaque.rank-1 {
+  background: var(--accent-lime);
+  border: 1.5px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .greek-rank-plaque.rank-2 {
+  background: #E2E8F0;
+  border: 1.5px solid #475569;
+}
+
+:root[data-theme='light'] .greek-rank-plaque.rank-3 {
+  background: var(--accent-orange);
+  border: 1.5px solid #9A3F00;
+}
+
+:root[data-theme='light'] .greek-rank-numeral,
+:root[data-theme='light'] .greek-rank-numeral.rank-1,
+:root[data-theme='light'] .greek-rank-numeral.rank-2,
+:root[data-theme='light'] .greek-rank-numeral.rank-3 {
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .greek-rank-caption {
+  color: var(--text-on-accent);
+}
+
+/* Inline ACC / SOLVED marble plate */
+:root[data-theme='light'] .greek-pillar-metrics {
+  background: #F3F4EF;
+  border: 1px solid rgba(17, 20, 14, 0.2);
+}
+
+:root[data-theme='light'] .greek-metric-val {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .greek-metric-lbl {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .greek-metric-divider {
+  background: #C5CBBB;
+}
+
+/* Pillar base molding & carved plinth */
+:root[data-theme='light'] .greek-base-torus {
+  background: #DDE1D6;
+  border-inline: 1px solid rgba(17, 20, 14, 0.22);
+  border-top: 1px solid rgba(17, 20, 14, 0.24);
+}
+
+:root[data-theme='light'] .greek-base-step {
+  background: #EAECE5;
+  border-top: 1px solid rgba(17, 20, 14, 0.18);
+  border-inline: 1px solid rgba(17, 20, 14, 0.18);
+}
+
+:root[data-theme='light'] .greek-base-plinth {
+  background: #FFFFFF;
+  border-top: 2px solid rgba(17, 20, 14, 0.24);
+  border-inline: 1px solid rgba(17, 20, 14, 0.2);
+}
+
+:root[data-theme='light'] .greek-plinth-inscription {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .greek-column.rank-1 .greek-plinth-inscription {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .greek-column.rank-2 .greek-plinth-inscription {
+  color: #334155;
+}
+
+:root[data-theme='light'] .greek-column.rank-3 .greek-plinth-inscription {
+  color: var(--accent-orange-text);
+}
+
+/* Leaderboard table avatars & legacy podium cards */
+:root[data-theme='light'] .leaderboard-row-avatar {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .leaderboard-row-self {
+  background: var(--accent-lime-soft);
+}
+
+:root[data-theme='light'] .app-shell .leaderboard-podium-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .app-shell .leaderboard-podium-card.rank-1 {
+  background: var(--bg-card);
+  border: 2px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .leaderboard-podium-card.is-self {
+  box-shadow: none;
+  outline: 2px solid var(--accent-lime-text);
+  outline-offset: -2px;
+}
+
+:root[data-theme='light'] .leaderboard-rank-badge {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .leaderboard-rank-badge.rank-1 {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+  border: 1px solid var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .leaderboard-rank-badge.rank-2 {
+  background: #E2E8F0;
+  color: var(--text-on-accent);
+  border: 1px solid #64748B;
+}
+
+:root[data-theme='light'] .leaderboard-rank-badge.rank-3 {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+  border: 1px solid rgba(181, 74, 0, 0.42);
+}
+
+:root[data-theme='light'] .leaderboard-stat-chip.is-daily {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .leaderboard-stat-chip.is-correct {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+}
+
+/* =====================================================================
+   5. Teacher Studio, TeacherHomeDashboard & TeacherStudentReportsPanel
+   ===================================================================== */
+
+:root[data-theme='light'] .teacher-kpi-card,
+:root[data-theme='light'] .teacher-level-strip,
+:root[data-theme='light'] .teacher-topic-card {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .teacher-kpi-label,
+:root[data-theme='light'] .teacher-kpi-sub,
+:root[data-theme='light'] .teacher-topic-meta {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .teacher-kpi-value,
+:root[data-theme='light'] .teacher-topic-name {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .teacher-kpi-value.is-lime,
+:root[data-theme='light'] .teacher-topic-pct {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .teacher-kpi-value.is-orange,
+:root[data-theme='light'] .teacher-topic-pending {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .teacher-attention-row {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Clean topic & student standings lists */
+:root[data-theme='light'] .topic-clean-row,
+:root[data-theme='light'] .standings-row {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .topic-clean-name,
+:root[data-theme='light'] .topic-clean-pct,
+:root[data-theme='light'] .standings-name,
+:root[data-theme='light'] .standings-score {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .topic-clean-pct.is-done,
+:root[data-theme='light'] .standings-rank.is-top,
+:root[data-theme='light'] .standings-score.is-lime {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .topic-clean-pending,
+:root[data-theme='light'] .standings-score.is-orange {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .topic-clean-frac,
+:root[data-theme='light'] .topic-clean-foot,
+:root[data-theme='light'] .standings-meta,
+:root[data-theme='light'] .standings-rank,
+:root[data-theme='light'] .standings-id {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .topic-clean-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .topic-clean-btn:hover {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .standings-avatar {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+/* Teacher Question Creator & Bank Balance */
+:root[data-theme='light'] .teacher-skill-action-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .teacher-skill-action-card:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(59, 102, 0, 0.5);
+}
+
+:root[data-theme='light'] .teacher-skill-count-pill {
+  background: var(--accent-lime-soft);
+  border: 1px solid rgba(59, 102, 0, 0.36);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .teacher-diff-chip {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .teacher-diff-chip.is-easy {
+  background: var(--accent-lime-soft);
+  border-color: rgba(59, 102, 0, 0.38);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .teacher-diff-chip.is-medium {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(180, 83, 9, 0.38);
+  color: #92400E;
+}
+
+:root[data-theme='light'] .teacher-diff-chip.is-hard {
+  background: var(--accent-orange-soft);
+  border-color: rgba(181, 74, 0, 0.4);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .teacher-balance-bar {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .teacher-balance-seg.is-easy {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .teacher-balance-seg.is-medium {
+  background: #D97706;
+}
+
+:root[data-theme='light'] .teacher-balance-seg.is-hard {
+  background: var(--accent-orange);
+}
+
+/* Question Bank Table & Cards */
+:root[data-theme='light'] .bank-list-wrap .bento-card-head {
+  border-bottom-color: var(--border-subtle) !important;
+}
+
+:root[data-theme='light'] .bank-clean-row {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .bank-clean-row:last-child {
+  border-bottom: 0;
+}
+
+:root[data-theme='light'] .bank-clean-row:hover {
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .bank-skill-chip {
+  background: var(--accent-lime-soft);
+  border: 1px solid rgba(59, 102, 0, 0.28);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .bank-meta-text {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .bank-meta-dot {
+  color: rgba(17, 20, 14, 0.28);
+}
+
+:root[data-theme='light'] .bank-clean-prompt {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .bank-btn-danger:hover {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .question-set-card {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Teacher Live Battle Time Monitoring */
+:root[data-theme='light'] .teacher-live-stat-card {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-control);
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-duel {
+  border-left: 3px solid #55880A;
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-duel strong {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-roleplay {
+  border-left: 3px solid #0284C7;
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-roleplay strong {
+  color: #0369A1;
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-debate {
+  border-left: 3px solid var(--accent-orange);
+}
+
+:root[data-theme='light'] .teacher-live-stat-card.is-debate strong {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .teacher-live-sub {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .teacher-live-time-bar {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .teacher-live-bar-seg.is-duel {
+  background: #55880A;
+}
+
+:root[data-theme='light'] .teacher-live-bar-seg.is-roleplay {
+  background: #0284C7;
+}
+
+:root[data-theme='light'] .teacher-live-bar-seg.is-debate {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .teacher-section-tag.is-duel {
+  background: var(--accent-lime-soft);
+  border-color: rgba(59, 102, 0, 0.38);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .teacher-section-tag.is-roleplay {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: rgba(3, 105, 161, 0.38);
+  color: #0369A1;
+}
+
+:root[data-theme='light'] .teacher-section-tag.is-debate {
+  background: var(--accent-orange-soft);
+  border-color: rgba(181, 74, 0, 0.4);
+  color: var(--accent-orange-text);
+}
+
+/* Assigned Students Roster & Student Progress Report Drawer */
+:root[data-theme='light'] .student-skill-mini-card {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .assigned-student-roster-btn {
+  background: var(--bg-card-hover);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .assigned-student-roster-btn:hover {
+  background: var(--bg-card);
+  border-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .assigned-student-name {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .assigned-student-id {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .student-detail-nav {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .student-assignments-btn-wrap {
+  border-left-color: var(--border-control);
+}
+
+:root[data-theme='light'] .student-detail-tab-btn {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .student-detail-tab-btn:hover {
+  background: var(--bg-pill-active, #DFE4D7);
+  border-color: var(--text-primary);
+}
+
+:root[data-theme='light'] .student-detail-tab-btn.is-assignments-btn {
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .student-detail-tab-btn.is-active,
+:root[data-theme='light'] .student-detail-tab-btn.is-assignments-btn.is-active {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .status-banner {
+  background: var(--bg-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .status-banner-warn {
+  background: var(--accent-orange-soft);
+  border: 1px solid rgba(181, 74, 0, 0.42);
+  color: var(--accent-orange-text);
+}
+
+/* =====================================================================
+   6. Startup Admin Console
+   ===================================================================== */
+
+:root[data-theme='light'] .provisioning-receipt {
+  background: var(--accent-lime-soft);
+  border: 1px solid var(--accent-lime-text);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .provisioning-receipt .data-table-wrap {
+  background: var(--bg-card);
+  border-color: rgba(59, 102, 0, 0.28);
+}
+
+:root[data-theme='light'] .teacher-grid .panel-card,
+:root[data-theme='light'] .teacher-grid .bento-card {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .teacher-grid .btn-danger {
+  background: var(--accent-orange-soft);
+  border-color: rgba(181, 74, 0, 0.45);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .teacher-grid .btn-danger:hover:not(:disabled) {
+  background: var(--accent-orange);
+  border-color: #9A3F00;
+  color: var(--text-on-accent);
+}
+
+/* Reduced motion safety for pulse & transitions */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme='light'] .battle-pulse-dot {
+    animation: none;
+  }
+}

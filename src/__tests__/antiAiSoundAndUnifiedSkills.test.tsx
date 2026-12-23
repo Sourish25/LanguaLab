@@ -119,7 +119,7 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     await user.click(screen.getByRole('button', { name: /Back to Skill Lab/i }));
 
     const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
-    expect(within(rail).getAllByRole('button')).toHaveLength(2);
+    expect(within(rail).getAllByRole('button')).toHaveLength(3);
     expect(within(rail).queryByRole('button', { name: /Build Custom/i })).not.toBeInTheDocument();
     expect(within(rail).queryByRole('button', { name: /Mistake Vault/i })).not.toBeInTheDocument();
   });

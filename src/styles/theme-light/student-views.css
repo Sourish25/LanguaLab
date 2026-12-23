@@ -1,0 +1,1308 @@
+/* Light mode styles for Student core and skill views.
+ * Scoped under :root[data-theme='light'] so dark mode stays untouched.
+ * Flat Swiss editorial palette: zero gradients, zero inset glows, zero em dashes.
+ */
+
+/* ==========================================================================
+   1. HomeDashboard, Bento Analytics, Streaks, Announcements & Word of the Day
+   ========================================================================== */
+
+:root[data-theme='light'] .bento-card {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .bento-card-title,
+:root[data-theme='light'] .bento-total-readout strong,
+:root[data-theme='light'] .kpi-value,
+:root[data-theme='light'] .pool-count-val,
+:root[data-theme='light'] .recent-session-title,
+:root[data-theme='light'] .single-bar-val,
+:root[data-theme='light'] .timeline-row-label,
+:root[data-theme='light'] .legend-item {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .bento-more-btn {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .bento-more-btn:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .kpi-triangle-up,
+:root[data-theme='light'] .pool-count-val.is-lime {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .kpi-triangle-down,
+:root[data-theme='light'] .pool-count-val.is-orange {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .kpi-dot-muted,
+:root[data-theme='light'] .kpi-unit,
+:root[data-theme='light'] .kpi-label,
+:root[data-theme='light'] .sparkline-empty,
+:root[data-theme='light'] .pace-bar-val,
+:root[data-theme='light'] .pace-bar-label,
+:root[data-theme='light'] .pool-count-label,
+:root[data-theme='light'] .recent-session-stat,
+:root[data-theme='light'] .matrix-col-headers,
+:root[data-theme='light'] .legend-inline,
+:root[data-theme='light'] .single-bar-label,
+:root[data-theme='light'] .capsule-col-label,
+:root[data-theme='light'] .timeline-diff-meta,
+:root[data-theme='light'] .timeline-axis-ticks,
+:root[data-theme='light'] .bento-total-readout {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .pace-bar-track,
+:root[data-theme='light'] .topic-mastery-track,
+:root[data-theme='light'] .single-bar-track {
+  background: var(--bg-pill);
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-lime,
+:root[data-theme='light'] .topic-mastery-seg.seg-lime,
+:root[data-theme='light'] .single-bar-fill.fill-lime {
+  background: var(--accent-lime);
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-orange,
+:root[data-theme='light'] .topic-mastery-seg.seg-orange,
+:root[data-theme='light'] .single-bar-fill.fill-orange {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .pace-bar-fill.pace-white {
+  background: var(--accent-white-pill);
+}
+
+:root[data-theme='light'] .recent-session-list,
+:root[data-theme='light'] .bento-legend-row {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .matrix-dot.dot-lime {
+  background: var(--accent-lime);
+  border: 1px solid rgba(59, 102, 0, 0.25);
+}
+
+:root[data-theme='light'] .matrix-dot.dot-orange {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .matrix-dot.dot-white {
+  background: var(--accent-white-pill);
+}
+
+:root[data-theme='light'] .matrix-dot.dot-empty {
+  background: #D5D9CE;
+}
+
+:root[data-theme='light'] .capsule-track::before {
+  background: var(--border-subtle);
+}
+
+:root[data-theme='light'] .capsule-pill.capsule-lime {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .capsule-pill.capsule-orange {
+  background: var(--accent-orange);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .capsule-pill.capsule-white {
+  background: var(--accent-white-pill);
+  color: #FFFFFF;
+}
+
+:root[data-theme='light'] .capsule-dot-sep {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .timeline-gridline {
+  border-left-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .timeline-capsule.capsule-lime {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .timeline-capsule.capsule-orange {
+  background: var(--accent-orange);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .timeline-capsule.capsule-white {
+  background: var(--accent-white-pill);
+  color: #FFFFFF;
+}
+
+:root[data-theme='light'] .timeline-icon-chip {
+  background: var(--bg-shell);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .timeline-capsule.capsule-white .timeline-icon-chip {
+  background: #FFFFFF;
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .legend-ring {
+  border-color: var(--accent-white-pill);
+}
+
+:root[data-theme='light'] .legend-ring.ring-lime {
+  border-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .legend-ring.ring-orange {
+  border-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .legend-ring.ring-white {
+  border-color: var(--accent-white-pill);
+}
+
+/* Streak cards */
+:root[data-theme='light'] .streak-bento-icon.is-daily {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .streak-bento-icon.is-correct {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .streak-status-caption {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .streak-status-caption.is-active {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .streak-cadence-strip,
+:root[data-theme='light'] .streak-outcomes-row {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .streak-day-pill {
+  background: #E2E5DB;
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .streak-day-pill.is-active {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .streak-day-pill.is-today:not(.is-active) {
+  background: var(--accent-orange-soft);
+  outline: 1.5px solid var(--accent-orange-text);
+  outline-offset: -1.5px;
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .streak-day-label {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .streak-day-label.is-today {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .streak-outcome-bar {
+  background: #E2E5DB;
+}
+
+:root[data-theme='light'] .streak-outcome-bar.is-hit {
+  background: var(--accent-lime);
+  border: 1px solid rgba(59, 102, 0, 0.22);
+}
+
+:root[data-theme='light'] .streak-outcome-bar.is-miss {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .streak-outcomes-caption {
+  color: var(--text-muted);
+}
+
+/* Skill cards and progress bars */
+:root[data-theme='light'] .panel-card {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .panel-card-emphasis {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .skill-card {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .skill-card:hover {
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .skill-icon-box {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .skill-meta-line,
+:root[data-theme='light'] .skill-format-tag,
+:root[data-theme='light'] .level-tier-label,
+:root[data-theme='light'] .skill-metrics-row,
+:root[data-theme='light'] .future-skills-note {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .level-fraction {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .level-segment {
+  background: var(--bg-pill);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .level-segment.filled {
+  background: var(--accent-lime);
+  border-color: rgba(59, 102, 0, 0.35);
+}
+
+:root[data-theme='light'] .skill-status-note {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .skill-status-note.has-warning {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .skill-progress-bar {
+  background: var(--bg-pill);
+}
+
+:root[data-theme='light'] .skill-progress-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+:root[data-theme='light'] .skill-progress-bar::-webkit-progress-value {
+  background: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .skill-progress-bar::-moz-progress-bar {
+  background: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .future-skills-note,
+:root[data-theme='light'] .section-pill-row {
+  background: var(--bg-pill);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+/* Topic / paragraph clean breakdown rows */
+:root[data-theme='light'] .topic-clean-row,
+:root[data-theme='light'] .standings-row {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .topic-clean-name,
+:root[data-theme='light'] .topic-clean-pct {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .topic-clean-pct.is-done {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .topic-clean-frac,
+:root[data-theme='light'] .topic-clean-foot {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .topic-clean-pending {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .topic-clean-btn {
+  border-color: var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .topic-clean-btn:hover {
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+  background: var(--accent-lime-soft);
+}
+
+/* Word of the Day & Syllable stress */
+:root[data-theme='light'] .wotd-card {
+  background: var(--bg-card);
+  border-color: rgba(59, 102, 0, 0.28);
+}
+
+:root[data-theme='light'] .wotd-date,
+:root[data-theme='light'] .wotd-word,
+:root[data-theme='light'] .wotd-meta-chip strong,
+:root[data-theme='light'] .wotd-meaning {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .wotd-cycle,
+:root[data-theme='light'] .wotd-meta-label,
+:root[data-theme='light'] .wotd-section-label,
+:root[data-theme='light'] .wotd-syllable-count,
+:root[data-theme='light'] .wotd-example,
+:root[data-theme='light'] .syllable-dot {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .wotd-pronounce-btn {
+  border-color: rgba(59, 102, 0, 0.35);
+  color: var(--accent-lime-text);
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .wotd-pronounce-btn.is-speaking {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .wotd-pos-pill {
+  border-color: var(--border-control);
+  background: var(--bg-pill);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .wotd-meta-chip,
+:root[data-theme='light'] .wotd-meaning-block {
+  border-color: var(--border-subtle);
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .wotd-ipa {
+  color: var(--accent-lime-text) !important;
+}
+
+:root[data-theme='light'] .wotd-rel-chip {
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .wotd-rel-chip.is-synonym {
+  border-color: rgba(59, 102, 0, 0.32);
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .wotd-rel-chip.is-antonym {
+  border-color: rgba(181, 74, 0, 0.35);
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .syllable-stressed {
+  color: #C62828;
+}
+
+/* ==========================================================================
+   2. SkillDetailView, TestRunner, Reading Passage, YouTube & MCQ Controls
+   ========================================================================== */
+
+:root[data-theme='light'] .accuracy-area-svg line {
+  stroke: var(--border-subtle);
+}
+
+:root[data-theme='light'] .accuracy-area-svg text {
+  fill: var(--text-muted);
+}
+
+:root[data-theme='light'] .accuracy-area-svg path[fill^='url('] {
+  fill: rgba(140, 205, 42, 0.16);
+}
+
+:root[data-theme='light'] .accuracy-area-svg path[fill='none'] {
+  stroke: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .accuracy-area-svg circle {
+  fill: var(--bg-card);
+  stroke: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .continuous-tick-item {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .continuous-tick-item.is-done {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .continuous-tick-item.is-active {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .section-nav-sidebar,
+:root[data-theme='light'] .question-stage {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .reading-passage-box,
+:root[data-theme='light'] .youtube-box {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .reading-passage-box h3,
+:root[data-theme='light'] .passage-paragraph {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .paragraph-index {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .youtube-frame-wrap {
+  background: #11140E;
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .mcq-option-label {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .mcq-option-label:hover {
+  background: var(--bg-pill);
+  border-color: rgba(17, 20, 14, 0.36);
+}
+
+:root[data-theme='light'] .mcq-option-label:has(input:checked) {
+  border-color: var(--accent-lime-text);
+  background: var(--accent-lime-soft);
+}
+
+:root[data-theme='light'] .mcq-option-label input[type='radio'] {
+  accent-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .question-nav-details summary {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .q-dot {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .q-dot.current {
+  border-color: var(--accent-white-pill);
+  background: var(--accent-white-pill);
+  color: #FFFFFF;
+}
+
+:root[data-theme='light'] .q-dot.answered {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .question-timer-pill {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .question-timer-pill.is-live {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .hold-verify-btn {
+  background: var(--bg-pill);
+  border-color: var(--accent-orange-text);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .hold-verify-fill {
+  background: var(--accent-lime-soft);
+  border-right-color: var(--accent-lime-text);
+}
+
+/* Override inline dark summary/review cards inside TestRunner */
+:root[data-theme='light'] .question-stage .section-pill-row[style*='rgb(16, 16, 16)'],
+:root[data-theme='light'] .question-stage .section-pill-row[style*='#101010'],
+:root[data-theme='light'] .panel-card .section-pill-row[style*='rgb(16, 16, 16)'],
+:root[data-theme='light'] .panel-card .section-pill-row[style*='#101010'] {
+  background: var(--bg-pill) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+:root[data-theme='light'] .panel-card li[style*='184, 242, 90'] {
+  border-color: rgba(59, 102, 0, 0.36) !important;
+  background: var(--bg-card-hover) !important;
+}
+
+:root[data-theme='light'] .panel-card li[style*='255, 138, 30'] {
+  border-color: rgba(181, 74, 0, 0.4) !important;
+  background: var(--bg-card-hover) !important;
+}
+
+/* ==========================================================================
+   3. MistakesView, PracticeAgainView & AssessmentsView
+   ========================================================================== */
+
+:root[data-theme='light'] .mistake-card,
+:root[data-theme='light'] .assignment-card {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .mistake-card-pending {
+  border-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .topic-study-card,
+:root[data-theme='light'] .question-set-card {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .topic-notes-box,
+:root[data-theme='light'] .study-link-item,
+:root[data-theme='light'] .meta-label {
+  background: var(--bg-pill);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .status-tag-passed {
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+  border-color: rgba(59, 102, 0, 0.32);
+}
+
+:root[data-theme='light'] .status-tag-blocked {
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+  border-color: rgba(181, 74, 0, 0.36);
+}
+
+:root[data-theme='light'] .status-tag-neutral {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .empty-state-box {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .assignments-empty-card {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .assignments-empty-card h3 {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .assignments-empty-desc {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .assignments-empty-orb {
+  background: var(--accent-lime-soft);
+  border-color: rgba(59, 102, 0, 0.34);
+  color: var(--accent-lime-text);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .assignments-empty-orb.is-search {
+  background: var(--accent-orange-soft);
+  border-color: rgba(181, 74, 0, 0.36);
+  color: var(--accent-orange-text);
+  box-shadow: none;
+}
+
+/* Override inline dark review cards and option tiles in AssessmentsView */
+:root[data-theme='light'] .panel-card article[style*='rgb(16, 16, 16)'],
+:root[data-theme='light'] .panel-card article[style*='#101010'] {
+  background: var(--bg-card-hover) !important;
+}
+
+:root[data-theme='light'] .panel-card article[style*='184, 242, 90'] {
+  border-color: rgba(59, 102, 0, 0.36) !important;
+}
+
+:root[data-theme='light'] .panel-card article[style*='255, 138, 30'] {
+  border-color: rgba(181, 74, 0, 0.4) !important;
+}
+
+:root[data-theme='light'] .panel-card article ul li[style*='rgb(25, 33, 14)'],
+:root[data-theme='light'] .panel-card article ul li[style*='#19210e'] {
+  background: var(--accent-lime-soft) !important;
+  border-color: var(--accent-lime-text) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme='light'] .panel-card article ul li[style*='rgb(35, 22, 11)'],
+:root[data-theme='light'] .panel-card article ul li[style*='#23160b'] {
+  background: var(--accent-orange-soft) !important;
+  border-color: var(--accent-orange-text) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme='light'] .panel-card article ul li[style*='rgb(20, 20, 20)'],
+:root[data-theme='light'] .panel-card article ul li[style*='#141414'] {
+  background: var(--bg-card) !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--text-primary) !important;
+}
+
+/* ==========================================================================
+   4. WritingView & AI Rubric Card
+   ========================================================================== */
+
+:root[data-theme='light'] .ai-rubric-card {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+  border-top-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .ai-rubric-title,
+:root[data-theme='light'] .ai-rubric-metric strong,
+:root[data-theme='light'] .ai-rubric-lists ul,
+:root[data-theme='light'] .ai-rubric-subhead {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .ai-rubric-overall {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .ai-rubric-metric {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .ai-rubric-metric span {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .ai-rubric-subhead.is-lime {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .ai-rubric-subhead.is-orange {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .ai-rubric-corrections {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .ai-correction-row {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .ai-correction-pair del {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .ai-correction-pair strong {
+  color: var(--accent-lime-text);
+}
+
+/* ==========================================================================
+   5. SpeakingView, Acoustic Console, Teleprompter, Scorecard,
+      PhoneticsPracticePanel & PronunciationCoachPanel
+   ========================================================================== */
+
+/* Shared Accent / Filter Dropdown Menu */
+:root[data-theme='light'] .filter-pill-wrap {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .filter-pill-wrap:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(17, 20, 14, 0.34);
+}
+
+:root[data-theme='light'] .filter-pill-wrap:focus-within {
+  border-color: var(--accent-lime-text);
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:root[data-theme='light'] .filter-pill-prefix {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .filter-pill-select {
+  color: var(--text-primary);
+  color-scheme: light;
+}
+
+:root[data-theme='light'] .filter-pill-select option,
+:root[data-theme='light'] select.field-control option {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+@supports (appearance: base-select) {
+  :root[data-theme='light'] .filter-pill-select::picker-icon,
+  :root[data-theme='light'] select.field-control::picker-icon {
+    color: var(--text-muted);
+  }
+
+  :root[data-theme='light'] .filter-pill-select:open::picker-icon,
+  :root[data-theme='light'] select.field-control:open::picker-icon {
+    color: var(--accent-lime-text);
+  }
+
+  :root[data-theme='light'] .filter-pill-select::picker(select),
+  :root[data-theme='light'] select.field-control::picker(select) {
+    background: var(--bg-card);
+    border-color: var(--border-control);
+    box-shadow: var(--shadow-alert);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option:hover,
+  :root[data-theme='light'] .filter-pill-select option:focus-visible,
+  :root[data-theme='light'] select.field-control option:hover,
+  :root[data-theme='light'] select.field-control option:focus-visible {
+    background: var(--bg-pill);
+    color: var(--text-primary);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option:checked,
+  :root[data-theme='light'] select.field-control option:checked {
+    background: var(--accent-lime-soft);
+    color: var(--accent-lime-text);
+  }
+
+  :root[data-theme='light'] .filter-pill-select option::checkmark,
+  :root[data-theme='light'] select.field-control option::checkmark {
+    color: var(--accent-lime-text);
+  }
+}
+
+/* Status chips & LIVE badge */
+:root[data-theme='light'] .spk-meta-chip {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-meta-chip.is-warn {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-live-pill {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-live-dot {
+  background: var(--accent-orange);
+}
+
+/* Studio Acoustic Console */
+:root[data-theme='light'] .spk-console-cap {
+  background: #C9CEC2;
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-recording .spk-console-cap {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-model .spk-console-cap {
+  background: var(--accent-lime);
+}
+
+:root[data-theme='light'] .spk-console-body {
+  background: var(--bg-card-hover);
+  border-inline-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-mic-bay {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-mic-orb {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .spk-mic-orb:hover:not(:disabled) {
+  background: var(--accent-lime-hover);
+}
+
+:root[data-theme='light'] .spk-mic-orb:disabled {
+  background: #DDE0D6;
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-mic-orb.is-recording,
+:root[data-theme='light'] .spk-mic-orb.is-recording:hover:not(:disabled) {
+  background: var(--accent-orange);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] .spk-eq-bar {
+  background: #C9CEC2;
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-recording .spk-eq-bar {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-model .spk-eq-bar {
+  background: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-meter-plinth {
+  background: var(--bg-pill);
+  border-top-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-console-state {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-recording .spk-console-state {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-wave-stage.is-model .spk-console-state {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-console-sub {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-console-base {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+  border-top-color: rgba(17, 20, 14, 0.24);
+}
+
+/* Teleprompter Rail & Word Highlights */
+:root[data-theme='light'] .spk-passage-box {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-passage-box.is-live {
+  border-color: rgba(17, 20, 14, 0.34);
+}
+
+:root[data-theme='light'] .spk-teleprompter-rail {
+  background: var(--bg-pill);
+}
+
+:root[data-theme='light'] .spk-teleprompter-fill {
+  background: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-teleprompter-head {
+  background: var(--bg-card-hover);
+  border-bottom-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-teleprompter-head strong,
+:root[data-theme='light'] .spk-passage-text {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-word-token {
+  color: var(--text-primary);
+  background: transparent;
+}
+
+:root[data-theme='light'] .spk-word-token:hover {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-word-token.is-ahead {
+  color: #5E6657;
+}
+
+:root[data-theme='light'] .spk-word-token.is-exact {
+  background: transparent;
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-word-token.is-approx {
+  background: transparent;
+  color: var(--text-primary);
+  text-decoration-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-word-token.is-missed {
+  background: transparent;
+  color: var(--accent-orange-text);
+  text-decoration-color: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-word-token.is-cursor {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-word-token.is-model-word,
+:root[data-theme='light'] .spk-word-token.is-hearing {
+  background: var(--accent-lime);
+  color: var(--text-on-accent);
+  border-bottom-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-word-token.is-selected,
+:root[data-theme='light'] .spk-word-token:focus-visible {
+  outline-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-word-popover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-syllable-chip {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-status-mini.is-exact {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-status-mini.is-approx,
+:root[data-theme='light'] .spk-status-mini.is-missed {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-notice-bar {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+/* Pronunciation Scorecard Pillars */
+:root[data-theme='light'] .spk-scorecard {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-monument {
+  background: var(--bg-card-hover);
+  border-right-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-monument-cap {
+  background: #C9CEC2;
+}
+
+:root[data-theme='light'] .spk-monument-cap.tone-lime {
+  background: var(--accent-lime);
+}
+
+:root[data-theme='light'] .spk-monument-cap.tone-amber,
+:root[data-theme='light'] .spk-monument-cap.tone-orange {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-monument-score,
+:root[data-theme='light'] .spk-monument-label,
+:root[data-theme='light'] .spk-pillar-val,
+:root[data-theme='light'] .spk-coach-title {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-monument-score.tone-lime {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-monument-score.tone-amber,
+:root[data-theme='light'] .spk-monument-score.tone-orange {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-monument-sub,
+:root[data-theme='light'] .spk-pillar-label {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-pillar-shaft {
+  background: #ECEEE8;
+  border-inline-color: var(--border-control);
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-pillar-tick {
+  background: rgba(17, 20, 14, 0.08);
+}
+
+:root[data-theme='light'] .spk-pillar-fill {
+  background: var(--accent-lime);
+  border-top: 2px solid rgba(59, 102, 0, 0.35);
+}
+
+:root[data-theme='light'] .spk-pillar-fill.fill-white {
+  background: var(--text-primary);
+  border-top-color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-pillar-fill.fill-orange {
+  background: var(--accent-orange);
+  border-top-color: rgba(181, 74, 0, 0.45);
+}
+
+:root[data-theme='light'] .spk-pillar-floor {
+  background: var(--bg-pill);
+  border-top-color: rgba(17, 20, 14, 0.28);
+  border-inline-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-metric-strip {
+  background: var(--bg-card-hover);
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-coach-box {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-stuck-card {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+  border-top-color: #C9CEC2;
+}
+
+:root[data-theme='light'] .spk-stuck-card:hover {
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-stuck-card.is-approx {
+  border-top-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-stuck-card.is-missed {
+  border-top-color: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-stuck-pill {
+  background: var(--bg-card);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-stuck-pill.is-approx,
+:root[data-theme='light'] .spk-stuck-pill.is-missed {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-transcript-panel,
+:root[data-theme='light'] .spk-history-transcript {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+/* Speaking Overview Widgets & Passage Sidebar */
+:root[data-theme='light'] .spk-pace-track {
+  background: #ECEEE8;
+  border-inline-color: var(--border-subtle);
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-pace-fill.is-ideal {
+  background: var(--accent-lime);
+}
+
+:root[data-theme='light'] .spk-pace-fill.is-warn {
+  background: var(--accent-orange);
+}
+
+:root[data-theme='light'] .spk-pace-floor {
+  background: var(--bg-pill);
+  border-top-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-pace-val,
+:root[data-theme='light'] .spk-pace-label,
+:root[data-theme='light'] .spk-mini-kpi span,
+:root[data-theme='light'] .spk-sidebar-meta {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .spk-mini-kpi {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-mini-kpi strong,
+:root[data-theme='light'] .spk-sidebar-title {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-recent-row {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-score-chip {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .spk-score-chip.tone-lime {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime-text);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .spk-score-chip.tone-amber,
+:root[data-theme='light'] .spk-score-chip.tone-orange {
+  background: var(--accent-orange-soft);
+  border-color: var(--accent-orange-text);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .tone-lime {
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .tone-orange {
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .spk-sidebar-row {
+  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .spk-sidebar-row:hover {
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .spk-sidebar-row.is-selected {
+  background: var(--bg-card);
+  border-color: var(--accent-lime-text);
+}
+
+@media (max-width: 860px) {
+  :root[data-theme='light'] .spk-monument {
+    border-bottom-color: var(--border-subtle);
+  }
+}
+
+@media (max-width: 720px) {
+  :root[data-theme='light'] .spk-monument {
+    border-bottom-color: var(--border-subtle);
+  }
+}
+
+/* PhoneticsPracticePanel & PronunciationCoachPanel (override inline radial-gradient & #fff) */
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'],
+:root[data-theme='light'] [data-testid='pronunciation-coach-panel'] {
+  background: var(--bg-card) !important;
+  border-color: rgba(59, 102, 0, 0.32) !important;
+}
+
+:root[data-theme='light'] [data-testid='pronunciation-coach-panel'] strong[style*='rgb(255, 255, 255)'],
+:root[data-theme='light'] [data-testid='pronunciation-coach-panel'] strong[style*='#fff'] {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme='light'] [data-testid='pronunciation-judgment'][style*='184, 242, 90'] {
+  border-color: rgba(59, 102, 0, 0.45) !important;
+}
+
+:root[data-theme='light'] [data-testid='pronunciation-judgment'][style*='255, 138, 30'] {
+  border-color: rgba(181, 74, 0, 0.45) !important;
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-format-badge {
+  background: var(--accent-lime-soft);
+  border-color: rgba(59, 102, 0, 0.32);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-q-counter {
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-option-badge {
+  background: var(--bg-pill);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-mcq-option.is-selected .battle-option-badge,
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-mcq-option:has(input:checked) .battle-option-badge {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime-text);
+  color: var(--text-on-accent);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-option-text,
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-review-prompt {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-review-item {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-review-item.is-correct {
+  border-left-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-review-item.is-wrong {
+  border-left-color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-correct-text {
+  color: var(--accent-lime-text);
+}

@@ -1,0 +1,1177 @@
+/* Light Mode mobile overrides across all responsive stylesheets (<= 768px / <= 720px / <= 480px / <= 380px).
+ * Strictly colors, backgrounds, borders, outlines, scrollbar colors, accent colors, and box-shadow: none.
+ * Zero layout, padding, grid-template-areas, or touch-target changes. Dark mode remains untouched.
+ * Flat Swiss editorial palette: #F3F4EF canvas, #FFFFFF cards, #E8EBE3 pills, #11140E ink, #50574A muted,
+ * solid #B8F25A lime fills (#11140E ink, #3B6600 text on light), solid #FF8A1E orange (#B54A00 text on light).
+ * Zero gradients, zero inset glows, zero em dashes.
+ */
+
+@media (max-width: 768px) {
+  /* ==========================================================================
+     1. Shell, Header, Workspace Rail, Login, Corner Controls, Dialogs, Idle
+     (mirrors src/styles/mobile/shell-login.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] .app-shell,
+  :root[data-theme='light'] .login-shell {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .top-header {
+    background-color: #F3F4EF;
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .top-header.is-scrolled {
+    background-color: #FFFFFF;
+    border-bottom-color: rgba(59, 102, 0, 0.35);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .header-controls .avatar-badge-btn {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .avatar-badge-btn.is-rank-1 {
+    border-color: #B58400;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .avatar-badge-btn.is-rank-2 {
+    border-color: #7B8794;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .avatar-badge-btn.is-rank-3 {
+    border-color: #A35C18;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .signout-btn {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .nav-tab-btn,
+  :root[data-theme='light'] .nav-pill-btn {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .nav-tab-btn[aria-current='page'],
+  :root[data-theme='light'] .nav-pill-btn[aria-current='page'] {
+    background: #E8EBE3;
+    color: #11140E;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .testing-session-pill {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.18);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .search-pill-wrap {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.18);
+  }
+
+  :root[data-theme='light'] .search-pill-wrap.is-open {
+    background: #FFFFFF;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .search-pill-wrap.is-open .search-pill-input {
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .search-clear-btn {
+    background: #E8EBE3;
+    color: #11140E;
+  }
+
+  /* Horizontal workspace rail strip (Audio, Theme Sun/Moon, Back to top, Teacher Bell) */
+  :root[data-theme='light'] .workspace-rail {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .rail-icon-btn,
+  :root[data-theme='light'] .rail-plus-btn {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.16);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .rail-plus-btn {
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .rail-icon-btn:hover:not(:disabled),
+  :root[data-theme='light'] .rail-plus-btn:hover:not(:disabled) {
+    background: #E8EBE3;
+    border-color: rgba(17, 20, 14, 0.24);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .rail-icon-btn[aria-pressed='true'],
+  :root[data-theme='light'] .rail-icon-btn.is-active {
+    background: #B8F25A;
+    color: #11140E;
+    border-color: #4C7F00;
+  }
+
+  /* Login screen */
+  :root[data-theme='light'] .login-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .login-card .field-control {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .login-card .password-toggle-btn {
+    background: #E8EBE3;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .login-card .btn-primary {
+    background: #B8F25A;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .human-gate-card {
+    background: #FFF0E2;
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] .hold-verify-btn {
+    background: #FFFFFF;
+    border-color: #D96800;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .forgot-password-note[open] {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  /* Corner controls */
+  :root[data-theme='light'] .site-corner-btn {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+    box-shadow: none;
+  }
+
+  /* Modals & dialogs */
+  :root[data-theme='light'] dialog.modal-dialog,
+  :root[data-theme='light'] dialog.modal-dialog.profile-dialog,
+  :root[data-theme='light'] .about-modal-dialog,
+  :root[data-theme='light'] .support-modal-dialog {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.16);
+    color: #11140E;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] dialog.modal-dialog::backdrop {
+    background: rgba(17, 20, 14, 0.48);
+  }
+
+  :root[data-theme='light'] .profile-hero {
+    background: #F3F4EF;
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .profile-avatar {
+    background: #EBF8D3;
+    border-color: #4C7F00;
+    color: #3B6600;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .profile-meta-tile,
+  :root[data-theme='light'] .profile-security-card,
+  :root[data-theme='light'] .profile-overview-card {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .profile-overview-row {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .about-highlight-card,
+  :root[data-theme='light'] .about-step-card,
+  :root[data-theme='light'] .support-direct-box {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  /* Idle letters playground */
+  :root[data-theme='light'] .idle-playground-shell {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .idle-session-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.16);
+    color: #11140E;
+    box-shadow: none;
+  }
+
+  /* ==========================================================================
+     2. Student Home, Skill Detail, Word of the Day & Leaderboard Table
+     (mirrors src/styles/mobile/student-home.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] .app-shell .panel-card,
+  :root[data-theme='light'] .app-shell .bento-card {
+    background-color: #FFFFFF;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .streak-day-pill.is-today:not(.is-active) {
+    background: #FFF0E2;
+    border-color: #D96800;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .skill-card {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .topic-clean-btn {
+    border-color: rgba(17, 20, 14, 0.22);
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .wotd-card {
+    background: #FFFFFF;
+    border-color: rgba(59, 102, 0, 0.35);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .wotd-pronounce-btn {
+    background: #F3F4EF;
+    border-color: #4C7F00;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .wotd-pronounce-btn.is-speaking {
+    background: #EBF8D3;
+    border-color: #3B6600;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .wotd-pos-pill {
+    background: #E8EBE3;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .wotd-meta-chip,
+  :root[data-theme='light'] .wotd-meaning-block {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .wotd-rel-chip.is-synonym {
+    background: #EBF8D3;
+    border-color: rgba(59, 102, 0, 0.40);
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .wotd-rel-chip.is-antonym {
+    background: #FFF0E2;
+    border-color: rgba(181, 74, 0, 0.40);
+    color: #B54A00;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard']:focus-visible {
+    outline-color: #3B6600;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table th,
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table td {
+    border-bottom-color: rgba(17, 20, 14, 0.10);
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table th {
+    background: #E8EBE3;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table td {
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table tr.leaderboard-row-self td {
+    background: #EBF8D3;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table th:first-child,
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table td:first-child {
+    border-right-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table th:first-child {
+    background: #E8EBE3;
+  }
+
+  /* ==========================================================================
+     3. Assignments, Test Runner, Mistakes & Practice Again
+     (mirrors src/styles/mobile/mcq-mistakes.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] section[aria-label='Assignments list'] .assignment-card,
+  :root[data-theme='light'] section[aria-labelledby='attempt-history-heading'] .assignment-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] section[aria-label='Assignments list'] .assignment-card .meta-label {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .app-shell .assignments-empty-card,
+  :root[data-theme='light'] .assignments-empty-card {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .section-nav-sidebar {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .question-nav-details summary {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.18);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .question-grid-dots {
+    scrollbar-color: rgba(17, 20, 14, 0.28) transparent;
+  }
+
+  :root[data-theme='light'] .question-grid-dots::-webkit-scrollbar-thumb {
+    background: rgba(17, 20, 14, 0.28);
+  }
+
+  :root[data-theme='light'] .q-dot {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .q-dot.answered {
+    background: #EBF8D3;
+    border-color: #4C7F00;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .q-dot.current {
+    background: #11140E;
+    border-color: #11140E;
+    color: #FFFFFF;
+  }
+
+  :root[data-theme='light'] .app-shell .question-stage,
+  :root[data-theme='light'] .question-stage {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .test-workspace .question-stage > .mistake-meta-strip:first-child,
+  :root[data-theme='light'] .question-stage[aria-labelledby='clearance-heading'] > .mistake-meta-strip {
+    background: #FFFFFF;
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .question-stage .mistake-meta-strip .meta-label {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .question-timer-pill {
+    border-color: #4C7F00;
+    background: #EBF8D3;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .reading-passage-box,
+  :root[data-theme='light'] .youtube-box {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.16);
+  }
+
+  :root[data-theme='light'] .youtube-frame-wrap {
+    background: #000000;
+    border-color: rgba(17, 20, 14, 0.18);
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option) {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option):has(input:checked) {
+    border-color: #4C7F00;
+    background: #EBF8D3;
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option) input[type='radio'] {
+    accent-color: #3B6600;
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option) > span > strong {
+    background: #E8EBE3;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option):has(input:checked) > span > strong {
+    background: #B8F25A;
+    border-color: #4C7F00;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] section.panel-card[aria-label='Human presence assessment check'],
+  :root[data-theme='light'] section.panel-card[data-testid='live-response-recorded'],
+  :root[data-theme='light'] section.panel-card[aria-labelledby='result-heading'],
+  :root[data-theme='light'] section.panel-card[aria-labelledby='clearance-summary-heading'] {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] section.panel-card[data-testid='live-response-recorded'] .section-pill-row,
+  :root[data-theme='light'] section.panel-card[aria-labelledby='result-heading'] .section-pill-row,
+  :root[data-theme='light'] section.panel-card[aria-labelledby='clearance-summary-heading'] .section-pill-row {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12) !important;
+  }
+
+  :root[data-theme='light'] ul[aria-label='Quiz results breakdown'] > li,
+  :root[data-theme='light'] ul[aria-label='Clearance quiz results'] > li {
+    background: #F3F4EF !important;
+  }
+
+  :root[data-theme='light'] ul[aria-label='Quiz results breakdown'] .meta-label,
+  :root[data-theme='light'] ul[aria-label='Clearance quiz results'] .meta-label {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .empty-state-box {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.24);
+  }
+
+  :root[data-theme='light'] section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid {
+    scrollbar-color: rgba(17, 20, 14, 0.28) transparent;
+  }
+
+  :root[data-theme='light'] section[aria-label='All 6 skills in Mistakes'] .student-skill-cards-grid::-webkit-scrollbar-thumb {
+    background: rgba(17, 20, 14, 0.28);
+  }
+
+  :root[data-theme='light'] section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card {
+    background: #F3F4EF !important;
+    border-color: rgba(17, 20, 14, 0.12) !important;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] section[aria-label='All 6 skills in Mistakes'] .student-skill-mini-card.is-active {
+    background: #EBF8D3 !important;
+    border-color: #4C7F00 !important;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter mistakes'],
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter practice again questions'] {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter mistakes'] .field-control,
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter practice again questions'] .field-control {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .panel-card .section-pill-row {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .app-shell .mistake-card,
+  :root[data-theme='light'] .mistake-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .app-shell .mistake-card.mistake-card-pending,
+  :root[data-theme='light'] .mistake-card.mistake-card-pending {
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] .mistake-card .meta-label {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+    color: #50574A;
+  }
+
+  :root[data-theme='light'] .mistake-card > div:not(.mistake-meta-strip):not(.youtube-box):not(.topic-notes-box):not(:has(.mcq-fieldset)) {
+    background: #F3F4EF !important;
+    border-color: rgba(17, 20, 14, 0.16);
+  }
+
+  :root[data-theme='light'] .topic-notes-box {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.16);
+  }
+
+  :root[data-theme='light'] .topic-study-card {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .study-link-item {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  /* ==========================================================================
+     4. Writing, Speaking, Pronunciation Coach & Phonetics
+     (mirrors src/styles/mobile/writing-speaking.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] .stack-lg:has(#writing-progress-heading, #writing-editor-heading, #writing-history-heading, #speaking-progress-heading, #speaking-stage-heading, #speaking-history-heading) .assignment-card {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] section[aria-label='Writing analytics'] .section-pill-row {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] section[aria-labelledby='writing-editor-heading'] .topic-notes-box,
+  :root[data-theme='light'] #student-writing-response {
+    background: #F3F4EF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] section[aria-labelledby='writing-history-heading'] .assignment-card p[style*='pre-wrap'] {
+    background: #F3F4EF !important;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .ai-rubric-card {
+    background: #F3F4EF;
+    border-top-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .ai-rubric-overall {
+    background: #B8F25A;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .ai-rubric-metric,
+  :root[data-theme='light'] .ai-correction-row {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] section[aria-labelledby='speaking-stage-heading'] .filter-pill-wrap {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .spk-console-body {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .spk-wave-meta {
+    border-top-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .spk-word-popover {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] .spk-scorecard {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .spk-monument {
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] .spk-stuck-card {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] .spk-transcript-panel {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] #speaking-transcript-box {
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .spk-history-transcript,
+  :root[data-theme='light'] .spk-sidebar-row {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] [data-testid='pronunciation-coach-panel'] {
+    background: #F3F4EF !important;
+    border-color: rgba(59, 102, 0, 0.35) !important;
+  }
+
+  :root[data-theme='light'] [data-testid='pronunciation-coach-panel'] .btn-danger {
+    background: #FF8A1E;
+    color: #11140E;
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] [data-testid='pronunciation-coach-panel'] .wotd-meaning-block {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] [data-testid='pronunciation-coach-panel'] .status-banner {
+    background: #FFF0E2;
+    border-color: #D96800;
+    color: #B54A00;
+  }
+
+  :root[data-theme='light'] #pronunciation-transcript-input {
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] [data-testid='phonetics-practice-panel'] {
+    background: #F3F4EF !important;
+    border-color: rgba(59, 102, 0, 0.35) !important;
+  }
+
+  :root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-mcq-option,
+  :root[data-theme='light'] [data-testid='phonetics-practice-panel'] .battle-review-item {
+    background: #FFFFFF;
+  }
+
+  /* ==========================================================================
+     5. Live Battle, Role Play & Debates
+     (mirrors src/styles/mobile/battle-arena.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] .live-battle-view .status-banner {
+    border-color: rgba(17, 20, 14, 0.20);
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .status-banner-warn {
+    border-color: #D96800;
+    border-left-color: #D96800;
+    background: #FFF0E2;
+    color: #B54A00;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-switcher {
+    border-color: rgba(17, 20, 14, 0.16);
+    background: #E8EBE3;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-tab {
+    background: transparent;
+    background-image: none;
+    color: #50574A;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-tab:hover {
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-tab.is-active {
+    background: #B8F25A;
+    background-image: none;
+    border-color: #4C7F00;
+    color: #11140E;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-tab.is-active strong {
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-skill-panel,
+  :root[data-theme='light'] .live-battle-view .battle-mode-card,
+  :root[data-theme='light'] .live-battle-view .battle-history-panel,
+  :root[data-theme='light'] .live-battle-view .battle-review-panel,
+  :root[data-theme='light'] .live-battle-view .battle-passage-card,
+  :root[data-theme='light'] .live-battle-view .battle-question-card,
+  :root[data-theme='light'] .live-battle-view .rp-booth-card {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mode-card.is-highlight {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: #4C7F00;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-step-pill {
+    background: #E8EBE3;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-step-pill.is-lime {
+    background: #B8F25A;
+    border-color: #4C7F00;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .debate-orange-pill {
+    background: #FF8A1E;
+    border-color: #D96800;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-skill-card,
+  :root[data-theme='light'] .live-battle-view .rp-scenario-card,
+  :root[data-theme='light'] .live-battle-view .rp-role-card {
+    border-color: rgba(17, 20, 14, 0.16);
+    background: #F3F4EF;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-skill-card.is-selected,
+  :root[data-theme='light'] .live-battle-view .rp-scenario-card.is-selected,
+  :root[data-theme='light'] .live-battle-view .rp-role-card.is-selected {
+    border-color: #4C7F00;
+    background: #EBF8D3;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .debate-against-card.is-selected {
+    border-color: #D96800;
+    background: #FFF0E2;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-skill-icon {
+    background: #EBF8D3;
+    border-color: rgba(59, 102, 0, 0.45);
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-format-badge {
+    background: #FFFFFF;
+    border-color: rgba(59, 102, 0, 0.40);
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-code-input {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.24);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-waiting-card {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: rgba(59, 102, 0, 0.40);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-share-code-box {
+    background: #F3F4EF;
+    border-color: #4C7F00;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-ai-prompt-box {
+    background: #FFF0E2;
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-pulse-dot {
+    background: #3B6600;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-history-row {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-history-meta {
+    border-top-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-vs-bar {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-center-meta {
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-vs-badge {
+    background: #EBF8D3;
+    border-color: #4C7F00;
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mini-code {
+    background: #E8EBE3;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-progress-fill.is-lime {
+    background: #B8F25A;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-progress-fill.is-orange {
+    background: #FF8A1E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.18);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option.is-selected,
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option:has(input:checked) {
+    border-color: #4C7F00;
+    background: #EBF8D3;
+    background-image: none;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-option-badge {
+    background: #FFFFFF;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option.is-selected .battle-option-badge,
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option:has(input:checked) .battle-option-badge {
+    background: #B8F25A;
+    border-color: #4C7F00;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-result-hero {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: rgba(17, 20, 14, 0.16);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-result-hero.is-win {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-result-hero.is-loss {
+    background: #FFFFFF;
+    background-image: none;
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-scoreboard-final {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-review-item {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-review-item.is-correct {
+    border-left-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-review-item.is-wrong {
+    border-left-color: #D96800;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-transcript {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-bubble.is-mine {
+    background: #FFFFFF;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-bubble.is-partner {
+    background: #FFFFFF;
+    border-color: #D96800;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-listen-btn {
+    background: #E8EBE3;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-turn-composer {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.16);
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-turn-composer.is-active {
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-phrase-chip {
+    background: #FFFFFF;
+    border-color: rgba(59, 102, 0, 0.40);
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .live-battle-view .rp-textarea {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.22);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .roleplay-studio .btn-danger {
+    background: #FF8A1E;
+    border-color: #D96800;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .debate-metric-box {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .debate-metric-box strong {
+    color: #3B6600;
+  }
+
+  /* ==========================================================================
+     6. Teacher Studio, Teacher Home, Student Reports & Admin Console
+     (mirrors src/styles/mobile/teacher-admin.css)
+     ========================================================================== */
+
+  :root[data-theme='light'] #t-panel-home .bento-card,
+  :root[data-theme='light'] #t-panel-questions .bento-card,
+  :root[data-theme='light'] #t-panel-distribute .bento-card,
+  :root[data-theme='light'] #t-panel-author.bento-card,
+  :root[data-theme='light'] #t-panel-upload.bento-card,
+  :root[data-theme='light'] #t-panel-bank.bento-card,
+  :root[data-theme='light'] #t-panel-students .bento-card,
+  :root[data-theme='light'] [aria-label='Provisioning summary'] .bento-card,
+  :root[data-theme='light'] [aria-labelledby='register-institute-heading'].panel-card,
+  :root[data-theme='light'] [aria-labelledby='issue-teacher-heading'].panel-card,
+  :root[data-theme='light'] [aria-labelledby='allocate-students-heading'].panel-card,
+  :root[data-theme='light'] [aria-labelledby='directory-heading'].panel-card {
+    background: #FFFFFF;
+  }
+
+  :root[data-theme='light'] #t-panel-questions .teacher-skill-action-card {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] #t-panel-author .question-set-card,
+  :root[data-theme='light'] #t-panel-author .section-pill-row,
+  :root[data-theme='light'] #t-panel-distribute .section-pill-row {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] #t-panel-author input[type='file'],
+  :root[data-theme='light'] #t-panel-upload input[type='file'],
+  :root[data-theme='light'] #t-panel-distribute input[type='file'] {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.22);
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] #t-panel-bank .bank-clean-row {
+    border-bottom-color: rgba(17, 20, 14, 0.10);
+  }
+
+  :root[data-theme='light'] #t-panel-bank .bank-clean-row:hover {
+    background: transparent;
+  }
+
+  :root[data-theme='light'] #t-panel-bank article {
+    background: #F3F4EF !important;
+  }
+
+  :root[data-theme='light'] #t-panel-students .assigned-student-roster-btn,
+  :root[data-theme='light'] #t-panel-students .teacher-kpi-card,
+  :root[data-theme='light'] #t-panel-students .teacher-level-strip,
+  :root[data-theme='light'] #t-panel-students .teacher-topic-card,
+  :root[data-theme='light'] #t-panel-students .student-detail-nav,
+  :root[data-theme='light'] #t-panel-students .teacher-live-stat-card {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] #t-panel-students .student-assignments-btn-wrap {
+    border-top-color: rgba(17, 20, 14, 0.20);
+  }
+
+  :root[data-theme='light'] .provisioning-receipt {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .provisioning-receipt .section-pill-row {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] [aria-labelledby='directory-heading'] article {
+    background: #F3F4EF !important;
+  }
+
+  :root[data-theme='light'] [aria-labelledby='directory-heading'] .section-pill-row {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+}
+
+@media (max-width: 720px) {
+  :root[data-theme='light'] .greek-pillar-metrics {
+    background: #EAECE5;
+  }
+
+  :root[data-theme='light'] .spk-monument {
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+  }
+}
+
+@media (max-width: 480px) {
+  :root[data-theme='light'] .top-header.is-scrolled {
+    background-color: #FFFFFF;
+    border-bottom-color: rgba(59, 102, 0, 0.35);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .login-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .profile-hero {
+    background: #F3F4EF;
+    border-bottom-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .site-corner-btn {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.20);
+    color: #11140E;
+    box-shadow: none;
+  }
+
+  :root[data-theme='light'] .workspace-rail {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-hub-tab.is-active {
+    background: #B8F25A;
+    border-color: #4C7F00;
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-share-code-box {
+    background: #F3F4EF;
+    border-color: #4C7F00;
+    color: #3B6600;
+  }
+}
+
+@media (max-width: 380px) {
+  :root[data-theme='light'] .app-shell,
+  :root[data-theme='light'] .login-shell {
+    background: #F3F4EF;
+  }
+
+  :root[data-theme='light'] .q-dot.current {
+    background: #11140E;
+    border-color: #11140E;
+    color: #FFFFFF;
+  }
+
+  :root[data-theme='light'] .mcq-option-label:not(.battle-mcq-option):has(input:checked) {
+    background: #EBF8D3;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter mistakes'],
+  :root[data-theme='light'] .filter-toolbar[aria-label='Filter practice again questions'] {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option.is-selected,
+  :root[data-theme='light'] .live-battle-view .battle-mcq-option:has(input:checked) {
+    background: #EBF8D3;
+    border-color: #4C7F00;
+  }
+
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table th:first-child,
+  :root[data-theme='light'] [aria-label='Student streak leaderboard'] .data-table td:first-child {
+    border-right-color: rgba(17, 20, 14, 0.12);
+  }
+
+  :root[data-theme='light'] .idle-session-card {
+    background: #FFFFFF;
+    border-color: rgba(17, 20, 14, 0.16);
+    color: #11140E;
+    box-shadow: none;
+  }
+}
