@@ -4,6 +4,7 @@ import { computeAttemptStatuses, getSkillLabel } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import {
   formatDueDateLabel,
+  formatDurationLabel,
   formatLiveStartLabel,
   formatTimerClock,
   getLiveAssignmentWindow,
@@ -15,8 +16,11 @@ import type {
   Assignment,
   AssignmentStatusReport,
   LanguaLabState,
+  TestAttempt,
 } from '../types/domain';
-import { AssessmentsIcon, SearchIcon } from './Icons';
+import { ArrowLeftIcon, AssessmentsIcon, SearchIcon } from './Icons';
+
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export interface AssessmentsViewProps {
   state: LanguaLabState;
@@ -66,6 +70,7 @@ export function AssessmentsView({
   );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [liveGuardNotice, setLiveGuardNotice] = useState<string | null>(null);
+  const [reviewAttemptId, setReviewAttemptId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!hasLiveAssignments) return;
@@ -124,6 +129,247 @@ export function AssessmentsView({
       return true;
     });
   }, [attemptReports, normalizedQuery]);
+
+  const canReviewAssignment = (
+    assignment: Assignment | undefined,
+    attempt: TestAttempt | undefined,
+  ): boolean => {
+    if (!assignment || !attempt) return false;
+    if (!attempt.questionDetails || attempt.questionDetails.length === 0) return false;
+    if (assignment.liveSchedule) {
+      if (!assignment.resultsPublishedAt) return false;
+      const win = getLiveAssignmentWindow(assignment.liveSchedule, nowMs);
+      return win?.phase === 'ended';
+    }
+    return Boolean(assignment.dueDate) && isDueDateOverdue(assignment.dueDate, nowMs);
+  };
+
+  const latestAttemptByAssignmentId = useMemo(() => {
+    const map = new Map<string, TestAttempt>();
+    for (const att of state.attempts) {
+      if (!teacherAssignmentIds.has(att.assignmentId)) continue;
+      const prev = map.get(att.assignmentId);
+      const attMs = new Date(att.completedAt || att.startedAt).getTime();
+      const prevMs = prev ? new Date(prev.completedAt || prev.startedAt).getTime() : -1;
+      if (!prev || attMs >= prevMs) {
+        map.set(att.assignmentId, att);
+      }
+    }
+    return map;
+  }, [state.attempts, teacherAssignmentIds]);
+
+  const activeReviewAttempt = useMemo(() => {
+    if (!reviewAttemptId) return null;
+    const att = state.attempts.find((a) => a.id === reviewAttemptId) ?? null;
+    if (!att) return null;
+    const matched = teacherAssignments.find((a) => a.id === att.assignmentId);
+    return canReviewAssignment(matched, att) ? att : null;
+  }, [reviewAttemptId, state.attempts, teacherAssignments, nowMs]);
+
+  if (activeReviewAttempt) {
+    const details = activeReviewAttempt.questionDetails ?? [];
+    const scorePct = Math.round(
+      (activeReviewAttempt.correctCount / Math.max(1, activeReviewAttempt.totalQuestions)) * 100,
+    );
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className="page-header-row">
+          <div className="page-title-block">
+            <h1>Review Assignment</h1>
+            <p className="muted-copy" style={{ fontSize: '0.9rem' }}>
+              {activeReviewAttempt.assignmentTitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              playSound('click');
+              setReviewAttemptId(null);
+            }}
+          >
+            <ArrowLeftIcon size={16} />
+            <span>Back to Assignments</span>
+          </button>
+        </div>
+
+        <section
+          className="panel-card"
+          aria-label={`Assignment review for ${activeReviewAttempt.assignmentTitle}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+            }}
+          >
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              <span className="status-tag status-tag-passed">
+                Score: {activeReviewAttempt.correctCount} / {activeReviewAttempt.totalQuestions} ({scorePct}%)
+              </span>
+              <span className="status-tag status-tag-neutral">
+                Time: {formatDurationLabel(activeReviewAttempt.totalDurationMs ?? 0)}
+              </span>
+            </div>
+            <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+              Submitted {new Date(activeReviewAttempt.completedAt).toLocaleString()}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {details.map((q, idx) => {
+              const skipped = q.selectedIndex === -1;
+              return (
+                <article
+                  key={`${q.questionId}-${idx}`}
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-tile)',
+                    border: `1px solid ${
+                      q.isCorrect
+                        ? 'rgba(184, 242, 90, 0.35)'
+                        : 'rgba(255, 138, 30, 0.38)'
+                    }`,
+                    background: '#101010',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
+                  >
+                    <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                      <strong style={{ fontFamily: 'var(--font-mono)', fontSize: '0.9rem' }}>
+                        Q{idx + 1}
+                      </strong>
+                      <span className="status-tag status-tag-neutral">
+                        {getSkillLabel(q.skill)}
+                      </span>
+                      {q.topic && (
+                        <span className="meta-label">{q.topic}</span>
+                      )}
+                    </div>
+                    <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                      <span
+                        className="muted-copy"
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: '0.78rem' }}
+                      >
+                        {formatDurationLabel(q.timeSpentMs)}
+                      </span>
+                      <span
+                        className={`status-tag ${
+                          q.isCorrect ? 'status-tag-passed' : 'status-tag-blocked'
+                        }`}
+                      >
+                        {q.isCorrect ? 'Correct' : skipped ? 'Skipped' : 'Incorrect'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p style={{ margin: 0, fontWeight: 600, lineHeight: 1.45 }}>{q.prompt}</p>
+
+                  <ul
+                    style={{
+                      listStyle: 'none',
+                      margin: 0,
+                      padding: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    {q.options.map((opt, optIdx) => {
+                      const isSelected = q.selectedIndex === optIdx;
+                      const isCorrectOpt = q.correctIndex === optIdx;
+                      const borderColor = isCorrectOpt
+                        ? 'var(--accent-lime)'
+                        : isSelected
+                          ? 'var(--accent-orange)'
+                          : 'var(--border-subtle)';
+                      const bgColor = isCorrectOpt
+                        ? '#19210e'
+                        : isSelected
+                          ? '#23160b'
+                          : '#141414';
+                      return (
+                        <li
+                          key={optIdx}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-control)',
+                            border: `1px solid ${borderColor}`,
+                            background: bgColor,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '8px',
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                            <strong
+                              style={{
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.82rem',
+                                color: isCorrectOpt
+                                  ? 'var(--accent-lime-text)'
+                                  : isSelected
+                                    ? 'var(--accent-orange-text)'
+                                    : 'var(--text-muted)',
+                              }}
+                            >
+                              {OPTION_LETTERS[optIdx]}.
+                            </strong>
+                            <span>{opt}</span>
+                          </span>
+                          <span className="row-wrap" style={{ gap: '6px' }}>
+                            {isSelected && (
+                              <span
+                                className={`status-tag ${
+                                  isCorrectOpt ? 'status-tag-passed' : 'status-tag-blocked'
+                                }`}
+                              >
+                                Your Answer
+                              </span>
+                            )}
+                            {isCorrectOpt && (
+                              <span className="status-tag status-tag-passed">
+                                Correct Answer
+                              </span>
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {skipped && (
+                    <p
+                      className="muted-copy"
+                      style={{ margin: 0, fontSize: '0.82rem', color: 'var(--accent-orange-text)' }}
+                    >
+                      You did not select an option for this question.
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -197,6 +443,8 @@ export function AssessmentsView({
                 assignment.liveSchedule && !assignment.resultsPublishedAt,
               );
               const hasSubmittedLive = Boolean(isLiveResultsHidden && report?.hasAttempt);
+              const latestAttempt = latestAttemptByAssignmentId.get(assignment.id);
+              const reviewAvailable = canReviewAssignment(assignment, latestAttempt);
 
               return (
                 <article key={assignment.id} className="assignment-card scroll-reveal">
@@ -340,6 +588,18 @@ export function AssessmentsView({
                         Clear Pending Mistakes ({report.blockingMistakes})
                       </button>
                     )}
+                    {reviewAvailable && latestAttempt && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          playSound('click');
+                          setReviewAttemptId(latestAttempt.id);
+                        }}
+                      >
+                        Review Assignment
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -375,6 +635,7 @@ export function AssessmentsView({
                 const awaitingPublish = Boolean(
                   matchedAssignment?.liveSchedule && !matchedAssignment.resultsPublishedAt,
                 );
+                const reviewAvailable = canReviewAssignment(matchedAssignment, attempt);
                 return (
                 <article key={attempt.id} className="assignment-card scroll-reveal">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
@@ -403,17 +664,31 @@ export function AssessmentsView({
                         Response recorded. Results and mistakes will appear once your teacher publishes them.
                       </p>
                     ) : (
-                      <p
-                        className="muted-copy"
-                        style={{
-                          fontSize: '0.86rem',
-                          fontFamily: 'var(--font-mono)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        Score: {attempt.correctCount} / {attempt.totalQuestions} (
-                        {Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100)}%)
-                      </p>
+                      <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                        <p
+                          className="muted-copy"
+                          style={{
+                            fontSize: '0.86rem',
+                            fontFamily: 'var(--font-mono)',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          Score: {attempt.correctCount} / {attempt.totalQuestions} (
+                          {Math.round((attempt.correctCount / Math.max(1, attempt.totalQuestions)) * 100)}%)
+                        </p>
+                        {reviewAvailable && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              playSound('click');
+                              setReviewAttemptId(attempt.id);
+                            }}
+                          >
+                            Review Assignment
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </article>

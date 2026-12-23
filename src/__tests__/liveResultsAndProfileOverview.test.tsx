@@ -196,4 +196,138 @@ describe('Live assignment result publishing and student profile overview', () =>
     expect(within(dialog).getByText(/No topics match the selected skill and status filters/i)).toBeInTheDocument();
     expectNoEmDashesInUi();
   }, 15000);
+
+  it('shows Review Assignment only after a due date ends or an ended live assignment is published, displaying marked and correct options', async () => {
+    const user = userEvent.setup({ delay: null });
+    const base = createInitialState();
+    const gramQ = base.bank.find((q) => q.skill === 'grammar' && q.difficulty === 'easy')!;
+    const vocabQ = base.bank.find((q) => q.skill === 'vocabulary' && q.difficulty === 'easy')!;
+    const wrongVocabIdx = ([0, 1, 2, 3] as const).find((i) => i !== vocabQ.correctIndex)!;
+
+    const overdueAssign: Assignment = {
+      id: 'assign-overdue-review',
+      title: 'Overdue Review Check',
+      description: 'Regular assignment past due date.',
+      dueDate: '2020-01-10',
+      createdBy: 'teacher',
+      teacherId: DEMO_TEACHER_ID,
+      teacherName: 'Demo Teacher',
+      createdAt: '2020-01-01T09:00:00.000Z',
+      skills: ['grammar', 'vocabulary'],
+      preventRepeat: false,
+      sections: [
+        { sectionNumber: 1, label: 'Mixed', difficulty: 'mixed', questionCount: 2 },
+      ],
+    };
+    const futureAssign: Assignment = {
+      id: 'assign-future-no-review',
+      title: 'Future Due Check',
+      description: 'Regular assignment still before due date.',
+      dueDate: '2099-12-31',
+      createdBy: 'teacher',
+      teacherId: DEMO_TEACHER_ID,
+      teacherName: 'Demo Teacher',
+      createdAt: '2026-01-01T09:00:00.000Z',
+      skills: ['grammar'],
+      preventRepeat: false,
+      sections: [
+        { sectionNumber: 1, label: 'Grammar', difficulty: 'easy', questionCount: 1 },
+      ],
+    };
+    const endedLivePublished: Assignment = {
+      id: 'live-ended-published',
+      title: 'Published Ended Live',
+      description: 'Live quiz that ended and has published results.',
+      createdBy: 'teacher',
+      teacherId: DEMO_TEACHER_ID,
+      teacherName: 'Demo Teacher',
+      createdAt: '2020-01-01T09:00:00.000Z',
+      resultsPublishedAt: '2020-01-01T11:00:00.000Z',
+      liveSchedule: {
+        startsAt: '2020-01-01T09:00:00.000Z',
+        durationMinutes: 30,
+      },
+      skills: ['vocabulary'],
+      preventRepeat: false,
+      sections: [
+        { sectionNumber: 1, label: 'Vocab', difficulty: 'easy', questionCount: 1 },
+      ],
+    };
+
+    let next = {
+      ...base,
+      assignments: [overdueAssign, futureAssign, endedLivePublished, ...base.assignments],
+    };
+    next = recordAssessmentSubmission(next, {
+      assignmentId: overdueAssign.id,
+      assignmentTitle: overdueAssign.title,
+      startedAt: '2020-01-02T09:00:00.000Z',
+      items: [
+        { sectionNumber: 1, question: gramQ },
+        { sectionNumber: 1, question: vocabQ },
+      ],
+      answers: {
+        [gramQ.id]: gramQ.correctIndex,
+        [vocabQ.id]: wrongVocabIdx,
+      },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Demo Student' },
+    }).nextState;
+    next = recordAssessmentSubmission(next, {
+      assignmentId: futureAssign.id,
+      assignmentTitle: futureAssign.title,
+      startedAt: '2026-01-02T09:00:00.000Z',
+      items: [{ sectionNumber: 1, question: gramQ }],
+      answers: { [gramQ.id]: gramQ.correctIndex },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Demo Student' },
+    }).nextState;
+    next = recordAssessmentSubmission(next, {
+      assignmentId: endedLivePublished.id,
+      assignmentTitle: endedLivePublished.title,
+      startedAt: '2020-01-01T09:05:00.000Z',
+      items: [{ sectionNumber: 1, question: vocabQ }],
+      answers: { [vocabQ.id]: wrongVocabIdx },
+      student: { accessId: DEMO_STUDENT_ID, displayName: 'Demo Student' },
+    }).nextState;
+
+    window.localStorage.setItem('langualab:workspace:v1', JSON.stringify(next));
+
+    render(<App />);
+    await signInWithId(user, DEMO_STUDENT_ID);
+
+    const nav = screen.getByRole('navigation', { name: /Student workspace/i });
+    await user.click(within(nav).getByRole('button', { name: /^Assignments$/i }));
+
+    // Future due date assignment must NOT show Review Assignment
+    const futureCards = screen
+      .getAllByRole('heading', { name: 'Future Due Check' })
+      .map((el) => el.closest('article')!);
+    for (const card of futureCards) {
+      expect(within(card).queryByRole('button', { name: /^Review Assignment$/i })).not.toBeInTheDocument();
+    }
+
+    // Ended & published live assignment DOES show Review Assignment
+    const liveCard = screen
+      .getAllByRole('heading', { name: 'Published Ended Live' })
+      .map((el) => el.closest('article')!)[0];
+    expect(within(liveCard).getByRole('button', { name: /^Review Assignment$/i })).toBeInTheDocument();
+
+    // Overdue regular assignment opens review showing both marked and correct answers
+    const overdueCard = screen
+      .getAllByRole('heading', { name: 'Overdue Review Check' })
+      .map((el) => el.closest('article')!)[0];
+    await user.click(within(overdueCard).getByRole('button', { name: /^Review Assignment$/i }));
+
+    const reviewSection = screen.getByRole('region', { name: /Assignment review for Overdue Review Check/i });
+    expect(within(reviewSection).getByText(gramQ.prompt)).toBeInTheDocument();
+    expect(within(reviewSection).getByText(vocabQ.prompt)).toBeInTheDocument();
+    expect(within(reviewSection).getAllByText(/^Your Answer$/i)).toHaveLength(2);
+    expect(within(reviewSection).getAllByText(/^Correct Answer$/i)).toHaveLength(2);
+    expect(within(reviewSection).getByText(vocabQ.options[wrongVocabIdx])).toBeInTheDocument();
+    expect(within(reviewSection).getByText(vocabQ.options[vocabQ.correctIndex])).toBeInTheDocument();
+
+    // Can return back to Assignments list
+    await user.click(screen.getByRole('button', { name: /Back to Assignments/i }));
+    expect(screen.getByRole('heading', { name: /^Assignments$/i })).toBeInTheDocument();
+    expectNoEmDashesInUi();
+  }, 20000);
 });
