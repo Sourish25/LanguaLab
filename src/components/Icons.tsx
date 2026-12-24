@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { AllSkill } from '../types/domain';
 
 interface IconProps {
@@ -9,22 +10,82 @@ interface BrandSealProps extends IconProps {
 }
 
 export function BrandSealIcon({ size = 44 }: BrandSealProps) {
+  const uid = useId().replace(/:/g, '');
+  const maskId = `clsl-brain-mask-${uid}`;
+  const clipId = `clsl-brain-clip-${uid}`;
+  const brainOuter =
+    'M 16.0 17.9 A 3.3 3.3 0 0 1 16.9 12.8 A 3.7 3.7 0 0 1 22.4 9.7 A 3.6 3.6 0 0 1 28.0 11.1 A 3.5 3.5 0 0 1 30.6 15.9 A 3.3 3.3 0 0 1 28.4 20.8 L 23.5 21.4 C 20.9 21.7 17.7 20.8 16.0 17.9 Z';
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="2 2 44 44"
+      viewBox="0 0 48 48"
       fill="none"
       aria-hidden="true"
     >
-      <path d="M4.5 4H21V7.6H8.1V17.4H21V21H4.5V4Z" fill="var(--logo-ink, #FFFFFF)" />
-      <path d="M27 4H30.6V17.4H43.5V21H27V4Z" fill="var(--logo-lime, #B8F25A)" />
-      <circle cx="39.8" cy="7.8" r="3.6" fill="var(--logo-orange, #FF8A1E)" />
+      <defs>
+        <mask id={maskId}>
+          <rect width="48" height="48" fill="#FFFFFF" />
+          <path
+            d="M 16.0 16.9 C 18.6 15.9 21.4 16.3 23.5 17.4 C 24.4 17.9 25.3 18.0 26.2 17.8"
+            stroke="#000000"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 22.2 9.4 C 21.4 11.4 21.8 13.4 23.2 14.7"
+            stroke="#000000"
+            strokeWidth="1.45"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 17.6 12.6 C 18.3 13.7 18.7 14.6 18.7 15.7"
+            stroke="#000000"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 20.2 18.9 C 21.0 19.7 22.1 20.1 23.2 20.1"
+            stroke="#000000"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 27.6 10.2 C 25.9 12.5 25.9 15.6 27.4 17.8 L 29.0 20.0"
+            stroke="#000000"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+            fill="none"
+          />
+        </mask>
+        <clipPath id={clipId}>
+          <path d={brainOuter} />
+        </clipPath>
+      </defs>
       <path
-        d="M4.5 27H21V30.5H8.1V33.75H21V44H4.5V40.5H17.4V37.25H4.5V27Z"
-        fill="var(--logo-lime, #B8F25A)"
+        fill="var(--logo-ink, #FFFFFF)"
+        fillRule="evenodd"
+        d="M 6.0 43.2 C 6.5 38.6 10.6 36.2 17.2 35.0 L 17.6 30.8 C 15.4 29.8 13.6 27.8 12.8 25.0 C 11.4 23.4 10.4 20.5 10.4 17.2 C 10.4 10.2 15.8 4.8 23.4 4.8 C 28.6 4.8 32.8 7.5 34.4 11.8 C 34.9 13.1 35.0 14.3 34.9 15.5 L 35.0 16.6 L 37.3 21.5 C 37.5 22.0 37.2 22.6 36.6 22.7 L 35.1 22.9 L 35.1 24.1 L 35.5 24.7 L 35.0 25.5 L 35.3 26.2 C 35.2 26.6 34.9 26.9 34.5 27.0 L 34.8 28.6 C 34.9 29.9 34.0 30.9 32.6 31.1 L 27.2 31.6 L 26.9 35.2 C 33.4 36.2 37.4 38.6 38.0 43.2 Z M 13.6 17.1 C 13.6 11.9 17.7 8.1 23.2 8.1 C 27.8 8.1 31.4 11.1 31.6 15.8 C 31.7 19.2 29.5 22.2 26.3 23.4 L 23.6 24.3 C 22.1 24.8 20.5 24.8 19.0 24.3 C 15.6 23.2 13.6 20.5 13.6 17.1 Z"
       />
-      <path d="M27 27H30.6V40.4H43.5V44H27V27Z" fill="var(--logo-ink, #FFFFFF)" />
+      <g transform="translate(2.2 1.5) scale(0.88)">
+        <g mask={`url(#${maskId})`}>
+          <path fill="var(--logo-lime, #B8F25A)" d={brainOuter} />
+          <path
+            fill="var(--logo-orange, #FF8A1E)"
+            clipPath={`url(#${clipId})`}
+            d="M 27.6 9.5 L 33 9.5 L 33 20.8 L 29.0 20.2 L 26.2 15.8 L 26.2 12.0 Z"
+          />
+        </g>
+        <path
+          fill="var(--logo-lime, #B8F25A)"
+          d="M 17.6 21.5 C 17.3 22.8 18.1 23.9 19.6 23.9 C 21.2 23.9 22.7 23.3 23.2 22.1 C 21.4 22.2 19.4 22.0 17.6 21.5 Z"
+        />
+      </g>
     </svg>
   );
 }
