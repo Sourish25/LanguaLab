@@ -161,6 +161,15 @@ export function StopIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function LifeSkillsIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.2" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M15.8 8.2L13.5 13.5L8.2 15.8L10.5 10.5L15.8 8.2Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="miter" />
+    </svg>
+  );
+}
+
 export function SkillIcon({ skill, size = 18 }: { skill: AllSkill; size?: number }) {
   switch (skill) {
     case 'grammar':

@@ -696,14 +696,18 @@ export function DebateStudio({
     playSound('success');
 
     if (mode === 'peer' && room) {
+      const isFinished = nextMessages.length >= topic.rounds.length;
       const updated: DebateRoom = {
         ...room,
         messages: nextMessages.map(({ audioUrl: _omit, ...rest }) => rest),
-        status: nextMessages.length >= topic.rounds.length ? 'finished' : 'active',
+        status: isFinished ? 'finished' : 'active',
         updatedAt: Date.now(),
       };
       setRoom(updated);
       saveRoom(updated);
+      if (isFinished) {
+        window.setTimeout(() => deleteArenaCloudRoom(room.code), 15000);
+      }
     }
 
     if (nextMessages.length >= topic.rounds.length) {

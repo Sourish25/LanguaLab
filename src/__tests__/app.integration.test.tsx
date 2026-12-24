@@ -53,9 +53,9 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
     expect(screen.queryByText(/Enter your assigned Student, Teacher, or Admin ID and password\./i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Format: STU-00001-1-1/i)).not.toBeInTheDocument();
-    expect(screen.getByText('Beyond Words, Towards Excellence.')).toBeInTheDocument();
+    expect(screen.getByText('Communication and Life Skills Lab')).toBeInTheDocument();
     expect(screen.queryByText(/English Proficiency & Mistake Clearance Studio/i)).not.toBeInTheDocument();
-    expect(document.title).toBe('Sign In | LanguaLab');
+    expect(document.title).toBe('Sign In | CLSL');
     const loginBrandSvg = document.querySelector('.brand-mark svg');
     expect(loginBrandSvg).not.toBeNull();
     expect(loginBrandSvg).toHaveAttribute('aria-hidden', 'true');
@@ -110,7 +110,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
-    expect(document.title).toBe('LanguaLab | Beyond Words, Towards Excellence.');
+    expect(document.title).toBe('CLSL | Communication and Life Skills Lab');
     const workspaceLogoSvg = document.querySelector('.brand-disc svg');
     expect(workspaceLogoSvg).not.toBeNull();
     expect(workspaceLogoSvg).toHaveAttribute('aria-hidden', 'true');
@@ -131,7 +131,8 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: 'Reading' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Writing' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Speaking' })).toBeInTheDocument();
-    expect(screen.getAllByText('0%')).toHaveLength(6);
+    expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
+    expect(screen.getAllByText('0%')).toHaveLength(7);
     expect(screen.queryByRole('complementary', { name: /Home Mistake Vault/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Skill:/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reset dashboard filters/i })).not.toBeInTheDocument();
@@ -145,7 +146,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     // Sign in as authenticated Startup Admin (ADM-LANGUALAB-1) to register an institute, issue a Teacher ID, and allocate Student IDs
     await signInWithId(user, DEMO_ADMIN_ID, DEMO_ADMIN_PASSWORD);
     expect(screen.getByRole('heading', { level: 1, name: /Startup Provisioning Console/i })).toBeInTheDocument();
-    expect(document.title).toBe('Startup Provisioning Console | LanguaLab');
+    expect(document.title).toBe('Startup Provisioning Console | CLSL');
 
     await user.clear(screen.getByLabelText(/^Institute Code$/i));
     await user.type(screen.getByLabelText(/^Institute Code$/i), '00042');

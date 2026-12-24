@@ -184,7 +184,7 @@ describe('YouTube Listening Player, Optional Deadlines, Unified Skills & UI Clea
     await user.click(assignmentsNavBtn);
 
     await screen.findByRole('heading', { name: /^Assignments$/i });
-    expect(document.title).toBe('Assignments | LanguaLab');
+    expect(document.title).toBe('Assignments | CLSL');
     expect(screen.queryByText(/English Proficiency Lab \(Cohort A\)/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Skill$/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Status$/i)).not.toBeInTheDocument();

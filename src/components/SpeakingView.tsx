@@ -16,8 +16,14 @@ import {
   type LocalAsrProgressState,
   type LocalAsrStreamer,
 } from '../domain/localAsr';
+import { getPromptAuthorLabel, isDefaultClslPrompt } from '../domain/actions';
 import { computeSpeakingAnalytics } from '../domain/levels';
+import { getSkillSections, getSpeakingSection } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
+import {
+  buildSpeakingAudioExpiry,
+  saveSpeakingAudioRecording,
+} from '../domain/speakingAudioStore';
 import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
 import {
   countWords,
@@ -28,6 +34,7 @@ import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
 import { PhoneticsPracticePanel } from './PhoneticsPracticePanel';
 import { PronunciationCoachPanel } from './PronunciationCoachPanel';
+import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 const ACCENT_OPTIONS = [
   { code: 'en-US', label: 'US English' },
@@ -157,6 +164,9 @@ export interface SpeakingViewProps {
     pauseCount?: number;
     longestPauseMs?: number;
     speechLang?: string;
+    audioRecordingId?: string;
+    audioExpiresAt?: string;
+    audioMimeType?: string;
     durationMs: number;
     recognitionUsed: boolean;
     authorship?: SpeakingAttempt['authorship'];
@@ -175,6 +185,9 @@ export function SpeakingView({
   onSubmitSpeaking,
 }: SpeakingViewProps) {
   const [isPracticing, setIsPracticing] = useState(initialPracticing);
+  const [selectedSection, setSelectedSection] = useState<string | null>(
+    initialPracticing ? 'All' : null,
+  );
   const [pronunciationOpen, setPronunciationOpen] = useState(false);
   const [phoneticsOpen, setPhoneticsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
@@ -214,6 +227,7 @@ export function SpeakingView({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const recordedBlobRef = useRef<Blob | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRafRef = useRef<number | null>(null);
@@ -294,13 +308,35 @@ export function SpeakingView({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const speakingSections = useMemo(() => getSkillSections('speaking'), []);
+
+  const sectionCards = useMemo(() => {
+    const practicedIds = new Set(attempts.map((a) => a.paragraphId));
+    return speakingSections.map((sec) => {
+      const items = paragraphs.filter((p) => getSpeakingSection(p) === sec);
+      const done = items.filter((p) => practicedIds.has(p.id)).length;
+      return {
+        section: sec,
+        total: items.length,
+        done,
+        easy: items.filter((p) => (p.difficulty ?? 'easy') === 'easy').length,
+        medium: items.filter((p) => p.difficulty === 'medium').length,
+        hard: items.filter((p) => p.difficulty === 'hard').length,
+      };
+    });
+  }, [speakingSections, paragraphs, attempts]);
+
   const visibleParagraphs = useMemo(() => {
-    if (!normalizedQuery) return paragraphs;
     return paragraphs.filter((p) => {
-      const haystack = `${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''}`.toLowerCase();
+      if (selectedSection && selectedSection !== 'All' && getSpeakingSection(p) !== selectedSection) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const sec = getSpeakingSection(p);
+      const haystack = `${sec} ${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [paragraphs, normalizedQuery]);
+  }, [paragraphs, selectedSection, normalizedQuery]);
 
   const visibleAttempts = useMemo(() => {
     if (!normalizedQuery) return attempts;
@@ -841,6 +877,7 @@ export function SpeakingView({
           }
           if (audioChunksRef.current.length > 0 && typeof URL.createObjectURL === 'function') {
             const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+            recordedBlobRef.current = blob;
             const nextUrl = URL.createObjectURL(blob);
             if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
             audioUrlRef.current = nextUrl;
@@ -1048,6 +1085,19 @@ export function SpeakingView({
           })()
         : undefined;
 
+    const blobToSave = recordedBlobRef.current;
+    let audioMeta: { audioRecordingId?: string; audioExpiresAt?: string; audioMimeType?: string } = {};
+    if (blobToSave) {
+      const audioId = `saudio-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const { expiresAt } = buildSpeakingAudioExpiry();
+      audioMeta = {
+        audioRecordingId: audioId,
+        audioExpiresAt: expiresAt,
+        audioMimeType: blobToSave.type || 'audio/webm',
+      };
+      void saveSpeakingAudioRecording(audioId, blobToSave);
+    }
+
     const saved = onSubmitSpeaking({
       paragraph: selectedParagraph,
       spokenTranscript: transcript,
@@ -1056,6 +1106,7 @@ export function SpeakingView({
       pauseCount: pauseCountRef.current,
       longestPauseMs: longestPauseRef.current,
       speechLang,
+      ...audioMeta,
       durationMs: elapsedMs,
       recognitionUsed,
       ...(authorship ? { authorship } : {}),
@@ -1282,14 +1333,19 @@ export function SpeakingView({
                 <SpeakingIcon size={15} />
                 <span>{pronunciationOpen ? 'Hide Pronunciation Coach' : 'Improve Pronunciation'}</span>
               </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={paragraphs.length === 0 || liveExpired}
-                onClick={() => handleStartPractice()}
-              >
-                {liveExpired ? 'Live Window Ended' : 'Practice Speaking'}
-              </button>
+              {selectedSection && selectedSection !== 'All' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('click');
+                    setSelectedSection(null);
+                  }}
+                >
+                  <ArrowLeftIcon size={16} />
+                  <span>All Sections</span>
+                </button>
+              )}
             </>
           ) : (
             <button
@@ -1367,6 +1423,89 @@ export function SpeakingView({
               max={100}
               aria-label={`Speaking Level ${speakingAnalytics.level} completion ${speakingAnalytics.levelCompletionPercent}%`}
             />
+          </section>
+
+          <section className="panel-card scroll-reveal" aria-labelledby="speaking-sections-heading">
+            <div className="section-header-row" style={{ marginBottom: '12px' }}>
+              <div>
+                <h2 id="speaking-sections-heading">
+                  {selectedSection && selectedSection !== 'All'
+                    ? `${selectedSection} Section`
+                    : 'Choose a Speaking Section'}
+                </h2>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                  Select one of the 5 speaking sections. Recorded audio sent to teachers is saved for 3 months.
+                </p>
+              </div>
+              {selectedSection && selectedSection !== 'All' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setSelectedSection(null);
+                  }}
+                >
+                  Change Section
+                </button>
+              )}
+            </div>
+
+            <div className="skills-grid">
+              {sectionCards.map((card) => {
+                const isActive = selectedSection === card.section;
+                const pct = card.total > 0 ? Math.round((card.done / card.total) * 100) : 0;
+                return (
+                  <article
+                    key={card.section}
+                    className="skill-card"
+                    style={isActive ? { borderColor: 'var(--accent-lime)' } : undefined}
+                  >
+                    <div className="skill-card-head">
+                      <div className="skill-identity">
+                        <div className="skill-icon-box">
+                          <SpeakingIcon size={18} />
+                        </div>
+                        <div>
+                          <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{card.section}</h3>
+                          <span className="skill-format-tag">
+                            {card.total} Prompt{card.total === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="skill-level-readout">
+                        <span className="level-fraction">{pct}%</span>
+                        <span className="level-tier-label">{card.done}/{card.total}</span>
+                      </div>
+                    </div>
+                    <div className="row-wrap" style={{ gap: '6px', fontSize: '0.76rem' }}>
+                      <span className="status-tag status-tag-neutral">Easy {card.easy}</span>
+                      <span className="status-tag status-tag-neutral">Med {card.medium}</span>
+                      <span className="status-tag status-tag-neutral">Hard {card.hard}</span>
+                    </div>
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                        disabled={card.total === 0}
+                        onClick={() => {
+                          playSound('click');
+                          setSelectedSection(card.section);
+                          const first = paragraphs.find((p) => getSpeakingSection(p) === card.section);
+                          if (first) setSelectedId(first.id);
+                        }}
+                      >
+                        {card.total === 0
+                          ? 'No Prompts Yet'
+                          : isActive
+                            ? 'Selected'
+                            : `Select ${card.section}`}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </section>
 
           <section className="bento-charts-grid" aria-label="Speaking analytics">
@@ -1576,7 +1715,15 @@ export function SpeakingView({
                     return (
                       <li key={p.id} className="topic-clean-row">
                         <div className="topic-clean-head">
-                          <strong className="topic-clean-name">{p.title}</strong>
+                          <div className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                            <span
+                              className={`status-tag ${isDefaultClslPrompt(p) ? 'status-tag-neutral' : 'status-tag-passed'}`}
+                              style={{ fontSize: '0.7rem' }}
+                            >
+                              {getPromptAuthorLabel(p)}
+                            </span>
+                            <strong className="topic-clean-name">{p.title}</strong>
+                          </div>
                           {lastScore !== null && lastScore !== undefined && (
                             <span className={`topic-clean-pct ${lastScore >= 80 ? 'is-done' : ''}`}>
                               {lastScore}%
@@ -1596,10 +1743,13 @@ export function SpeakingView({
                           <button
                             type="button"
                             className="topic-clean-btn"
-                            disabled={liveExpired}
-                            onClick={() => handleStartPractice(p.id)}
+                            disabled={liveExpired || (!selectedSection && !initialPracticing)}
+                            onClick={() => {
+                              if (!selectedSection) setSelectedSection(getSpeakingSection(p));
+                              handleStartPractice(p.id);
+                            }}
                           >
-                            Practice Passage
+                            {!selectedSection && !initialPracticing ? 'Select Section Above' : 'Practice Passage'}
                           </button>
                         </div>
                       </li>
@@ -2196,12 +2346,19 @@ export function SpeakingView({
                     )}
 
                     {lastSaved && lastSaved.paragraphId === selectedParagraph.id && (
-                      <div role="status" className="alert-inline-pass">
-                        Saved speaking practice for "{lastSaved.title}" ({formatDurationLabel(lastSaved.durationMs)}
-                        {lastSaved.accuracyPercent !== null ? `, ${lastSaved.accuracyPercent}% word match` : ''}
-                        {lastSaved.pronunciationScore !== null && lastSaved.pronunciationScore !== undefined
-                          ? `, ${lastSaved.pronunciationScore} pronunciation score`
-                          : ''}).
+                      <div className="stack-sm">
+                        <div role="status" className="alert-inline-pass">
+                          Saved speaking practice for "{lastSaved.title}" ({formatDurationLabel(lastSaved.durationMs)}
+                          {lastSaved.accuracyPercent !== null ? `, ${lastSaved.accuracyPercent}% word match` : ''}
+                          {lastSaved.pronunciationScore !== null && lastSaved.pronunciationScore !== undefined
+                            ? `, ${lastSaved.pronunciationScore} pronunciation score`
+                            : ''}).
+                        </div>
+                        <SpeakingAudioPlayer
+                          audioRecordingId={lastSaved.audioRecordingId}
+                          audioExpiresAt={lastSaved.audioExpiresAt}
+                          label="Sent to teacher"
+                        />
                       </div>
                     )}
                   </div>

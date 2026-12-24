@@ -1,8 +1,11 @@
 import { useMemo } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
+import { getQuestionAuthorLabel, isDefaultClslQuestion } from '../domain/actions';
 import { computeSkillDetailAnalytics } from '../domain/levels';
+import { getSkillSections, hasStructuredSections } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
+import { getQuestionTopic, topicKey } from '../domain/topics';
 import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
 import { WordOfTheDayCard } from './WordOfTheDayCard';
@@ -22,6 +25,7 @@ export interface SkillDetailViewProps {
   onStartProgressivePractice: (skill: ActiveSkill) => void;
   onStartSkillMistakeClearance: () => void;
   onPracticeTopic: (topic: string) => void;
+  onPracticeTeacherQuestions?: (skill: ActiveSkill) => void;
 }
 
 export function SkillDetailView({
@@ -33,6 +37,7 @@ export function SkillDetailView({
   onStartProgressivePractice,
   onStartSkillMistakeClearance,
   onPracticeTopic,
+  onPracticeTeacherQuestions,
 }: SkillDetailViewProps) {
   const detail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -58,6 +63,70 @@ export function SkillDetailView({
     }
     return map;
   }, [skillDeadlines]);
+
+  const isStructured = hasStructuredSections(skill);
+  const canonicalSections = useMemo(() => getSkillSections(skill), [skill]);
+
+  const teacherOnlyQuestions = useMemo(
+    () => state.bank.filter((q) => q.skill === skill && !isDefaultClslQuestion(q)),
+    [state.bank, skill],
+  );
+  const teacherAuthorName = teacherOnlyQuestions[0]
+    ? getQuestionAuthorLabel(teacherOnlyQuestions[0])
+    : 'Your Teacher';
+
+  const sectionCards = useMemo(() => {
+    if (!isStructured) return [];
+    const skillQuestions = state.bank.filter((q) => q.skill === skill);
+    const seenSet = new Set(state.seenQuestionIds);
+    const unresolvedSet = new Set(
+      state.mistakes.filter((m) => m.skill === skill && !m.clearedAt).map((m) => m.questionId),
+    );
+    const breakdownMap = new Map(
+      detail.topicBreakdowns.map((tb) => [topicKey(tb.topic), tb]),
+    );
+    return canonicalSections.map((sectionName) => {
+      const key = topicKey(sectionName);
+      const matchingQs = skillQuestions.filter((q) => topicKey(getQuestionTopic(q)) === key);
+      const countDiff = (diff: Difficulty) => {
+        const list = matchingQs.filter((q) => q.difficulty === diff);
+        const done = list.filter((q) => seenSet.has(q.id) && !unresolvedSet.has(q.id)).length;
+        return { total: list.length, done };
+      };
+      const easy = countDiff('easy');
+      const medium = countDiff('medium');
+      const hard = countDiff('hard');
+      const tb = breakdownMap.get(key);
+      const unlockedTotal = tb?.unlockedTotal ?? 0;
+      const unlockedCompleted = tb?.unlockedCompleted ?? 0;
+      const total = matchingQs.length;
+      const completed = easy.done + medium.done + hard.done;
+      const completionPercent =
+        unlockedTotal > 0
+          ? Math.round((unlockedCompleted / unlockedTotal) * 100)
+          : total > 0
+            ? Math.round((completed / total) * 100)
+            : 0;
+      return {
+        sectionName,
+        total,
+        completed,
+        unlockedTotal,
+        unlockedCompleted,
+        completionPercent,
+        accuracyPercent: tb?.unlockedAccuracyPercent ?? tb?.accuracyPercent ?? null,
+        unresolvedMistakes: tb?.unresolvedMistakes ?? 0,
+        easy,
+        medium,
+        hard,
+      };
+    });
+  }, [isStructured, canonicalSections, state.bank, state.seenQuestionIds, state.mistakes, skill, detail.topicBreakdowns]);
+
+  const visibleSectionCards = useMemo(() => {
+    if (!normalizedQuery) return sectionCards;
+    return sectionCards.filter((s) => s.sectionName.toLowerCase().includes(normalizedQuery));
+  }, [sectionCards, normalizedQuery]);
 
   const unlockedTopics = useMemo(
     () => detail.topicBreakdowns.filter((t) => t.unlockedTotal > 0),
@@ -162,19 +231,21 @@ export function SkillDetailView({
               <span>Clear {detail.unresolvedMistakes} Mistake{detail.unresolvedMistakes === 1 ? '' : 's'}</span>
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={detail.totalCount === 0}
-            onClick={() => {
-              playSound('start');
-              onStartProgressivePractice(skill);
-            }}
-          >
-            {detail.activeTier
-              ? `Practice ${detail.label}`
-              : `Review ${detail.label}`}
-          </button>
+          {!isStructured && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={detail.totalCount === 0}
+              onClick={() => {
+                playSound('start');
+                onStartProgressivePractice(skill);
+              }}
+            >
+              {detail.activeTier
+                ? `Practice ${detail.label}`
+                : `Review ${detail.label}`}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
@@ -190,6 +261,136 @@ export function SkillDetailView({
       </div>
 
       {skill === 'vocabulary' && <WordOfTheDayCard />}
+
+      {teacherOnlyQuestions.length > 0 && onPracticeTeacherQuestions && (
+        <section
+          className="panel-card panel-card-emphasis scroll-reveal"
+          aria-label={`Questions set by ${teacherAuthorName}`}
+        >
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <span className="status-tag status-tag-passed" style={{ marginBottom: '6px' }}>
+                {teacherAuthorName}
+              </span>
+              <h2 style={{ fontSize: '1.15rem', margin: 0 }}>
+                Questions Set by {teacherAuthorName} ({teacherOnlyQuestions.length})
+              </h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Attempt the {detail.label} questions added specifically by your teacher.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                playSound('start');
+                onPracticeTeacherQuestions(skill);
+              }}
+            >
+              Practice {teacherAuthorName}&apos;s Questions
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isStructured && (
+        <section className="panel-card scroll-reveal" aria-labelledby="skill-sections-heading">
+          <div className="section-header-row" style={{ marginBottom: '12px' }}>
+            <div>
+              <h2 id="skill-sections-heading">Choose a {detail.label} Section</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Select a section below to practice Easy, Medium, and Hard questions inside {detail.label}.
+              </p>
+            </div>
+            <span className="meta-label">
+              {visibleSectionCards.length} {visibleSectionCards.length === 1 ? 'Section' : 'Sections'}
+            </span>
+          </div>
+
+          {visibleSectionCards.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Sections Match Search</h3>
+              <p className="muted-copy">
+                Clear your search filter to view all {detail.label} sections.
+              </p>
+            </div>
+          ) : (
+            <div className="skills-grid">
+              {visibleSectionCards.map((sec) => {
+                const isDone = sec.total > 0 && sec.completed >= sec.total;
+                const canPractice = sec.unlockedTotal > 0;
+                return (
+                  <article key={sec.sectionName} className="skill-card">
+                    <div className="skill-card-head">
+                      <div className="skill-identity">
+                        <div className="skill-icon-box">
+                          <SkillIcon skill={skill} size={18} />
+                        </div>
+                        <div>
+                          <h3 style={{ fontSize: '1.04rem', margin: 0 }}>{sec.sectionName}</h3>
+                          <span className="skill-format-tag">
+                            {sec.total} Question{sec.total === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="skill-level-readout">
+                        <span className={`level-fraction ${isDone ? 'is-done' : ''}`}>
+                          {sec.completionPercent}%
+                        </span>
+                        <span className="level-tier-label">
+                          {sec.completed}/{sec.total}
+                        </span>
+                      </div>
+                    </div>
+
+                    <progress
+                      className="skill-progress-bar"
+                      value={sec.completionPercent}
+                      max={100}
+                      aria-label={`${sec.sectionName} completion ${sec.completionPercent}%`}
+                    />
+
+                    <div className="row-wrap" style={{ gap: '6px', fontSize: '0.78rem' }}>
+                      <span className="status-tag status-tag-neutral">
+                        Easy {sec.easy.done}/{sec.easy.total}
+                      </span>
+                      <span className="status-tag status-tag-neutral">
+                        Med {sec.medium.done}/{sec.medium.total}
+                      </span>
+                      <span className="status-tag status-tag-neutral">
+                        Hard {sec.hard.done}/{sec.hard.total}
+                      </span>
+                    </div>
+
+                    <p className={`skill-status-note ${sec.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
+                      Accuracy: {sec.accuracyPercent !== null ? `${sec.accuracyPercent}%` : 'Not attempted'}
+                      {sec.unresolvedMistakes > 0 ? ` · ${sec.unresolvedMistakes} pending` : ''}
+                    </p>
+
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={!canPractice}
+                        onClick={() => {
+                          playSound('start');
+                          onPracticeTopic(sec.sectionName);
+                        }}
+                      >
+                        {sec.total === 0
+                          ? 'No Questions Yet'
+                          : canPractice
+                            ? `Practice ${sec.sectionName}`
+                            : 'Locked (Clear Lower Level)'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
@@ -543,6 +744,7 @@ export function SkillDetailView({
           </article>
         </div>
 
+        {!isStructured && (
         <article className="bento-card bento-card-tall scroll-reveal">
           <div className="bento-card-head">
             <h2 className="bento-card-title">Topic Breakdown</h2>
@@ -609,6 +811,7 @@ export function SkillDetailView({
             </ul>
           )}
         </article>
+        )}
       </section>
     </div>
   );

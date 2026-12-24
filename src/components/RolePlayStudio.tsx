@@ -691,14 +691,18 @@ export function RolePlayStudio({
     playSound('success');
 
     if (mode === 'peer' && room) {
+      const isFinished = nextMessages.length >= scenario.turns.length;
       const updated: RolePlayRoom = {
         ...room,
         messages: nextMessages.map(({ audioUrl: _omit, ...rest }) => rest),
-        status: nextMessages.length >= scenario.turns.length ? 'finished' : 'active',
+        status: isFinished ? 'finished' : 'active',
         updatedAt: Date.now(),
       };
       setRoom(updated);
       saveRoom(updated);
+      if (isFinished) {
+        window.setTimeout(() => deleteArenaCloudRoom(room.code), 15000);
+      }
     }
 
     if (nextMessages.length >= scenario.turns.length) {

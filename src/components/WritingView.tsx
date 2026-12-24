@@ -6,7 +6,9 @@ import {
   isClipboardLikeInsertion,
   isJsdomEnvironment,
 } from '../domain/antiAi';
+import { getPromptAuthorLabel, isDefaultClslPrompt } from '../domain/actions';
 import { computeWritingAnalytics } from '../domain/levels';
+import { getSkillSections, getWritingSection } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
 import { checkWritingWordLimit, countWords, validateWritingSubmission } from '../domain/writingSpeaking';
@@ -62,6 +64,9 @@ export function WritingView({
   onSubmitWriting,
 }: WritingViewProps) {
   const [isPracticing, setIsPracticing] = useState(initialPracticing);
+  const [selectedSection, setSelectedSection] = useState<string | null>(
+    initialPracticing ? 'All' : null,
+  );
   const [selectedPromptId, setSelectedPromptId] = useState<string>(() => prompts[0]?.id ?? '');
   const [draftText, setDraftText] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -97,13 +102,35 @@ export function WritingView({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const writingSections = useMemo(() => getSkillSections('writing'), []);
+
+  const sectionCards = useMemo(() => {
+    const submittedPromptIds = new Set(submissions.map((s) => s.promptId));
+    return writingSections.map((sec) => {
+      const items = prompts.filter((p) => getWritingSection(p) === sec);
+      const done = items.filter((p) => submittedPromptIds.has(p.id)).length;
+      return {
+        section: sec,
+        total: items.length,
+        done,
+        easy: items.filter((p) => (p.difficulty ?? 'easy') === 'easy').length,
+        medium: items.filter((p) => p.difficulty === 'medium').length,
+        hard: items.filter((p) => p.difficulty === 'hard').length,
+      };
+    });
+  }, [writingSections, prompts, submissions]);
+
   const visiblePrompts = useMemo(() => {
-    if (!normalizedQuery) return prompts;
     return prompts.filter((p) => {
-      const haystack = `${p.topic} ${p.instructions} ${p.teacherName ?? ''}`.toLowerCase();
+      if (selectedSection && selectedSection !== 'All' && getWritingSection(p) !== selectedSection) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const sec = getWritingSection(p);
+      const haystack = `${sec} ${p.topic} ${p.instructions} ${p.teacherName ?? ''}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [prompts, normalizedQuery]);
+  }, [prompts, selectedSection, normalizedQuery]);
 
   const visibleSubmissions = useMemo(() => {
     if (!normalizedQuery) return submissions;
@@ -475,14 +502,19 @@ export function WritingView({
             </span>
           )}
           {!isPracticing ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={prompts.length === 0 || liveExpired}
-              onClick={() => handleStartPractice()}
-            >
-              {liveExpired ? 'Live Window Ended' : 'Practice Writing'}
-            </button>
+            selectedSection && selectedSection !== 'All' ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  playSound('click');
+                  setSelectedSection(null);
+                }}
+              >
+                <ArrowLeftIcon size={16} />
+                <span>All Sections</span>
+              </button>
+            ) : null
           ) : (
             <button
               type="button"
@@ -551,6 +583,89 @@ export function WritingView({
           max={100}
           aria-label={`Writing Level ${writingAnalytics.level} completion ${writingAnalytics.levelCompletionPercent}%`}
         />
+      </section>
+
+      <section className="panel-card scroll-reveal" aria-labelledby="writing-sections-heading">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 id="writing-sections-heading">
+              {selectedSection && selectedSection !== 'All'
+                ? `${selectedSection} Section`
+                : 'Choose a Writing Section'}
+            </h2>
+            <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+              Select one of the 6 writing sections to browse Easy, Medium, and Hard prompts.
+            </p>
+          </div>
+          {selectedSection && selectedSection !== 'All' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setSelectedSection(null);
+              }}
+            >
+              Change Section
+            </button>
+          )}
+        </div>
+
+        <div className="skills-grid">
+          {sectionCards.map((card) => {
+            const isActive = selectedSection === card.section;
+            const pct = card.total > 0 ? Math.round((card.done / card.total) * 100) : 0;
+            return (
+              <article
+                key={card.section}
+                className="skill-card"
+                style={isActive ? { borderColor: 'var(--accent-lime)' } : undefined}
+              >
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <WritingIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{card.section}</h3>
+                      <span className="skill-format-tag">
+                        {card.total} Prompt{card.total === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="skill-level-readout">
+                    <span className="level-fraction">{pct}%</span>
+                    <span className="level-tier-label">{card.done}/{card.total}</span>
+                  </div>
+                </div>
+                <div className="row-wrap" style={{ gap: '6px', fontSize: '0.76rem' }}>
+                  <span className="status-tag status-tag-neutral">Easy {card.easy}</span>
+                  <span className="status-tag status-tag-neutral">Med {card.medium}</span>
+                  <span className="status-tag status-tag-neutral">Hard {card.hard}</span>
+                </div>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                    disabled={card.total === 0}
+                    onClick={() => {
+                      playSound('click');
+                      setSelectedSection(card.section);
+                      const first = prompts.find((p) => getWritingSection(p) === card.section);
+                      if (first) setSelectedPromptId(first.id);
+                    }}
+                  >
+                    {card.total === 0
+                      ? 'No Prompts Yet'
+                      : isActive
+                        ? 'Selected'
+                        : `Select ${card.section}`}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </section>
 
       <section className="bento-charts-grid" aria-label="Writing analytics">
@@ -772,7 +887,15 @@ export function WritingView({
                     style={{ flexDirection: 'column', alignItems: 'stretch', padding: '12px' }}
                   >
                     <div className="row-between">
-                      <strong>{prompt.topic}</strong>
+                      <div className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                        <span
+                          className={`status-tag ${isDefaultClslPrompt(prompt) ? 'status-tag-neutral' : 'status-tag-passed'}`}
+                          style={{ fontSize: '0.7rem' }}
+                        >
+                          {getPromptAuthorLabel(prompt)}
+                        </span>
+                        <strong>{prompt.topic}</strong>
+                      </div>
                       {(latestSub?.teacherFeedback || count > 0) && (
                         <span
                           className={`status-tag ${
@@ -792,10 +915,13 @@ export function WritingView({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        disabled={liveExpired}
-                        onClick={() => handleStartPractice(prompt.id)}
+                        disabled={liveExpired || (!selectedSection && !initialPracticing)}
+                        onClick={() => {
+                          if (!selectedSection) setSelectedSection(getWritingSection(prompt));
+                          handleStartPractice(prompt.id);
+                        }}
                       >
-                        Write Essay
+                        {!selectedSection && !initialPracticing ? 'Select Section Above' : 'Write Response'}
                       </button>
                     </div>
                   </li>

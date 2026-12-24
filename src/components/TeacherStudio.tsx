@@ -4,9 +4,13 @@ import {
   getStudentsForTeacher,
   normalizeAccessId,
 } from '../domain/accessIds';
-import type {
-  SendTeacherAnnouncementPayload,
-  SendTeacherMessagePayload,
+import {
+  getPromptAuthorLabel,
+  getQuestionAuthorLabel,
+  isDefaultClslPrompt,
+  isDefaultClslQuestion,
+  type SendTeacherAnnouncementPayload,
+  type SendTeacherMessagePayload,
 } from '../domain/actions';
 import {
   exportQuestionsToJson,
@@ -15,6 +19,7 @@ import {
   type ImportParseResult,
 } from '../domain/importer';
 import { ACTIVE_SKILLS, ALL_SKILLS, getSkillLabel, SKILL_META } from '../domain/levels';
+import { getSkillSections, hasStructuredSections, resolveCanonicalSection } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import {
   dedupeStudyLinks,
@@ -65,6 +70,7 @@ import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 
 export interface TeacherStudioProps {
+  mode?: 'teacher' | 'admin';
   state: LanguaLabState;
   session: UserSession;
   avatarsByAccessId?: Record<string, string>;
@@ -168,6 +174,7 @@ const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> 
 };
 
 export function TeacherStudio({
+  mode = 'teacher',
   state,
   session,
   avatarsByAccessId,
@@ -196,6 +203,7 @@ export function TeacherStudio({
   onRemoveTeacherMessage,
   onResetStudentPassword,
 }: TeacherStudioProps) {
+  const isAdminMode = mode === 'admin';
   const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'seed' | 'teacher'>('all');
@@ -290,6 +298,7 @@ export function TeacherStudio({
   const uploadRequestSeqRef = useRef(0);
   const prevTabRef = useRef<TeacherTab>(activeTab);
 
+  const [writingSection, setWritingSection] = useState('');
   const [writingTopic, setWritingTopic] = useState('');
   const [writingInstructions, setWritingInstructions] = useState('');
   const [writingDifficulty, setWritingDifficulty] = useState<Difficulty>('medium');
@@ -300,6 +309,7 @@ export function TeacherStudio({
   const [writingReviewNotice, setWritingReviewNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [deleteWritingTarget, setDeleteWritingTarget] = useState<WritingPrompt | null>(null);
 
+  const [speakingSection, setSpeakingSection] = useState('');
   const [speakingTitle, setSpeakingTitle] = useState('');
   const [speakingTopic, setSpeakingTopic] = useState('');
   const [speakingDifficulty, setSpeakingDifficulty] = useState<Difficulty>('medium');
@@ -409,7 +419,15 @@ export function TeacherStudio({
 
   const filteredBank = useMemo(() => {
     if (skillFilter === 'writing' || skillFilter === 'speaking') return [];
+    const normTeacher = normalizeAccessId(currentTeacherId);
     return state.bank.filter((q) => {
+      if (isAdminMode) {
+        if (!isDefaultClslQuestion(q)) return false;
+      } else {
+        // Teachers only see questions they authored themselves (never global CLSL defaults or other teachers' questions).
+        if (q.source !== 'teacher') return false;
+        if (q.teacherId && normalizeAccessId(q.teacherId) !== normTeacher) return false;
+      }
       if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
       if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
       if (sourceFilter !== 'all' && q.source !== sourceFilter) return false;
@@ -419,6 +437,7 @@ export function TeacherStudio({
           q.skill,
           q.difficulty,
           getQuestionTopic(q),
+          getQuestionAuthorLabel(q),
           q.studyNote ?? '',
           q.source,
           q.explanation,
@@ -433,7 +452,7 @@ export function TeacherStudio({
       }
       return true;
     });
-  }, [state.bank, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.bank, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredAssignments = useMemo(() => {
     const normTeacher = normalizeAccessId(currentTeacherId);
@@ -491,13 +510,20 @@ export function TeacherStudio({
       setPassageTopic('');
       setPassageText('');
     }
+    if (!isEditing) {
+      setQTopic('');
+    }
   };
 
   const handleStartEditQuestion = (question: Question) => {
     setEditingQuestionId(question.id);
     setAuthorSkill(question.skill);
     setQDifficulty(question.difficulty);
-    setQTopic(question.topic ?? question.passage?.topic ?? '');
+    setQTopic(
+      hasStructuredSections(question.skill)
+        ? resolveCanonicalSection(question.skill, question.topic ?? question.passage?.topic ?? '')
+        : (question.topic ?? question.passage?.topic ?? ''),
+    );
     setQStudyNote(question.studyNote ?? '');
     const firstYtLink = question.topicLinks?.find((l) => l.kind === 'youtube');
     const firstArtLink = question.topicLinks?.find((l) => l.kind === 'article');
@@ -714,7 +740,10 @@ export function TeacherStudio({
       options: [opts[0], opts[1], opts[2], opts[3]],
       correctIndex: amCorrectIdx,
       explanation: amExplanation.trim() || 'Review the question and options carefully.',
-      source: 'teacher',
+      source: isAdminMode ? 'seed' : 'teacher',
+      ...(isAdminMode
+        ? { teacherName: 'CLSL' }
+        : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
       createdAt: new Date().toISOString(),
       ...(ytPayload ? { youtube: ytPayload } : {}),
       ...readingFields,
@@ -857,9 +886,16 @@ export function TeacherStudio({
     }
 
     const cleanTopic =
-      normalizeTopicName(qTopic) ||
-      (qSkill === 'reading' ? normalizeTopicName(passageTopic) : '') ||
-      SKILL_META[qSkill].label;
+      hasStructuredSections(qSkill)
+        ? resolveCanonicalSection(qSkill, qTopic)
+        : normalizeTopicName(qTopic) || SKILL_META[qSkill].label;
+    if (hasStructuredSections(qSkill) && !getSkillSections(qSkill).includes(cleanTopic)) {
+      setAuthorFeedback({
+        ok: false,
+        text: `Select a required ${ALL_SKILL_DESCRIPTIONS[qSkill].label} section before saving this question.`,
+      });
+      return;
+    }
     const cleanStudyNote = normalizeTopicName(qStudyNote);
     const dedupedExtraLinks = dedupeStudyLinks(extraLinks);
 
@@ -947,7 +983,10 @@ export function TeacherStudio({
       explanation: qExplanation.trim() || 'Review the core concept covered by this question.',
       ...(cleanStudyNote ? { studyNote: cleanStudyNote } : {}),
       ...(dedupedExtraLinks.length > 0 ? { topicLinks: dedupedExtraLinks } : {}),
-      source: 'teacher',
+      source: isAdminMode ? 'seed' : 'teacher',
+      ...(isAdminMode
+        ? { teacherName: 'CLSL' }
+        : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
       createdAt: new Date().toISOString(),
       ...(youtubePayload ? { youtube: youtubePayload } : {}),
       ...(readingPayload ? readingPayload : {}),
@@ -1133,7 +1172,10 @@ export function TeacherStudio({
         explanation: draft.explanation.trim() || `Review the core rules for ${cleanTopic}.`,
         ...(cleanNotes ? { studyNote: cleanNotes } : {}),
         ...(links.length > 0 ? { topicLinks: links.map((l) => ({ ...l })) } : {}),
-        source: 'teacher',
+        source: isAdminMode ? 'seed' : 'teacher',
+        ...(isAdminMode
+          ? { teacherName: 'CLSL' }
+          : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
         createdAt: now,
         youtube: {
           url: primaryYtParsed.watchUrl,
@@ -1227,8 +1269,22 @@ export function TeacherStudio({
       });
       setUploadDoneMsg(`Attached ${count} valid question(s) to this assignment.`);
     } else {
-      onAddQuestions(uploadPreview.validQuestions);
-      setUploadDoneMsg(`Imported ${count} valid question(s) into the LanguaLab bank.`);
+      const tagged = uploadPreview.validQuestions.map((q) =>
+        isAdminMode
+          ? { ...q, source: 'seed' as const, teacherId: undefined, teacherName: 'CLSL' }
+          : {
+              ...q,
+              source: 'teacher' as const,
+              teacherId: normalizeAccessId(currentTeacherId),
+              teacherName: session.displayName,
+            },
+      );
+      onAddQuestions(tagged);
+      setUploadDoneMsg(
+        isAdminMode
+          ? `Imported ${count} default CLSL question(s) visible to all students.`
+          : `Imported ${count} valid question(s) for your students.`,
+      );
     }
     setUploadError(null);
     setUploadPreview(null);
@@ -1457,6 +1513,11 @@ export function TeacherStudio({
   const handlePublishWritingPrompt = (event: React.FormEvent) => {
     event.preventDefault();
     setWritingFeedbackMsg(null);
+    const cleanSection = resolveCanonicalSection('writing', writingSection);
+    if (!getSkillSections('writing').includes(cleanSection)) {
+      setWritingFeedbackMsg({ ok: false, text: 'Select a Writing section before publishing.' });
+      return;
+    }
     const cleanTopic = writingTopic.trim();
     const cleanInstructions = writingInstructions.trim();
     if (cleanTopic.length < 3) {
@@ -1492,18 +1553,21 @@ export function TeacherStudio({
 
     const prompt: WritingPrompt = {
       id: `write-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      section: cleanSection,
       topic: cleanTopic,
       instructions: cleanInstructions,
       difficulty: writingDifficulty,
       minWords: minVal,
       maxWords: maxVal,
-      createdBy: 'teacher',
-      teacherId: session.accessId ?? DEMO_TEACHER_ID,
-      teacherName: session.displayName,
+      createdBy: isAdminMode ? 'curriculum' : 'teacher',
+      ...(isAdminMode
+        ? { teacherName: 'CLSL' }
+        : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
       createdAt: new Date().toISOString(),
     };
     onAddWritingPrompt(prompt);
     playSound('success');
+    setWritingSection('');
     setWritingTopic('');
     setWritingInstructions('');
     setWritingFeedbackMsg({
@@ -1515,8 +1579,13 @@ export function TeacherStudio({
   const handlePublishSpeakingParagraph = (event: React.FormEvent) => {
     event.preventDefault();
     setSpeakingFeedbackMsg(null);
+    const cleanSection = resolveCanonicalSection('speaking', speakingSection);
+    if (!getSkillSections('speaking').includes(cleanSection)) {
+      setSpeakingFeedbackMsg({ ok: false, text: 'Select a Speaking section before publishing.' });
+      return;
+    }
     const cleanTitle = speakingTitle.trim();
-    const cleanTopic = speakingTopic.trim() || 'Read-Aloud Practice';
+    const cleanTopic = speakingTopic.trim() || cleanSection;
     const cleanParagraph = speakingParagraphText.trim();
     if (cleanTitle.length < 3) {
       setSpeakingFeedbackMsg({ ok: false, text: 'Enter a paragraph title (at least 3 characters).' });
@@ -1532,18 +1601,21 @@ export function TeacherStudio({
 
     const paragraph: SpeakingParagraph = {
       id: `speak-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      section: cleanSection,
       title: cleanTitle,
       topic: cleanTopic,
       paragraph: cleanParagraph,
       difficulty: speakingDifficulty,
       ...(speakingCueNote.trim() ? { cueNote: speakingCueNote.trim() } : {}),
-      createdBy: 'teacher',
-      teacherId: session.accessId ?? DEMO_TEACHER_ID,
-      teacherName: session.displayName,
+      createdBy: isAdminMode ? 'curriculum' : 'teacher',
+      ...(isAdminMode
+        ? { teacherName: 'CLSL' }
+        : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
       createdAt: new Date().toISOString(),
     };
     onAddSpeakingParagraph(paragraph);
     playSound('success');
+    setSpeakingSection('');
     setSpeakingTitle('');
     setSpeakingTopic('');
     setSpeakingParagraphText('');
@@ -1556,18 +1628,25 @@ export function TeacherStudio({
 
   const filteredWritingPrompts = useMemo(() => {
     if (skillFilter !== 'all' && skillFilter !== 'writing') return [];
+    const normTeacher = normalizeAccessId(currentTeacherId);
     return (state.writingPrompts ?? []).filter((p) => {
+      if (isAdminMode) {
+        if (!isDefaultClslPrompt(p)) return false;
+      } else {
+        if (p.createdBy !== 'teacher') return false;
+        if (p.teacherId && normalizeAccessId(p.teacherId) !== normTeacher) return false;
+      }
       const effDiff: Difficulty = p.difficulty ?? 'medium';
       const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
       if (difficultyFilter !== 'all' && effDiff !== difficultyFilter) return false;
       if (sourceFilter !== 'all' && effSrc !== sourceFilter) return false;
       if (normalizedQuery) {
-        const haystack = `${p.topic} ${p.instructions} ${p.teacherName ?? ''} writing ${effDiff}`.toLowerCase();
+        const haystack = `${p.topic} ${p.instructions} ${getPromptAuthorLabel(p)} writing ${effDiff}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [state.writingPrompts, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.writingPrompts, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredWritingSubmissions = useMemo(() => {
     const list = (state.writingSubmissions ?? []).filter(
@@ -1581,18 +1660,25 @@ export function TeacherStudio({
 
   const filteredSpeakingParagraphs = useMemo(() => {
     if (skillFilter !== 'all' && skillFilter !== 'speaking') return [];
+    const normTeacher = normalizeAccessId(currentTeacherId);
     return (state.speakingParagraphs ?? []).filter((p) => {
+      if (isAdminMode) {
+        if (!isDefaultClslPrompt(p)) return false;
+      } else {
+        if (p.createdBy !== 'teacher') return false;
+        if (p.teacherId && normalizeAccessId(p.teacherId) !== normTeacher) return false;
+      }
       const effDiff: Difficulty = p.difficulty ?? 'medium';
       const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
       if (difficultyFilter !== 'all' && effDiff !== difficultyFilter) return false;
       if (sourceFilter !== 'all' && effSrc !== sourceFilter) return false;
       if (normalizedQuery) {
-        const haystack = `${p.title} ${p.topic} ${p.paragraph} ${p.cueNote ?? ''} speaking ${effDiff}`.toLowerCase();
+        const haystack = `${p.title} ${p.topic} ${p.paragraph} ${getPromptAuthorLabel(p)} ${p.cueNote ?? ''} speaking ${effDiff}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
       return true;
     });
-  }, [state.speakingParagraphs, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.speakingParagraphs, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredSpeakingAttempts = useMemo(() => {
     const list = (state.speakingAttempts ?? []).filter(
@@ -1610,7 +1696,7 @@ export function TeacherStudio({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="page-header-row">
         <div className="page-title-block">
-          <h1>Teacher Studio</h1>
+          <h1>{isAdminMode ? (activeTab === 'bank' ? 'CLSL Default Question Bank' : 'Set Default CLSL Questions') : 'Teacher Studio'}</h1>
         </div>
 
         {(activeTab === 'bank' || activeTab === 'distribute') && (
@@ -1647,20 +1733,6 @@ export function TeacherStudio({
                   <option value="easy">Easy</option>
                   <option value="medium">Medium</option>
                   <option value="hard">Hard</option>
-                </select>
-              </label>
-
-              <label className="filter-pill-wrap" htmlFor="teacher-filter-source">
-                <span className="filter-pill-prefix">Source:</span>
-                <select
-                  id="teacher-filter-source"
-                  className="filter-pill-select"
-                  value={sourceFilter}
-                  onChange={(e) => setSourceFilter(e.target.value as 'all' | 'seed' | 'teacher')}
-                >
-                  <option value="all">All</option>
-                  <option value="seed">Built-in</option>
-                  <option value="teacher">Teacher</option>
                 </select>
               </label>
             </>
@@ -2958,16 +3030,21 @@ export function TeacherStudio({
 
                 <div className="responsive-two-col">
                   <div className="field-group">
-                    <label htmlFor="teacher-writing-topic">Writing Topic</label>
-                    <input
-                      id="teacher-writing-topic"
-                      type="text"
+                    <label htmlFor="teacher-writing-section">Writing Section (Required)</label>
+                    <select
+                      id="teacher-writing-section"
                       className="field-control"
-                      value={writingTopic}
-                      onChange={(e) => setWritingTopic(e.target.value)}
-                      placeholder="e.g., Remote Learning vs Classroom Study"
+                      value={writingSection}
+                      onChange={(e) => setWritingSection(e.target.value)}
                       required
-                    />
+                    >
+                      <option value="">Select a Writing section...</option>
+                      {getSkillSections('writing').map((sec) => (
+                        <option key={sec} value={sec}>
+                          {sec}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="field-group">
                     <label htmlFor="teacher-writing-difficulty">Difficulty Category</label>
@@ -2982,6 +3059,19 @@ export function TeacherStudio({
                       <option value="hard">Hard</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="teacher-writing-topic">Writing Topic / Title</label>
+                  <input
+                    id="teacher-writing-topic"
+                    type="text"
+                    className="field-control"
+                    value={writingTopic}
+                    onChange={(e) => setWritingTopic(e.target.value)}
+                    placeholder="e.g., Requesting Project Feedback from a Mentor"
+                    required
+                  />
                 </div>
 
                 <div className="field-group">
@@ -3050,18 +3140,37 @@ export function TeacherStudio({
                   Provide a paragraph for students to practice reading out loud with word accuracy and pace feedback.
                 </p>
 
-                <div className="field-group" style={{ maxWidth: '320px' }}>
-                  <label htmlFor="teacher-speaking-difficulty">Difficulty Category</label>
-                  <select
-                    id="teacher-speaking-difficulty"
-                    className="field-control"
-                    value={speakingDifficulty}
-                    onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
+                <div className="responsive-two-col">
+                  <div className="field-group">
+                    <label htmlFor="teacher-speaking-section">Speaking Section (Required)</label>
+                    <select
+                      id="teacher-speaking-section"
+                      className="field-control"
+                      value={speakingSection}
+                      onChange={(e) => setSpeakingSection(e.target.value)}
+                      required
+                    >
+                      <option value="">Select a Speaking section...</option>
+                      {getSkillSections('speaking').map((sec) => (
+                        <option key={sec} value={sec}>
+                          {sec}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field-group">
+                    <label htmlFor="teacher-speaking-difficulty">Difficulty Category</label>
+                    <select
+                      id="teacher-speaking-difficulty"
+                      className="field-control"
+                      value={speakingDifficulty}
+                      onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
+                    >
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div className="responsive-two-col">
@@ -3188,23 +3297,36 @@ export function TeacherStudio({
 
                   <div className="field-group">
                     <label htmlFor="author-topic">
-                      {qSkill === 'reading' ? 'Reading Topic' : qSkill === 'vocabulary' ? 'Vocabulary Topic' : 'Question Topic'}
+                      {hasStructuredSections(qSkill)
+                        ? `${ALL_SKILL_DESCRIPTIONS[qSkill].label} Section (Required)`
+                        : 'Question Topic'}
                     </label>
-                    <input
-                      id="author-topic"
-                      type="text"
-                      list="teacher-topic-datalist"
-                      className="field-control"
-                      value={qTopic}
-                      onChange={(e) => setQTopic(e.target.value)}
-                      placeholder={
-                        qSkill === 'vocabulary'
-                          ? 'e.g., Synonyms & Context Clues'
-                          : qSkill === 'reading'
-                            ? 'e.g., Cultural History'
-                            : 'e.g., Subject-Verb Agreement'
-                      }
-                    />
+                    {hasStructuredSections(qSkill) ? (
+                      <select
+                        id="author-topic"
+                        className="field-control"
+                        value={qTopic}
+                        onChange={(e) => setQTopic(e.target.value)}
+                        required
+                      >
+                        <option value="">Select a {ALL_SKILL_DESCRIPTIONS[qSkill].label} section...</option>
+                        {getSkillSections(qSkill).map((sec) => (
+                          <option key={sec} value={sec}>
+                            {sec}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="author-topic"
+                        type="text"
+                        list="teacher-topic-datalist"
+                        className="field-control"
+                        value={qTopic}
+                        onChange={(e) => setQTopic(e.target.value)}
+                        placeholder="e.g., Main Idea & Inference"
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -4028,7 +4150,9 @@ export function TeacherStudio({
                 aria-label="Classroom question bank table"
               >
                 <div className="bento-card-head" style={{ paddingBottom: '12px', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-                  <h2 className="bento-card-title" style={{ fontSize: '1.2rem' }}>Question Bank</h2>
+                  <h2 className="bento-card-title" style={{ fontSize: '1.2rem' }}>
+                    {isAdminMode ? 'CLSL Default Question Bank' : 'My Question Bank'}
+                  </h2>
                   <span className="bento-total-readout">
                     <strong>{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length}</strong> Question{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 1 ? '' : 's'}
                   </span>
@@ -4041,6 +4165,9 @@ export function TeacherStudio({
                         <tr key={q.id} className="bank-clean-row">
                           <td className="bank-clean-main">
                             <div className="bank-clean-meta">
+                              <span className={`status-tag ${isDefaultClslQuestion(q) ? 'status-tag-neutral' : 'status-tag-passed'}`} style={{ fontSize: '0.7rem' }}>
+                                {getQuestionAuthorLabel(q)}
+                              </span>
                               <span className="bank-skill-chip">
                                 <SkillIcon skill={q.skill} size={12} />
                                 <span>{SKILL_META[q.skill].label}</span>
@@ -4077,7 +4204,7 @@ export function TeacherStudio({
                             >
                               Edit
                             </button>
-                            {q.source === 'teacher' && (
+                            {(q.source === 'teacher' || isAdminMode) && (
                               <button
                                 type="button"
                                 className="topic-clean-btn bank-btn-danger"
@@ -4098,6 +4225,9 @@ export function TeacherStudio({
                         <tr key={prompt.id} className="bank-clean-row">
                           <td className="bank-clean-main">
                             <div className="bank-clean-meta">
+                              <span className={`status-tag ${isDefaultClslPrompt(prompt) ? 'status-tag-neutral' : 'status-tag-passed'}`} style={{ fontSize: '0.7rem' }}>
+                                {getPromptAuthorLabel(prompt)}
+                              </span>
                               <span className="bank-skill-chip">
                                 <SkillIcon skill="writing" size={12} />
                                 <span>Writing</span>
@@ -4130,6 +4260,9 @@ export function TeacherStudio({
                         <tr key={item.id} className="bank-clean-row">
                           <td className="bank-clean-main">
                             <div className="bank-clean-meta">
+                              <span className={`status-tag ${isDefaultClslPrompt(item) ? 'status-tag-neutral' : 'status-tag-passed'}`} style={{ fontSize: '0.7rem' }}>
+                                {getPromptAuthorLabel(item)}
+                              </span>
                               <span className="bank-skill-chip">
                                 <SkillIcon skill="speaking" size={12} />
                                 <span>Speaking</span>

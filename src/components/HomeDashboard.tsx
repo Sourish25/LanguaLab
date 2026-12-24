@@ -11,24 +11,33 @@ import type {
   ProgressionDeadline,
   StudentTeacherMessage,
 } from '../types/domain';
-import { FlameIcon, SkillIcon, TrophyIcon } from './Icons';
+import {
+  computeLifeSkillsCompletionPercent,
+  LIFE_SKILL_SECTIONS,
+  loadLifeSkillsProgress,
+} from '../data/lifeSkills';
+import { FlameIcon, LifeSkillsIcon, SkillIcon, TrophyIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
+  studentId?: string;
   teacherMessages?: StudentTeacherMessage[];
   studentTeacherId?: string;
   searchQuery: string;
   onOpenSkill: (skill: AllSkill) => void;
+  onOpenLifeSkills?: () => void;
   onOpenLeaderboard?: () => void;
   onMarkMessageRead?: (messageId: string) => void;
 }
 
 export function HomeDashboard({
   state,
+  studentId,
   teacherMessages = [],
   studentTeacherId,
   searchQuery,
   onOpenSkill,
+  onOpenLifeSkills,
   onOpenLeaderboard,
   onMarkMessageRead,
 }: HomeDashboardProps) {
@@ -104,11 +113,28 @@ export function HomeDashboard({
     });
   }, [allSkillCards, normalizedQuery, state.writingPrompts, state.speakingParagraphs]);
 
+  const lifeSkillsSummary = useMemo(
+    () => computeLifeSkillsCompletionPercent(loadLifeSkillsProgress(studentId)),
+    [studentId],
+  );
+
+  const showLifeSkillsCard = useMemo(() => {
+    if (!onOpenLifeSkills) return false;
+    if (!normalizedQuery) return true;
+    const sectionNames = LIFE_SKILL_SECTIONS.map((s) => `${s.label} ${s.description}`).join(' ');
+    return `life skills communication scenario ${sectionNames}`.toLowerCase().includes(normalizedQuery);
+  }, [normalizedQuery, onOpenLifeSkills]);
+
+  const totalVisibleSkills = visibleSkillCards.length + (showLifeSkillsCard ? 1 : 0);
+
   const overallCompletionPercent = useMemo(() => {
-    if (allSkillCards.length === 0) return 0;
-    const sum = allSkillCards.reduce((acc, card) => acc + card.completionPercent, 0);
-    return Math.round(sum / allSkillCards.length);
-  }, [allSkillCards]);
+    const count = allSkillCards.length + (onOpenLifeSkills ? 1 : 0);
+    if (count === 0) return 0;
+    const sum =
+      allSkillCards.reduce((acc, card) => acc + card.completionPercent, 0) +
+      (onOpenLifeSkills ? lifeSkillsSummary.percent : 0);
+    return Math.round(sum / count);
+  }, [allSkillCards, lifeSkillsSummary.percent, onOpenLifeSkills]);
 
   const streaks = useMemo(
     () =>
@@ -127,7 +153,7 @@ export function HomeDashboard({
         <div className="page-title-block">
           <h1>Skill Lab</h1>
           <p className="page-subtitle">
-            {state.classroomName} · {overallCompletionPercent}% overall completion across 6 skills
+            {state.classroomName} · {overallCompletionPercent}% overall completion across {onOpenLifeSkills ? 7 : 6} skills
           </p>
         </div>
       </div>
@@ -343,15 +369,15 @@ export function HomeDashboard({
             </p>
           </div>
           <span className="meta-label">
-            {visibleSkillCards.length} {visibleSkillCards.length === 1 ? 'Skill' : 'Skills'}
+            {totalVisibleSkills} {totalVisibleSkills === 1 ? 'Skill' : 'Skills'}
           </span>
         </div>
 
-        {visibleSkillCards.length === 0 ? (
+        {totalVisibleSkills === 0 ? (
           <div className="empty-state-box">
             <h3>No Skills Match Search</h3>
             <p className="muted-copy">
-              Clear your search filter in the top bar to view all 6 skills.
+              Clear your search filter in the top bar to view all {onOpenLifeSkills ? 7 : 6} skills.
             </p>
           </div>
         ) : (
@@ -423,6 +449,61 @@ export function HomeDashboard({
                 </div>
               </article>
             ))}
+            {showLifeSkillsCard && onOpenLifeSkills && (
+              <article key="life-skills" className="skill-card scroll-reveal">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <LifeSkillsIcon size={18} />
+                    </div>
+                    <div>
+                      <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                        <h3 style={{ fontSize: '1.08rem' }}>Life Skills</h3>
+                        <span className="status-tag status-tag-neutral">
+                          6 Sections
+                        </span>
+                      </div>
+                      <span className="skill-format-tag">Scenario Practice</span>
+                    </div>
+                  </div>
+                  <div className="skill-level-readout">
+                    <span
+                      className="level-fraction"
+                      aria-label={`Life Skills progress ${lifeSkillsSummary.percent}%`}
+                    >
+                      {lifeSkillsSummary.percent}%
+                    </span>
+                    <span className="level-tier-label">
+                      {lifeSkillsSummary.completedSections}/{lifeSkillsSummary.totalSections}
+                    </span>
+                  </div>
+                </div>
+
+                <progress
+                  className="skill-progress-bar"
+                  value={lifeSkillsSummary.percent}
+                  max={100}
+                  aria-label={`Life Skills completion ${lifeSkillsSummary.percent}%`}
+                />
+
+                <p className="skill-status-note">
+                  Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration &amp; Emotional Awareness.
+                </p>
+
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      onOpenLifeSkills();
+                    }}
+                  >
+                    {lifeSkillsSummary.completedSections > 0 ? 'Continue Life Skills' : 'Open Life Skills'}
+                  </button>
+                </div>
+              </article>
+            )}
           </div>
         )}
       </section>

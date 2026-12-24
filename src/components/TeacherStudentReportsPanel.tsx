@@ -25,6 +25,17 @@ import {
   difficultyToLevelNumber,
   SKILL_META,
 } from '../domain/levels';
+import {
+  computeLiveBattleTimeTotals,
+  isTimeOnlyArenaRecord,
+} from '../domain/liveBattleStorage';
+import {
+  getSkillSections,
+  getSpeakingSection,
+  getWritingSection,
+  hasStructuredSections,
+  resolveCanonicalSection,
+} from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import {
   formatDueDateLabel,
@@ -44,6 +55,7 @@ import type {
   UserSession,
 } from '../types/domain';
 import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, SkillIcon } from './Icons';
+import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
@@ -154,6 +166,7 @@ export function TeacherStudentReportsPanel({
   const [activeDetailSection, setActiveDetailSection] = useState<DetailSection>('grammar');
   const [questionLevelFilter, setQuestionLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [questionStatusFilter, setQuestionStatusFilter] = useState<QuestionStatusFilter>('all');
+  const [sectionFilter, setSectionFilter] = useState<string>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [activeComposerStudentId, setActiveComposerStudentId] = useState<string | null>(null);
@@ -182,6 +195,7 @@ export function TeacherStudentReportsPanel({
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
+    setSectionFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setAnnouncementOpen(false);
@@ -396,6 +410,7 @@ export function TeacherStudentReportsPanel({
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
+    setSectionFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -412,6 +427,7 @@ export function TeacherStudentReportsPanel({
     setActiveDetailSection('grammar');
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
+    setSectionFilter('all');
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -945,7 +961,15 @@ export function TeacherStudentReportsPanel({
     mcqLevelCounts[difficultyToLevelNumber(entry.detail.difficulty)] += 1;
   }
 
-  const levelScopedMcqEntries = allMcqQuestionEntries.filter(
+  const sectionScopedMcqEntries = allMcqQuestionEntries.filter((entry) => {
+    if (sectionFilter === 'all') return true;
+    const resolved = hasStructuredSections(entry.detail.skill)
+      ? resolveCanonicalSection(entry.detail.skill, entry.detail.topic)
+      : entry.detail.topic;
+    return resolved.toLowerCase() === sectionFilter.toLowerCase();
+  });
+
+  const levelScopedMcqEntries = sectionScopedMcqEntries.filter(
     (entry) =>
       questionLevelFilter === 'all' ||
       String(difficultyToLevelNumber(entry.detail.difficulty)) === questionLevelFilter,
@@ -1036,7 +1060,11 @@ export function TeacherStudentReportsPanel({
       }));
 
     const arena = (state.liveArenaSessions ?? [])
-      .filter((s) => !s.studentId || normalizeAccessId(s.studentId) === sid)
+      .filter(
+        (s) =>
+          !isTimeOnlyArenaRecord(s) &&
+          (!s.studentId || normalizeAccessId(s.studentId) === sid),
+      )
       .map((s) => ({
         id: s.id,
         section: s.section,
@@ -1050,7 +1078,7 @@ export function TeacherStudentReportsPanel({
           s.section === 'debate'
             ? `${s.turnsCompleted} rounds · ${s.wordsSpoken ?? 0} words · ${s.discourseMarkersCount ?? 0} markers`
             : `${s.turnsCompleted} turns · ${s.wordsSpoken ?? 0} words`,
-        roomCode: s.roomCode ?? '—',
+        roomCode: s.roomCode ?? '-',
         completed: s.completed,
         completedAt: s.completedAt,
       }));
@@ -1065,13 +1093,21 @@ export function TeacherStudentReportsPanel({
     roleplay: studentLiveBattleEntries.filter((e) => e.section === 'roleplay'),
     debate: studentLiveBattleEntries.filter((e) => e.section === 'debate'),
   };
-  const liveDuelMs = liveBattleSectionTotals.duel.reduce((sum, e) => sum + e.durationMs, 0);
-  const liveRolePlayMs = liveBattleSectionTotals.roleplay.reduce((sum, e) => sum + e.durationMs, 0);
-  const liveDebateMs = liveBattleSectionTotals.debate.reduce((sum, e) => sum + e.durationMs, 0);
-  const liveBattleTotalMs = liveDuelMs + liveRolePlayMs + liveDebateMs;
+  const liveTimeTotals = computeLiveBattleTimeTotals(
+    selectedStudent.studentId,
+    state.liveBattleHistory,
+    state.liveArenaSessions,
+  );
+  const liveDuelMs = liveTimeTotals.duelMs;
+  const liveRolePlayMs = liveTimeTotals.roleplayMs;
+  const liveDebateMs = liveTimeTotals.debateMs;
+  const liveBattleTotalMs = liveTimeTotals.totalMs;
   const liveBattleDenom = Math.max(1, liveBattleTotalMs);
 
   const visibleWritingSubs = studentWritingSubs.filter((s) => {
+    if (sectionFilter !== 'all' && getWritingSection(s) !== sectionFilter) {
+      return false;
+    }
     const diff = writingPromptDifficultyMap.get(s.promptId) ?? 'easy';
     if (
       questionLevelFilter !== 'all' &&
@@ -1080,7 +1116,7 @@ export function TeacherStudentReportsPanel({
       return false;
     }
     if (normalizedQuery) {
-      return `${s.topic} ${s.responseText} ${s.teacherFeedback ?? ''}`
+      return `${getWritingSection(s)} ${s.topic} ${s.responseText} ${s.teacherFeedback ?? ''}`
         .toLowerCase()
         .includes(normalizedQuery);
     }
@@ -1088,6 +1124,9 @@ export function TeacherStudentReportsPanel({
   });
 
   const visibleSpeakingAtts = studentSpeakingAtts.filter((a) => {
+    if (sectionFilter !== 'all' && getSpeakingSection(a) !== sectionFilter) {
+      return false;
+    }
     const diff = speakingParagraphDifficultyMap.get(a.paragraphId) ?? 'easy';
     if (
       questionLevelFilter !== 'all' &&
@@ -1096,7 +1135,7 @@ export function TeacherStudentReportsPanel({
       return false;
     }
     if (normalizedQuery) {
-      return `${a.title} ${a.topic} ${a.spokenTranscript} ${a.teacherFeedback ?? ''}`
+      return `${getSpeakingSection(a)} ${a.title} ${a.topic} ${a.spokenTranscript} ${a.teacherFeedback ?? ''}`
         .toLowerCase()
         .includes(normalizedQuery);
     }
@@ -1560,6 +1599,7 @@ export function TeacherStudentReportsPanel({
                 onClick={() => {
                   playSound('click');
                   setActiveDetailSection(skill);
+                  setSectionFilter('all');
                 }}
               >
                 <SkillIcon skill={skill} size={16} />
@@ -1587,7 +1627,7 @@ export function TeacherStudentReportsPanel({
             <BattleIcon size={16} />
             <span>Live Battle</span>
             <span className="student-detail-tab-badge">
-              {studentLiveBattleEntries.length > 0
+              {liveBattleTotalMs > 0
                 ? formatDurationLabel(liveBattleTotalMs)
                 : '0'}
             </span>
@@ -1744,33 +1784,51 @@ export function TeacherStudentReportsPanel({
               </p>
             ) : (
               <div className="teacher-topic-grid">
-                {visibleTopicBreakdowns.map((tb) => (
-                  <div key={tb.topic} className="teacher-topic-card">
-                    <div className="teacher-topic-head">
-                      <span className="teacher-topic-name">{tb.topic}</span>
-                      <span className="teacher-topic-pct">{tb.completionPercent}%</span>
-                    </div>
-                    <progress
-                      className="skill-progress-bar"
-                      value={tb.completionPercent}
-                      max={100}
-                      aria-label={`${tb.topic} completion ${tb.completionPercent}%`}
-                    />
-                    <div className="teacher-topic-meta">
-                      <span>{tb.completed}/{tb.total} mastered</span>
-                      <span>
-                        {tb.accuracyPercent !== null
-                          ? `${tb.accuracyPercent}% acc (${tb.correct}/${tb.answered})`
-                          : 'Not attempted'}
-                      </span>
-                      {tb.unresolvedMistakes > 0 && (
-                        <span className="teacher-topic-pending">
-                          {tb.unresolvedMistakes} pending
+                {visibleTopicBreakdowns.map((tb) => {
+                  const isSelected = sectionFilter !== 'all' && sectionFilter.toLowerCase() === tb.topic.toLowerCase();
+                  return (
+                    <button
+                      type="button"
+                      key={tb.topic}
+                      className="teacher-topic-card"
+                      onClick={() => {
+                        playSound('click');
+                        setSectionFilter((prev) =>
+                          prev.toLowerCase() === tb.topic.toLowerCase() ? 'all' : tb.topic,
+                        );
+                      }}
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        borderColor: isSelected ? 'var(--accent-lime)' : undefined,
+                      }}
+                    >
+                      <div className="teacher-topic-head">
+                        <span className="teacher-topic-name">{tb.topic}</span>
+                        <span className="teacher-topic-pct">{tb.completionPercent}%</span>
+                      </div>
+                      <progress
+                        className="skill-progress-bar"
+                        value={tb.completionPercent}
+                        max={100}
+                        aria-label={`${tb.topic} completion ${tb.completionPercent}%`}
+                      />
+                      <div className="teacher-topic-meta">
+                        <span>{tb.completed}/{tb.total} mastered</span>
+                        <span>
+                          {tb.accuracyPercent !== null
+                            ? `${tb.accuracyPercent}% acc (${tb.correct}/${tb.answered})`
+                            : 'Not attempted'}
                         </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                        {tb.unresolvedMistakes > 0 && (
+                          <span className="teacher-topic-pending">
+                            {tb.unresolvedMistakes} pending
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1781,6 +1839,25 @@ export function TeacherStudentReportsPanel({
                 {mcqDetail.label} Question Attempts &amp; Time Taken ({visibleMcqQuestionEntries.length})
               </h4>
               <div className="row-wrap" style={{ gap: '8px' }}>
+                {hasStructuredSections(mcqDetail.skill) && (
+                  <label className="filter-pill-wrap" htmlFor="teacher-skill-section-filter">
+                    <span className="filter-pill-prefix">Section:</span>
+                    <select
+                      id="teacher-skill-section-filter"
+                      aria-label="Filter submitted questions by section"
+                      className="filter-pill-select"
+                      value={sectionFilter}
+                      onChange={(e) => setSectionFilter(e.target.value)}
+                    >
+                      <option value="all">All Sections</option>
+                      {getSkillSections(mcqDetail.skill).map((sec) => (
+                        <option key={sec} value={sec}>
+                          {sec}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="filter-pill-wrap" htmlFor="teacher-skill-question-status">
                   <span className="filter-pill-prefix">Status:</span>
                   <select
@@ -2053,23 +2130,97 @@ export function TeacherStudentReportsPanel({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <h4>Writing Section Breakdown (6 Sections)</h4>
+            <div className="teacher-topic-grid">
+              {getSkillSections('writing').map((sec) => {
+                const secPrompts = (selectedStudentScoped.writingPrompts ?? []).filter(
+                  (p) => getWritingSection(p) === sec,
+                );
+                const secSubs = studentWritingSubs.filter((s) => getWritingSection(s) === sec);
+                const donePromptIds = new Set(secSubs.map((s) => s.promptId));
+                const pct =
+                  secPrompts.length > 0
+                    ? Math.round((donePromptIds.size / secPrompts.length) * 100)
+                    : 0;
+                const avgWords =
+                  secSubs.length > 0
+                    ? Math.round(secSubs.reduce((sum, s) => sum + s.wordCount, 0) / secSubs.length)
+                    : null;
+                const isSelected = sectionFilter === sec;
+                return (
+                  <button
+                    type="button"
+                    key={sec}
+                    className="teacher-topic-card"
+                    onClick={() => {
+                      playSound('click');
+                      setSectionFilter((prev) => (prev === sec ? 'all' : sec));
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      borderColor: isSelected ? 'var(--accent-lime)' : undefined,
+                    }}
+                  >
+                    <div className="teacher-topic-head">
+                      <span className="teacher-topic-name">{sec}</span>
+                      <span className="teacher-topic-pct">{pct}%</span>
+                    </div>
+                    <progress
+                      className="skill-progress-bar"
+                      value={pct}
+                      max={100}
+                      aria-label={`${sec} completion ${pct}%`}
+                    />
+                    <div className="teacher-topic-meta">
+                      <span>{donePromptIds.size}/{secPrompts.length} prompts</span>
+                      <span>
+                        {avgWords !== null ? `${avgWords} avg words` : 'No submissions'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
               <h4>Student Writing Submissions ({visibleWritingSubs.length})</h4>
-              <label className="filter-pill-wrap" htmlFor="teacher-writing-question-level">
-                <span className="filter-pill-prefix">Level:</span>
-                <select
-                  id="teacher-writing-question-level"
-                  aria-label="Filter writing submissions by level"
-                  className="filter-pill-select"
-                  value={questionLevelFilter}
-                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
-                >
-                  <option value="all">All Levels</option>
-                  <option value="1">Level 1 · Easy</option>
-                  <option value="2">Level 2 · Medium</option>
-                  <option value="3">Level 3 · Hard</option>
-                </select>
-              </label>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <label className="filter-pill-wrap" htmlFor="teacher-writing-section-filter">
+                  <span className="filter-pill-prefix">Section:</span>
+                  <select
+                    id="teacher-writing-section-filter"
+                    aria-label="Filter writing submissions by section"
+                    className="filter-pill-select"
+                    value={sectionFilter}
+                    onChange={(e) => setSectionFilter(e.target.value)}
+                  >
+                    <option value="all">All 6 Sections</option>
+                    {getSkillSections('writing').map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="filter-pill-wrap" htmlFor="teacher-writing-question-level">
+                  <span className="filter-pill-prefix">Level:</span>
+                  <select
+                    id="teacher-writing-question-level"
+                    aria-label="Filter writing submissions by level"
+                    className="filter-pill-select"
+                    value={questionLevelFilter}
+                    onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                  >
+                    <option value="all">All Levels</option>
+                    <option value="1">Level 1 · Easy</option>
+                    <option value="2">Level 2 · Medium</option>
+                    <option value="3">Level 3 · Hard</option>
+                  </select>
+                </label>
+              </div>
             </div>
             {studentWritingSubs.length === 0 ? (
               <div className="empty-state-box">
@@ -2259,23 +2410,100 @@ export function TeacherStudentReportsPanel({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <h4>Speaking Section Breakdown (5 Sections)</h4>
+            <div className="teacher-topic-grid">
+              {getSkillSections('speaking').map((sec) => {
+                const secParagraphs = (selectedStudentScoped.speakingParagraphs ?? []).filter(
+                  (p) => getSpeakingSection(p) === sec,
+                );
+                const secAtts = studentSpeakingAtts.filter((a) => getSpeakingSection(a) === sec);
+                const practicedIds = new Set(secAtts.map((a) => a.paragraphId));
+                const pct =
+                  secParagraphs.length > 0
+                    ? Math.round((practicedIds.size / secParagraphs.length) * 100)
+                    : 0;
+                const rated = secAtts.filter((a) => a.accuracyPercent !== null);
+                const avgMatch =
+                  rated.length > 0
+                    ? Math.round(
+                        rated.reduce((sum, a) => sum + (a.accuracyPercent ?? 0), 0) / rated.length,
+                      )
+                    : null;
+                const isSelected = sectionFilter === sec;
+                return (
+                  <button
+                    type="button"
+                    key={sec}
+                    className="teacher-topic-card"
+                    onClick={() => {
+                      playSound('click');
+                      setSectionFilter((prev) => (prev === sec ? 'all' : sec));
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      borderColor: isSelected ? 'var(--accent-lime)' : undefined,
+                    }}
+                  >
+                    <div className="teacher-topic-head">
+                      <span className="teacher-topic-name">{sec}</span>
+                      <span className="teacher-topic-pct">{pct}%</span>
+                    </div>
+                    <progress
+                      className="skill-progress-bar"
+                      value={pct}
+                      max={100}
+                      aria-label={`${sec} completion ${pct}%`}
+                    />
+                    <div className="teacher-topic-meta">
+                      <span>{practicedIds.size}/{secParagraphs.length} prompts</span>
+                      <span>
+                        {avgMatch !== null ? `${avgMatch}% avg match` : 'Not practiced'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
               <h4>Student Speaking Practice Logs ({visibleSpeakingAtts.length})</h4>
-              <label className="filter-pill-wrap" htmlFor="teacher-speaking-question-level">
-                <span className="filter-pill-prefix">Level:</span>
-                <select
-                  id="teacher-speaking-question-level"
-                  aria-label="Filter speaking logs by level"
-                  className="filter-pill-select"
-                  value={questionLevelFilter}
-                  onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
-                >
-                  <option value="all">All Levels</option>
-                  <option value="1">Level 1 · Easy</option>
-                  <option value="2">Level 2 · Medium</option>
-                  <option value="3">Level 3 · Hard</option>
-                </select>
-              </label>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <label className="filter-pill-wrap" htmlFor="teacher-speaking-section-filter">
+                  <span className="filter-pill-prefix">Section:</span>
+                  <select
+                    id="teacher-speaking-section-filter"
+                    aria-label="Filter speaking logs by section"
+                    className="filter-pill-select"
+                    value={sectionFilter}
+                    onChange={(e) => setSectionFilter(e.target.value)}
+                  >
+                    <option value="all">All 5 Sections</option>
+                    {getSkillSections('speaking').map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="filter-pill-wrap" htmlFor="teacher-speaking-question-level">
+                  <span className="filter-pill-prefix">Level:</span>
+                  <select
+                    id="teacher-speaking-question-level"
+                    aria-label="Filter speaking logs by level"
+                    className="filter-pill-select"
+                    value={questionLevelFilter}
+                    onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
+                  >
+                    <option value="all">All Levels</option>
+                    <option value="1">Level 1 · Easy</option>
+                    <option value="2">Level 2 · Medium</option>
+                    <option value="3">Level 3 · Hard</option>
+                  </select>
+                </label>
+              </div>
             </div>
             {studentSpeakingAtts.length === 0 ? (
               <div className="empty-state-box">
@@ -2355,6 +2583,11 @@ export function TeacherStudentReportsPanel({
                       <strong>Spoken transcript:</strong> {att.spokenTranscript}
                     </p>
                   )}
+                  <SpeakingAudioPlayer
+                    audioRecordingId={att.audioRecordingId}
+                    audioExpiresAt={att.audioExpiresAt}
+                    label="Sent to teacher"
+                  />
                   {att.teacherFeedback && (
                     <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
                       <strong>Teacher Feedback:</strong> {att.teacherFeedback}
@@ -2383,8 +2616,10 @@ export function TeacherStudentReportsPanel({
                 </p>
               </div>
               <span className="teacher-skill-count-pill">
-                Total: {formatDurationLabel(liveBattleTotalMs)} ({studentLiveBattleEntries.length}{' '}
-                {studentLiveBattleEntries.length === 1 ? 'session' : 'sessions'})
+                Total: {formatDurationLabel(liveBattleTotalMs)}
+                {studentLiveBattleEntries.length > 0
+                  ? ` (${studentLiveBattleEntries.length} ${studentLiveBattleEntries.length === 1 ? 'session' : 'sessions'})`
+                  : ''}
               </span>
             </div>
 
@@ -2438,7 +2673,9 @@ export function TeacherStudentReportsPanel({
             {studentLiveBattleEntries.length === 0 ? (
               <div className="empty-state-box">
                 <p className="muted-copy">
-                  No Live Battle duels, role plays, or debates recorded for {selectedStudent.displayName} yet.
+                  {liveBattleTotalMs > 0
+                    ? `Only total time spent is synced for ${selectedStudent.displayName}. Detailed match records stay on the student's browser only.`
+                    : `No Live Battle duels, role plays, or debates recorded for ${selectedStudent.displayName} yet.`}
                 </p>
               </div>
             ) : (

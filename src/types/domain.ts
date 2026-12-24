@@ -15,6 +15,7 @@ export type StudentTab =
   | 'assessments'
   | 'live-battle'
   | 'leaderboard'
+  | 'life-skills'
   | 'skill'
   | 'writing'
   | 'speaking';
@@ -174,6 +175,8 @@ export interface Question {
   studyNote?: string;
   topicLinks?: StudyLink[];
   source: 'seed' | 'teacher';
+  teacherId?: string;
+  teacherName?: string;
   createdAt: string;
   youtube?: YouTubeListeningSource;
   passageId?: string;
@@ -307,6 +310,7 @@ export interface ReminderSettings {
 
 export interface WritingPrompt {
   id: string;
+  section?: string;
   topic: string;
   instructions: string;
   difficulty?: Difficulty;
@@ -341,6 +345,7 @@ export interface WritingAiFeedback {
 export interface WritingSubmission {
   id: string;
   promptId: string;
+  section?: string;
   topic: string;
   minWords: number;
   maxWords: number;
@@ -366,6 +371,7 @@ export interface WritingSubmission {
 
 export interface SpeakingParagraph {
   id: string;
+  section?: string;
   title: string;
   topic: string;
   paragraph: string;
@@ -388,6 +394,7 @@ export interface SpeakingWordIssue {
 export interface SpeakingAttempt {
   id: string;
   paragraphId: string;
+  section?: string;
   title: string;
   topic: string;
   targetParagraph: string;
@@ -407,6 +414,9 @@ export interface SpeakingAttempt {
   longestPauseMs?: number;
   recognitionConfidence?: number | null;
   speechLang?: string;
+  audioRecordingId?: string;
+  audioExpiresAt?: string;
+  audioMimeType?: string;
   stuckWords?: SpeakingWordIssue[];
   durationMs: number;
   wordsPerMinute: number | null;

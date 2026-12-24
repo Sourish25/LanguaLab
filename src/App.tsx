@@ -7,6 +7,7 @@ import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
 import { LeaderboardView } from './components/LeaderboardView';
+import { LifeSkillsView } from './components/LifeSkillsView';
 import { LiveBattleView } from './components/LiveBattleView';
 import { LoginLettersBackdrop } from './components/LoginLettersBackdrop';
 import { LoginScreen } from './components/LoginScreen';
@@ -33,6 +34,7 @@ import {
   addWritingPrompt,
   allocateStudentsInState,
   issueTeacherInState,
+  isDefaultClslQuestion,
   markAllTeacherMessagesRead,
   markTeacherMessageRead,
   publishAssignmentResults,
@@ -138,6 +140,13 @@ import {
   updateProfileDisplayNameInSupabase,
   type PushWorkspaceResult,
 } from './lib/supabaseData';
+import {
+  mergeBrowserLiveDataIntoState,
+  sanitizeStateForCloud,
+  saveLocalLiveArenaSessions,
+  saveLocalLiveBattleHistory,
+} from './domain/liveBattleStorage';
+import { pruneExpiredSpeakingAudio } from './domain/speakingAudioStore';
 import {
   diffAddedWorkspaceIds,
   diffDeletedWorkspaceIds,
@@ -413,7 +422,7 @@ export function App() {
       setPendingExitAction(null);
 
       if (shouldFlush) {
-        void flushWorkspacePush(flushState, { deletedIds: flushTombstones }).finally(() => {
+        void flushWorkspacePush(sanitizeStateForCloud(flushState), { deletedIds: flushTombstones }).finally(() => {
           if (signOutEpoch !== authEpochRef.current) return;
           resetWorkspaceSyncState();
           if (!options?.skipRemoteSignOut) {
@@ -457,10 +466,11 @@ export function App() {
         localDirtyRef.current = false;
       }
       if (res.mergedState) {
+        const hydratedRemote = mergeBrowserLiveDataIntoState(res.mergedState);
         const nextMerged =
           !pushedStateSnapshot || stateRef.current === pushedStateSnapshot
-            ? res.mergedState
-            : mergeWorkspaceStates(stateRef.current, res.mergedState, {
+            ? hydratedRemote
+            : mergeWorkspaceStates(stateRef.current, hydratedRemote, {
                 deletedIds: localTombstonesRef.current,
               });
         applyCloudState(nextMerged);
@@ -488,17 +498,19 @@ export function App() {
       if (!cloudHydratedRef.current) return;
 
       const epoch = authEpochRef.current;
+      const cloudPrev = sanitizeStateForCloud(prevState);
+      const cloudNext = sanitizeStateForCloud(nextState);
       const options = {
         deletedIds,
         clearedDeletedIds: addedIds,
-        baseState: prevState,
+        baseState: cloudPrev,
       };
       if (immediate) {
-        void pushWorkspaceSnapshotToSupabase(nextState, options).then((res) =>
+        void pushWorkspaceSnapshotToSupabase(cloudNext, options).then((res) =>
           handlePushResult(res, epoch, nextState),
         );
       } else {
-        scheduleWorkspacePush(nextState, {
+        scheduleWorkspacePush(cloudNext, {
           ...options,
           delayMs: 400,
           onResult: (res) => handlePushResult(res, epoch, nextState),
@@ -570,21 +582,22 @@ export function App() {
           const hadLocalDirty = localDirtyRef.current;
 
           if (snapRes.state) {
+            const hydratedRemote = mergeBrowserLiveDataIntoState(snapRes.state);
             const nextState =
               !hadLocalDirty && !hadPendingDeletions
-                ? filterStateByTombstones(snapRes.state, combinedTombstones)
-                : mergeWorkspaceStates(stateRef.current, snapRes.state, {
+                ? filterStateByTombstones(hydratedRemote, combinedTombstones)
+                : mergeWorkspaceStates(stateRef.current, hydratedRemote, {
                     deletedIds: combinedTombstones,
                   });
             applyCloudState(nextState);
             if (hadLocalDirty || hadPendingDeletions) {
-              const pushRes = await pushWorkspaceSnapshotToSupabase(nextState, {
+              const pushRes = await pushWorkspaceSnapshotToSupabase(sanitizeStateForCloud(nextState), {
                 deletedIds: getPendingWorkspaceDeletions(),
               });
               handlePushResult(pushRes, epoch, nextState);
             }
           } else if (!snapRes.hasSnapshot) {
-            const pushRes = await pushWorkspaceSnapshotToSupabase(stateRef.current, {
+            const pushRes = await pushWorkspaceSnapshotToSupabase(sanitizeStateForCloud(stateRef.current), {
               deletedIds: combinedTombstones,
             });
             handlePushResult(pushRes, epoch, stateRef.current);
@@ -747,7 +760,7 @@ export function App() {
     const handleOnline = () => {
       const epoch = authEpochRef.current;
       if (cloudHydratedRef.current && localDirtyRef.current) {
-        void flushWorkspacePush(stateRef.current, {
+        void flushWorkspacePush(sanitizeStateForCloud(stateRef.current), {
           deletedIds: localTombstonesRef.current,
         }).then((res) => handlePushResult(res, epoch, stateRef.current));
       }
@@ -755,7 +768,7 @@ export function App() {
     };
     const handlePageHide = () => {
       if (cloudHydratedRef.current && localDirtyRef.current) {
-        void flushWorkspacePush(stateRef.current, {
+        void flushWorkspacePush(sanitizeStateForCloud(stateRef.current), {
           deletedIds: localTombstonesRef.current,
         });
       }
@@ -1126,30 +1139,32 @@ export function App() {
 
   useEffect(() => {
     if (!session) {
-      document.title = 'Sign In | LanguaLab';
+      document.title = 'Sign In | CLSL';
     } else if (runner) {
       document.title =
         runner.kind === 'clearance'
-          ? 'Mistake Clearance | LanguaLab'
-          : `${runner.built.assignmentTitle} | LanguaLab`;
+          ? 'Mistake Clearance | CLSL'
+          : `${runner.built.assignmentTitle} | CLSL`;
     } else if (session.role === 'admin') {
-      document.title = 'Startup Provisioning Console | LanguaLab';
+      document.title = 'Startup Provisioning Console | CLSL';
     } else if (session.role === 'teacher') {
-      document.title = 'Teacher Studio | LanguaLab';
+      document.title = 'Teacher Studio | CLSL';
     } else if (studentTab === 'mistakes') {
-      document.title = `Mistakes (${unresolvedMistakes.length}) | LanguaLab`;
+      document.title = `Mistakes (${unresolvedMistakes.length}) | CLSL`;
     } else if (studentTab === 'practice-again') {
-      document.title = `Practice Again (${unresolvedMistakes.length}) | LanguaLab`;
+      document.title = `Practice Again (${unresolvedMistakes.length}) | CLSL`;
     } else if (studentTab === 'assessments') {
-      document.title = 'Assignments | LanguaLab';
+      document.title = 'Assignments | CLSL';
+    } else if (studentTab === 'life-skills') {
+      document.title = 'Life Skills | CLSL';
     } else if (studentTab === 'skill') {
-      document.title = `${SKILL_META[selectedSkill].label} | LanguaLab`;
+      document.title = `${SKILL_META[selectedSkill].label} | CLSL`;
     } else if (studentTab === 'writing') {
-      document.title = 'Writing Practice | LanguaLab';
+      document.title = 'Writing Practice | CLSL';
     } else if (studentTab === 'speaking') {
-      document.title = 'Speaking Practice | LanguaLab';
+      document.title = 'Speaking Practice | CLSL';
     } else {
-      document.title = 'LanguaLab | Beyond Words, Towards Excellence.';
+      document.title = 'CLSL | Communication and Life Skills Lab';
     }
   }, [session, runner, studentTab, selectedSkill, unresolvedMistakes.length]);
 
@@ -1884,6 +1899,9 @@ export function App() {
     pauseCount?: number;
     longestPauseMs?: number;
     speechLang?: string;
+    audioRecordingId?: string;
+    audioExpiresAt?: string;
+    audioMimeType?: string;
     durationMs: number;
     recognitionUsed: boolean;
     authorship?: SpeakingAttempt['authorship'];
@@ -1903,17 +1921,70 @@ export function App() {
     return res.attempt;
   };
 
+  useEffect(() => {
+    void pruneExpiredSpeakingAudio();
+  }, []);
+
   const handleReviewSpeakingAttempt = (attemptId: string, feedback: string) => {
     updateState((prev) => reviewSpeakingAttempt(prev, attemptId, feedback), { immediate: true });
   };
 
   const handleRecordLiveBattle = useCallback((record: LiveBattleRecord) => {
-    updateState((prev) => recordLiveBattle(prev, record), { immediate: true });
+    updateState((prev) => {
+      const next = recordLiveBattle(prev, record);
+      saveLocalLiveBattleHistory(next.liveBattleHistory ?? []);
+      return next;
+    }, { immediate: true });
   }, [updateState]);
 
   const handleRecordLiveArenaSession = useCallback((record: LiveArenaSessionRecord) => {
-    updateState((prev) => recordLiveArenaSession(prev, record), { immediate: true });
+    updateState((prev) => {
+      const next = recordLiveArenaSession(prev, record);
+      saveLocalLiveArenaSessions(next.liveArenaSessions ?? []);
+      return next;
+    }, { immediate: true });
   }, [updateState]);
+
+  const handlePracticeTeacherQuestions = (skill: ActiveSkill) => {
+    if (session?.role !== 'student') return;
+    const scoped = scopeStateForStudent(stateRef.current, session.accessId);
+    const teacherQs = scoped.bank.filter((q) => q.skill === skill && !isDefaultClslQuestion(q));
+    if (teacherQs.length === 0) return;
+    const built = buildTopicPracticeAssessment(
+      teacherQs,
+      teacherQs[0]?.teacherName ? `Questions by ${teacherQs[0].teacherName}` : 'Teacher Questions',
+      scoped.seenQuestionIds,
+      {
+        skillStats: scoped.skillStats,
+        mistakes: scoped.mistakes,
+        skill,
+        maxLevel: 3,
+      },
+    );
+    // Keep all teacher questions for this skill in one focused quiz even if topics vary
+    const items = teacherQs.map((q) => ({
+      sectionNumber: (q.difficulty === 'hard' ? 3 : q.difficulty === 'medium' ? 2 : 1) as SectionNumber,
+      question: q,
+    }));
+    const customBuilt: BuiltAssessment = {
+      ...built,
+      assignmentId: `teacher-qs-${skill}-${Date.now()}`,
+      assignmentTitle: `${teacherQs[0]?.teacherName ?? 'Your Teacher'} · ${SKILL_META[skill].label} Questions`,
+      totalRequested: items.length,
+      totalSelected: items.length,
+      allQuestions: items,
+      sections: [
+        { sectionNumber: 1 as const, label: 'Level 1', difficulty: 'easy' as const, requestedCount: items.filter((i) => i.sectionNumber === 1).length, questions: items.filter((i) => i.sectionNumber === 1).map((i) => i.question) },
+        { sectionNumber: 2 as const, label: 'Level 2', difficulty: 'medium' as const, requestedCount: items.filter((i) => i.sectionNumber === 2).length, questions: items.filter((i) => i.sectionNumber === 2).map((i) => i.question) },
+        { sectionNumber: 3 as const, label: 'Level 3', difficulty: 'hard' as const, requestedCount: items.filter((i) => i.sectionNumber === 3).length, questions: items.filter((i) => i.sectionNumber === 3).map((i) => i.question) },
+      ].filter((s) => s.questions.length > 0),
+      shortages: [],
+    };
+    const sessionKey = ++runnerSeqRef.current;
+    setPendingClearancePrompt({ open: false });
+    setPendingExitAction(null);
+    setRunner({ kind: 'assessment', sessionKey, built: customBuilt, submitted: false });
+  };
 
   const handlePracticeTopic = (
     topicName: string,
@@ -2166,6 +2237,15 @@ export function App() {
               state={state}
               session={session}
               searchQuery={searchQuery}
+              onAddQuestions={handleAddQuestions}
+              onUpdateQuestion={handleUpdateQuestion}
+              onDeleteQuestion={handleDeleteQuestion}
+              onUpsertTopicMaterial={handleUpsertTopicMaterial}
+              onAddTopicQuestionSet={handleAddTopicQuestionSet}
+              onAddWritingPrompt={handleAddWritingPrompt}
+              onRemoveWritingPrompt={handleRemoveWritingPrompt}
+              onAddSpeakingParagraph={handleAddSpeakingParagraph}
+              onRemoveSpeakingParagraph={handleRemoveSpeakingParagraph}
               onRegisterInstitute={handleRegisterInstitute}
               onIssueTeacher={handleIssueTeacher}
               onAllocateStudents={handleAllocateStudents}
@@ -2256,12 +2336,20 @@ export function App() {
           ) : studentTab === 'home' ? (
             <HomeDashboard
               state={studentScopedState}
+              studentId={session.accessId}
               teacherMessages={studentTeacherMessages}
               studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onOpenSkill={handleOpenSkill}
+              onOpenLifeSkills={() => handleSelectStudentTab('life-skills')}
               onOpenLeaderboard={() => handleSelectStudentTab('leaderboard')}
               onMarkMessageRead={handleMarkMessageRead}
+            />
+          ) : studentTab === 'life-skills' ? (
+            <LifeSkillsView
+              studentId={session.accessId}
+              searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
             />
           ) : studentTab === 'leaderboard' ? (
             <LeaderboardView
@@ -2294,6 +2382,7 @@ export function App() {
                 handleStartMistakeClearance({ skill: selectedSkill })
               }
               onPracticeTopic={(topic) => handlePracticeTopic(topic, { skill: selectedSkill })}
+              onPracticeTeacherQuestions={handlePracticeTeacherQuestions}
             />
           ) : studentTab === 'mistakes' ? (
             <MistakesView

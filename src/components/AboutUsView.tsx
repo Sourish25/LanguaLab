@@ -16,8 +16,8 @@ const HOW_IT_WORKS_STEPS = [
   },
   {
     step: '02',
-    title: 'Master 6 Skills Across 3 Levels',
-    body: 'Practice Grammar, Vocabulary, Listening (inline on-site YouTube lessons), Reading passages, Writing (word-range prompts), and Speaking (read-aloud evaluation). Start at Level 1 (Easy), unlock Level 2 (Medium) once Easy is cleared, and reach Level 3 (Hard) after Medium.',
+    title: 'Master 7 Skills Including Life Skills',
+    body: 'Practice Grammar, Vocabulary, Listening (inline on-site YouTube lessons), Reading passages, Writing (word-range prompts), Speaking (read-aloud evaluation), and Life Skills (Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration, and Emotional Awareness). Start at Level 1 (Easy), unlock Level 2 (Medium) once Easy is cleared, and reach Level 3 (Hard) after Medium.',
   },
   {
     step: '03',
@@ -32,7 +32,7 @@ const HOW_IT_WORKS_STEPS = [
 ];
 
 const HIGHLIGHT_PILLS = [
-  { value: '6', label: 'Core English Skills' },
+  { value: '7', label: 'Communication & Life Skills' },
   { value: '3', label: 'Progressive Levels' },
   { value: 'Live', label: 'Timed Assignments' },
   { value: 'Excel', label: 'One-Click Reports' },
@@ -94,9 +94,9 @@ export function AboutUsDialog({
                 About Us
               </span>
               <h2 id="about-us-heading" className="about-hero-title">
-                LanguaLab
+                CLSL
               </h2>
-              <span className="brand-sub">Beyond Words, Towards Excellence.</span>
+              <span className="brand-sub">Communication and Life Skills Lab</span>
             </span>
           </div>
           <button
@@ -114,7 +114,7 @@ export function AboutUsDialog({
         </div>
 
         <p className="about-lead">
-          LanguaLab is a focused English proficiency and mistake-clearance workspace built for students, teachers, and institutes. Every attempt feeds clear progress levels, targeted revision material, and actionable teacher monitoring without distractions.
+          CLSL (Communication and Life Skills Lab) is a focused English proficiency, life skills, and mistake-clearance workspace built for students, teachers, and institutes. Every attempt feeds clear progress levels, targeted revision material, and actionable teacher monitoring without distractions.
         </p>
 
         <div className="about-highlight-grid" role="list" aria-label="Platform highlights">
@@ -128,7 +128,7 @@ export function AboutUsDialog({
 
         <section className="stack-md" aria-labelledby="how-it-works-heading">
           <h3 id="how-it-works-heading" style={{ fontSize: '1.18rem' }}>
-            How LanguaLab Works
+            How CLSL Works
           </h3>
           <div className="about-steps-grid">
             {HOW_IT_WORKS_STEPS.map((item) => (

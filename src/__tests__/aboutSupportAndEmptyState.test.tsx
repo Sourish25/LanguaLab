@@ -22,8 +22,8 @@ describe('About Us, Contact Support & Redesigned Empty Assignments State', () =>
     // Visible on Login screen
     const cornerLayer = screen.getByLabelText(/Site information and support/i);
     await user.click(within(cornerLayer).getByRole('button', { name: /^About Us$/i }));
-    expect(screen.getByRole('heading', { name: /How LanguaLab Works/i })).toBeInTheDocument();
-    expect(screen.getByText(/Master 6 Skills Across 3 Levels/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /How CLSL Works/i })).toBeInTheDocument();
+    expect(screen.getByText(/Master 7 Skills Including Life Skills/i)).toBeInTheDocument();
 
     // Jump directly from About Us to Contact Support
     const aboutDialog = screen.getByRole('dialog');

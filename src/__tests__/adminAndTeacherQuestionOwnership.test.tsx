@@ -1,0 +1,261 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SkillDetailView } from '../components/SkillDetailView';
+import { StartupAdminConsole } from '../components/StartupAdminConsole';
+import { TeacherStudio } from '../components/TeacherStudio';
+import { TestRunner } from '../components/TestRunner';
+import { createInitialState } from '../data/seedBank';
+import {
+  DEMO_ADMIN_ID,
+  DEMO_STUDENT_ID,
+  DEMO_TEACHER_ID,
+  hashPassword,
+} from '../domain/accessIds';
+import {
+  getQuestionAuthorLabel,
+  isDefaultClslQuestion,
+  scopeStateForStudent,
+} from '../domain/actions';
+import type { Question } from '../types/domain';
+
+const OTHER_TEACHER_ID = 'TCH-00001-9';
+const OTHER_STUDENT_ID = 'STU-00001-9-1';
+
+describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CLSL/Teacher badges', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function buildMultiTeacherState() {
+    const base = createInitialState();
+    base.accessIds.push(
+      {
+        id: OTHER_TEACHER_ID,
+        role: 'teacher',
+        instituteId: '00001',
+        teacherCode: '2',
+        label: 'Prof. Rohan Mehta',
+        passwordHash: hashPassword('Teacher#00002', OTHER_TEACHER_ID),
+        createdAt: '2026-01-10T09:00:00.000Z',
+      },
+      {
+        id: OTHER_STUDENT_ID,
+        role: 'student',
+        instituteId: '00001',
+        teacherCode: '2',
+        studentCode: '1',
+        assignedTeacherId: OTHER_TEACHER_ID,
+        label: 'Rohan Student',
+        passwordHash: hashPassword('Student#00002', OTHER_STUDENT_ID),
+        createdAt: '2026-01-10T09:05:00.000Z',
+      },
+    );
+
+    const teacher1Q: Question = {
+      id: 't1-q-1',
+      skill: 'grammar',
+      difficulty: 'easy',
+      topic: 'Tenses',
+      prompt: 'Teacher 1 exclusive grammar question prompt?',
+      options: ['A', 'B', 'C', 'D'],
+      correctIndex: 0,
+      explanation: 'T1 explanation',
+      source: 'teacher',
+      teacherId: DEMO_TEACHER_ID,
+      teacherName: 'Demo Teacher',
+      createdAt: '2026-12-20T10:00:00.000Z',
+    };
+    const teacher2Q: Question = {
+      id: 't2-q-1',
+      skill: 'grammar',
+      difficulty: 'easy',
+      topic: 'Punctuation',
+      prompt: 'Teacher 2 exclusive grammar question prompt?',
+      options: ['A', 'B', 'C', 'D'],
+      correctIndex: 1,
+      explanation: 'T2 explanation',
+      source: 'teacher',
+      teacherId: OTHER_TEACHER_ID,
+      teacherName: 'Prof. Rohan Mehta',
+      createdAt: '2026-12-20T11:00:00.000Z',
+    };
+    base.bank = [...base.bank, teacher1Q, teacher2Q];
+    return { base, teacher1Q, teacher2Q };
+  }
+
+  it('scopes teacher questions strictly to their own students while keeping CLSL defaults visible to all', () => {
+    const { base, teacher1Q, teacher2Q } = buildMultiTeacherState();
+
+    expect(isDefaultClslQuestion(base.bank[0])).toBe(true);
+    expect(getQuestionAuthorLabel(base.bank[0])).toBe('CLSL');
+    expect(isDefaultClslQuestion(teacher1Q)).toBe(false);
+    expect(getQuestionAuthorLabel(teacher1Q)).toBe('Demo Teacher');
+    expect(getQuestionAuthorLabel(teacher2Q)).toBe('Prof. Rohan Mehta');
+
+    const stu1Scoped = scopeStateForStudent(base, DEMO_STUDENT_ID);
+    expect(stu1Scoped.bank.some((q) => q.id === teacher1Q.id)).toBe(true);
+    expect(stu1Scoped.bank.some((q) => q.id === teacher2Q.id)).toBe(false);
+    expect(stu1Scoped.bank.some((q) => isDefaultClslQuestion(q))).toBe(true);
+
+    const stu2Scoped = scopeStateForStudent(base, OTHER_STUDENT_ID);
+    expect(stu2Scoped.bank.some((q) => q.id === teacher2Q.id)).toBe(true);
+    expect(stu2Scoped.bank.some((q) => q.id === teacher1Q.id)).toBe(false);
+    expect(stu2Scoped.bank.some((q) => isDefaultClslQuestion(q))).toBe(true);
+  });
+
+  it('shows Admin Set Questions and Question Bank with ONLY default CLSL questions (no teacher questions)', async () => {
+    const user = userEvent.setup();
+    const { base } = buildMultiTeacherState();
+
+    render(
+      <StartupAdminConsole
+        state={base}
+        session={{
+          role: 'admin',
+          accessId: DEMO_ADMIN_ID,
+          displayName: 'CLSL Admin',
+          signedInAt: new Date().toISOString(),
+        }}
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
+
+    const adminNav = screen.getByRole('navigation', { name: /Admin console sections/i });
+    await user.click(within(adminNav).getByRole('button', { name: /^Question Bank$/i }));
+
+    expect(screen.getByRole('heading', { level: 1, name: /CLSL Default Question Bank/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Teacher 1 exclusive grammar question prompt/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Teacher 2 exclusive grammar question prompt/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText('CLSL').length).toBeGreaterThan(0);
+
+    await user.click(within(adminNav).getByRole('button', { name: /^Set Questions$/i }));
+    expect(screen.getByRole('heading', { name: /Set Default CLSL Questions/i })).toBeInTheDocument();
+  });
+
+  it('shows Teacher Question Bank with ONLY their own questions (no CLSL defaults or other teachers)', () => {
+    const { base } = buildMultiTeacherState();
+
+    render(
+      <TeacherStudio
+        state={base}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          displayName: 'Demo Teacher',
+          signedInAt: new Date().toISOString(),
+        }}
+        activeTab="bank"
+        searchQuery=""
+        onChangeTab={() => undefined}
+        onAddQuestions={() => undefined}
+        onUpdateQuestion={() => undefined}
+        onDeleteQuestion={() => undefined}
+        onUpsertTopicMaterial={() => undefined}
+        onAddTopicQuestionSet={() => undefined}
+        onPublishAssignment={() => undefined}
+        onDeleteAssignment={() => undefined}
+        onUpdateAssignmentDueDate={() => undefined}
+        onUpsertProgressionDeadline={() => undefined}
+        onRemoveProgressionDeadline={() => undefined}
+        onAddWritingPrompt={() => undefined}
+        onRemoveWritingPrompt={() => undefined}
+        onReviewWritingSubmission={() => undefined}
+        onAddSpeakingParagraph={() => undefined}
+        onRemoveSpeakingParagraph={() => undefined}
+        onReviewSpeakingAttempt={() => undefined}
+        onSendTeacherMessage={() => undefined}
+        onSendTeacherAnnouncement={() => 0}
+        onRemoveTeacherMessage={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: /My Question Bank/i })).toBeInTheDocument();
+    expect(screen.getByText(/Teacher 1 exclusive grammar question prompt/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Teacher 2 exclusive grammar question prompt/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Demo Teacher')).toBeInTheDocument();
+  });
+
+  it('shows a separate button for Teacher questions on SkillDetailView and renders CLSL vs Teacher badge in TestRunner', async () => {
+    const user = userEvent.setup();
+    const { base, teacher1Q } = buildMultiTeacherState();
+    const stu1Scoped = scopeStateForStudent(base, DEMO_STUDENT_ID);
+    let calledSkill = '';
+
+    const { unmount } = render(
+      <SkillDetailView
+        state={stu1Scoped}
+        skill="grammar"
+        onBackToHome={() => undefined}
+        onStartProgressivePractice={() => undefined}
+        onStartSkillMistakeClearance={() => undefined}
+        onPracticeTopic={() => undefined}
+        onPracticeTeacherQuestions={(sk) => {
+          calledSkill = sk;
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: /Questions Set by Demo Teacher/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Practice Demo Teacher's Questions/i }));
+    expect(calledSkill).toBe('grammar');
+    unmount();
+
+    const defaultQ = base.bank[0];
+    render(
+      <TestRunner
+        mode="assessment"
+        assessment={{
+          assignmentId: 'badge-check',
+          assignmentTitle: 'Badge Check',
+          totalRequested: 2,
+          totalSelected: 2,
+          shortages: [],
+          sections: [
+            {
+              sectionNumber: 1,
+              label: 'Section 1',
+              difficulty: 'easy',
+              requestedCount: 2,
+              questions: [defaultQ, teacher1Q],
+            },
+          ],
+          allQuestions: [
+            { sectionNumber: 1, question: defaultQ },
+            { sectionNumber: 1, question: teacher1Q },
+          ],
+        }}
+        bank={base.bank}
+        topicMaterials={base.topicMaterials}
+        onSubmitAssessment={() => ({
+          attempt: {
+            id: 'a1',
+            assignmentId: 'badge-check',
+            assignmentTitle: 'Badge Check',
+            startedAt: new Date().toISOString(),
+            completedAt: new Date().toISOString(),
+            totalQuestions: 2,
+            correctCount: 0,
+            wrongCount: 2,
+            questionIds: [defaultQ.id, teacher1Q.id],
+            wrongQuestionIds: [defaultQ.id, teacher1Q.id],
+            sectionSummaries: [],
+            questionDetails: [],
+          },
+          newMistakes: [],
+        })}
+        onExit={() => undefined}
+        onGoToClearMistakes={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId('question-author-badge')).toHaveTextContent('CLSL');
+    await user.click(screen.getByRole('button', { name: /Next/i }));
+    expect(screen.getByTestId('question-author-badge')).toHaveTextContent('Demo Teacher');
+  });
+});

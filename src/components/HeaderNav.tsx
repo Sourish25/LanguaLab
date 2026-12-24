@@ -109,14 +109,14 @@ export function HeaderNav({
             type="button"
             className="brand-lockup"
             onClick={handleBrandClick}
-            aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to LanguaLab home'}
+            aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to CLSL home'}
           >
             <span className="brand-disc">
               <BrandSealIcon size={36} variant="disc" />
             </span>
             <span className="brand-text-group">
-              <span className="brand-title">LanguaLab</span>
-              <span className="brand-sub">Beyond Words, Towards Excellence.</span>
+              <span className="brand-title">CLSL</span>
+              <span className="brand-sub">Communication and Life Skills Lab</span>
             </span>
           </button>
 

@@ -258,8 +258,8 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
             <BrandSealIcon size={50} variant="tile" />
           </div>
           <div className="brand-text-group">
-            <span className="brand-title">LanguaLab</span>
-            <span className="brand-sub">Beyond Words, Towards Excellence.</span>
+            <span className="brand-title">CLSL</span>
+            <span className="brand-sub">Communication and Life Skills Lab</span>
           </div>
         </div>
       </header>
@@ -303,7 +303,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
               {!humanVerified && (
                 <>
                   <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                    {`Autonomous navigation is restricted on LanguaLab (${gateReason}). Press and hold the button until verification completes.`}
+                    {`Autonomous navigation is restricted on CLSL (${gateReason}). Press and hold the button until verification completes.`}
                   </p>
                   <button
                     type="button"
@@ -482,7 +482,7 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
               <summary>Forgot password?</summary>
               <p className="muted-copy" style={{ marginTop: '8px', fontSize: '0.84rem' }}>
                 Students can ask their assigned teacher to reset their password inside Teacher
-                Studio. Teachers can request a reset from their LanguaLab Startup Administrator or
+                Studio. Teachers can request a reset from their CLSL Startup Administrator or
                 update their password from the top bar once signed in.
               </p>
             </details>

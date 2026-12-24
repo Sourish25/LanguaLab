@@ -234,8 +234,8 @@ describe('Skill Levels (3 Levels: 1 -> 2 -> 3), Mistake Vault & Pass Gate', () =
     expect(gramDetail.tiers[2].unlocked).toBe(false);
     expect(gramDetail.activeTier?.difficulty).toBe('medium');
     expect(gramDetail.accuracyPercent).toBe(100);
-    const clausesTopic = gramDetail.topicBreakdowns.find((t) => t.topic === 'Clauses, Modifiers & Inversion')!;
-    expect(clausesTopic.unlockedTotal).toBe(3);
-    expect(clausesTopic.lockedHigherCount).toBe(3);
+    const clausesTopic = gramDetail.topicBreakdowns.find((t) => t.topic === 'Sentences, Clauses & Reporting')!;
+    expect(clausesTopic.unlockedTotal).toBe(6);
+    expect(clausesTopic.lockedHigherCount).toBe(5);
   });
 });

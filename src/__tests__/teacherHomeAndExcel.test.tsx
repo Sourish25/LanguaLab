@@ -106,7 +106,7 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     expect(screen.getByText(/Added vocabulary \(hard\) question to the bank/i)).toBeInTheDocument();
 
     // Return to Teacher Home via brand click, open Set Questions -> Writing, and set Difficulty Category = Hard
-    await user.click(screen.getByRole('button', { name: /Return to LanguaLab home/i }));
+    await user.click(screen.getByRole('button', { name: /Return to CLSL home/i }));
     expect(screen.getByRole('heading', { name: /Class Overview/i })).toBeInTheDocument();
     await user.click(within(teacherNav).getByRole('button', { name: /^Set Questions$/i }));
     await user.click(screen.getByRole('button', { name: /Add Writing Question/i }));

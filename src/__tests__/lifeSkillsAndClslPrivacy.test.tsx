@@ -1,0 +1,220 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { HomeDashboard } from '../components/HomeDashboard';
+import { LifeSkillsView } from '../components/LifeSkillsView';
+import { TeacherStudentReportsPanel } from '../components/TeacherStudentReportsPanel';
+import { DEMO_STUDENT_ID, DEMO_TEACHER_ID } from '../domain/accessIds';
+import { recordLiveArenaSession, recordLiveBattle } from '../domain/actions';
+import {
+  computeLiveBattleTimeTotals,
+  isTimeOnlyArenaRecord,
+  mergeBrowserLiveDataIntoState,
+  sanitizeStateForCloud,
+  saveLocalLiveArenaSessions,
+  saveLocalLiveBattleHistory,
+} from '../domain/liveBattleStorage';
+import { createInitialState } from '../data/seedBank';
+import { LIFE_SKILL_SECTIONS } from '../data/lifeSkills';
+
+describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('defines all 6 Life Skills sections with corrected spellings', () => {
+    expect(LIFE_SKILL_SECTIONS.map((s) => s.label)).toEqual([
+      'Problem Solving',
+      'Decision Making',
+      'Critical Thinking',
+      'Leadership Skills',
+      'Collaboration',
+      'Emotional Awareness',
+    ]);
+  });
+
+  it('renders Life Skills as the 7th skill card on HomeDashboard', async () => {
+    const user = userEvent.setup();
+    let opened = false;
+    render(
+      <HomeDashboard
+        state={createInitialState()}
+        studentId={DEMO_STUDENT_ID}
+        searchQuery=""
+        onOpenSkill={() => undefined}
+        onOpenLifeSkills={() => {
+          opened = true;
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/across 7 skills/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Open Life Skills/i }));
+    expect(opened).toBe(true);
+  });
+
+  it('completes a Life Skills scenario quiz and shows review only after finishing', async () => {
+    const user = userEvent.setup();
+    render(
+      <LifeSkillsView
+        studentId={DEMO_STUDENT_ID}
+        searchQuery=""
+        onBackToHome={() => undefined}
+      />,
+    );
+
+    for (const label of [
+      'Problem Solving',
+      'Decision Making',
+      'Critical Thinking',
+      'Leadership Skills',
+      'Collaboration',
+      'Emotional Awareness',
+    ]) {
+      expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+    }
+
+    const startBtns = screen.getAllByRole('button', { name: /Start Section/i });
+    await user.click(startBtns[0]);
+    expect(screen.getByText(/Results reveal after completing all scenarios/i)).toBeInTheDocument();
+
+    const section = LIFE_SKILL_SECTIONS[0];
+    for (let i = 0; i < section.questions.length; i += 1) {
+      const q = section.questions[i];
+      await user.click(screen.getByRole('radio', { name: new RegExp(q.options[q.correctIndex].slice(0, 20), 'i') }));
+      const nextBtn =
+        i < section.questions.length - 1
+          ? screen.getByRole('button', { name: /Next Scenario/i })
+          : screen.getByRole('button', { name: /Finish & Review/i });
+      await user.click(nextBtn);
+    }
+
+    expect(screen.getByText(/Session Complete/i)).toBeInTheDocument();
+    expect(screen.getByText(/Problem Solving: 4\/4 \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Key Takeaways/i)).toBeInTheDocument();
+  });
+
+  it('strips all Live Battle details from cloud payloads and syncs only time spent per section', () => {
+    let state = createInitialState();
+    state = recordLiveBattle(state, {
+      id: 'duel-secret-1',
+      roomCode: 'LL-SECR',
+      mode: 'code',
+      skill: 'vocabulary',
+      studentId: DEMO_STUDENT_ID,
+      studentName: 'Demo Student',
+      opponentName: 'Private Rival',
+      opponentIsLivePeer: true,
+      playerScore: 4,
+      opponentScore: 2,
+      totalQuestions: 5,
+      playerTotalMs: 65_000,
+      opponentTotalMs: 70_000,
+      outcome: 'win',
+      completedAt: '2026-12-20T10:00:00.000Z',
+    });
+    state = recordLiveArenaSession(state, {
+      id: 'rp-secret-1',
+      section: 'roleplay',
+      roomCode: 'RP-SECR',
+      title: 'Private Cafe Scenario',
+      detailLabel: 'Role: Customer',
+      studentId: DEMO_STUDENT_ID,
+      studentName: 'Demo Student',
+      opponentName: 'Secret Peer',
+      opponentIsLivePeer: true,
+      durationMs: 120_000,
+      turnsCompleted: 4,
+      wordsSpoken: 88,
+      completed: true,
+      completedAt: '2026-12-20T10:10:00.000Z',
+    });
+
+    const cloud = sanitizeStateForCloud(state);
+    expect(cloud.liveBattleHistory).toEqual([]);
+    expect(cloud.liveArenaSessions).toHaveLength(2);
+    for (const rec of cloud.liveArenaSessions ?? []) {
+      expect(isTimeOnlyArenaRecord(rec)).toBe(true);
+      expect(rec.title).toBe('');
+      expect(rec.detailLabel).toBe('');
+      expect(rec.opponentName).toBe('');
+      expect(rec.roomCode).toBeUndefined();
+      expect(rec.wordsSpoken).toBeUndefined();
+      expect(rec.studentName).toBe('');
+    }
+
+    const totals = computeLiveBattleTimeTotals(
+      DEMO_STUDENT_ID,
+      cloud.liveBattleHistory,
+      cloud.liveArenaSessions,
+    );
+    expect(totals).toEqual({
+      duelMs: 65_000,
+      roleplayMs: 120_000,
+      debateMs: 0,
+      totalMs: 185_000,
+    });
+
+    // Browser storage restores full records on the student's own device without relying on cloud
+    saveLocalLiveBattleHistory(state.liveBattleHistory ?? []);
+    saveLocalLiveArenaSessions(state.liveArenaSessions ?? []);
+    const mergedBack = mergeBrowserLiveDataIntoState(cloud);
+    expect(mergedBack.liveBattleHistory?.some((b) => b.id === 'duel-secret-1')).toBe(true);
+    expect(mergedBack.liveArenaSessions?.some((s) => s.id === 'rp-secret-1')).toBe(true);
+
+    // No double counting when both local full history and time-only record are present
+    const mergedTotals = computeLiveBattleTimeTotals(
+      DEMO_STUDENT_ID,
+      mergedBack.liveBattleHistory,
+      mergedBack.liveArenaSessions,
+    );
+    expect(mergedTotals).toEqual(totals);
+  });
+
+  it('shows teacher the time-only breakdown when cloud has only time records', async () => {
+    const user = userEvent.setup();
+    let state = createInitialState();
+    state = recordLiveBattle(state, {
+      id: 'duel-1',
+      roomCode: 'LL-9999',
+      mode: 'random',
+      skill: 'grammar',
+      studentId: DEMO_STUDENT_ID,
+      studentName: 'Demo Student',
+      opponentName: 'Hidden Opponent',
+      opponentIsLivePeer: false,
+      playerScore: 3,
+      opponentScore: 2,
+      totalQuestions: 5,
+      playerTotalMs: 90_000,
+      opponentTotalMs: 95_000,
+      outcome: 'win',
+      completedAt: '2026-12-20T10:00:00.000Z',
+    });
+    const cloudOnly = sanitizeStateForCloud(state);
+
+    render(
+      <TeacherStudentReportsPanel
+        state={cloudOnly}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          displayName: 'Demo Teacher',
+          signedInAt: '2026-12-20T09:00:00.000Z',
+        }}
+        searchQuery=""
+        onSendTeacherMessage={() => undefined}
+        onSendTeacherAnnouncement={() => 0}
+        onRemoveTeacherMessage={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: new RegExp(DEMO_STUDENT_ID, 'i') }));
+    await user.click(screen.getByRole('button', { name: /Live Battle/i }));
+    expect(screen.getByText(/Only total time spent is synced/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/1m 30s/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/Hidden Opponent/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/LL-9999/i)).not.toBeInTheDocument();
+  });
+});

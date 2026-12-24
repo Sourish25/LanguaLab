@@ -1,4 +1,5 @@
 import { SKILL_META } from './levels';
+import { hasStructuredSections, resolveCanonicalSection } from './skillSections';
 import { parseYouTubeUrl } from './youtube';
 import type {
   ActiveSkill,
@@ -23,11 +24,15 @@ export function getQuestionTopic(item: {
   passage?: ReadingPassage;
   skill: ActiveSkill;
 }): string {
-  return (
+  const raw =
     normalizeTopicName(item.topic) ||
     normalizeTopicName(item.passage?.topic) ||
-    SKILL_META[item.skill].label
-  );
+    SKILL_META[item.skill].label;
+  if (hasStructuredSections(item.skill)) {
+    const resolved = resolveCanonicalSection(item.skill, raw);
+    if (resolved) return resolved;
+  }
+  return raw;
 }
 
 export function getMistakeTopic(mistake: {

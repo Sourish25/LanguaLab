@@ -368,7 +368,7 @@ export function PasswordChangeDialog({
       : session?.role === 'admin'
         ? 'Admin Profile'
         : 'Student Profile';
-  const displayName = session?.displayName ?? credential?.label ?? 'LanguaLab User';
+  const displayName = session?.displayName ?? credential?.label ?? 'CLSL User';
   const accessId = credential?.id ?? session?.accessId ?? 'Active Account';
   const initials = getInitials(displayName);
   const isStudent = session?.role === 'student';

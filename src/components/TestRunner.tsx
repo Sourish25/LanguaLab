@@ -6,6 +6,7 @@ import {
 } from '../domain/antiAi';
 import { SKILL_META } from '../domain/levels';
 import type { BuiltAssessment } from '../domain/picker';
+import { getQuestionAuthorLabel, isDefaultClslQuestion } from '../domain/actions';
 import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { getMistakeTopic, getQuestionTopic, resolveTopicResources } from '../domain/topics';
@@ -885,6 +886,12 @@ function AssessmentSessionRunner({
                       >
                         {isCorrect ? 'Correct' : isSkipped ? 'Skipped' : 'Incorrect'}
                       </span>
+                      <span
+                        className={`status-tag ${isDefaultClslQuestion(q) ? 'status-tag-neutral' : 'status-tag-passed'}`}
+                        style={{ fontSize: '0.72rem' }}
+                      >
+                        {getQuestionAuthorLabel(q)}
+                      </span>
                       <span className="meta-label">Q{idx + 1}</span>
                       <span className="meta-label">Topic: {getQuestionTopic(q)}</span>
                       <span className="meta-label">Skill: {q.skill}</span>
@@ -1113,6 +1120,18 @@ function AssessmentSessionRunner({
               />
             );
           })()}
+
+          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+            <span
+              className={`status-tag ${isDefaultClslQuestion(currentItem.question) ? 'status-tag-neutral' : 'status-tag-passed'}`}
+              data-testid="question-author-badge"
+            >
+              {getQuestionAuthorLabel(currentItem.question)}
+            </span>
+            <span className="meta-label">
+              {getQuestionTopic(currentItem.question)}
+            </span>
+          </div>
 
           <h1
             style={{

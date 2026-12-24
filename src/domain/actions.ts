@@ -15,6 +15,12 @@ import {
   type RegisterInstituteInput,
 } from './accessIds';
 import { DIFFICULTY_WEIGHT } from './levels';
+import { getSpeakingSection, getWritingSection } from './skillSections';
+import {
+  buildTimeOnlyRecord,
+  isTimeOnlyArenaRecord,
+  makeTimeOnlyArenaId,
+} from './liveBattleStorage';
 import { dedupeStudyLinks, getQuestionTopic, normalizeTopicName, topicKey } from './topics';
 import type {
   AccessCredential,
@@ -665,6 +671,30 @@ export function resetSeenHistory(
   };
 }
 
+export function isDefaultClslQuestion(q: Pick<Question, 'source' | 'teacherId'>): boolean {
+  return q.source === 'seed' || !q.teacherId;
+}
+
+export function getQuestionAuthorLabel(
+  q: Pick<Question, 'source' | 'teacherId' | 'teacherName'>,
+): string {
+  if (isDefaultClslQuestion(q)) return 'CLSL';
+  return q.teacherName?.trim() || 'Teacher';
+}
+
+export function isDefaultClslPrompt(
+  item: Pick<WritingPrompt | SpeakingParagraph, 'createdBy' | 'teacherId'>,
+): boolean {
+  return item.createdBy === 'curriculum' || !item.teacherId;
+}
+
+export function getPromptAuthorLabel(
+  item: Pick<WritingPrompt | SpeakingParagraph, 'createdBy' | 'teacherId' | 'teacherName'>,
+): string {
+  if (isDefaultClslPrompt(item)) return 'CLSL';
+  return item.teacherName?.trim() || 'Teacher';
+}
+
 export function scopeStateForStudent(
   state: LanguaLabState,
   studentAccessId?: string,
@@ -672,6 +702,31 @@ export function scopeStateForStudent(
   if (!studentAccessId) return state;
   const normId = normalizeAccessId(studentAccessId);
   if (!normId) return state;
+
+  const studentCred = state.accessIds.find(
+    (c) => normalizeAccessId(c.id) === normId,
+  );
+  const assignedTeacherNorm = studentCred?.assignedTeacherId
+    ? normalizeAccessId(studentCred.assignedTeacherId)
+    : '';
+
+  const bank = state.bank.filter((q) => {
+    if (isDefaultClslQuestion(q)) return true;
+    if (!assignedTeacherNorm) return false;
+    return normalizeAccessId(q.teacherId ?? '') === assignedTeacherNorm;
+  });
+
+  const writingPrompts = (state.writingPrompts ?? []).filter((p) => {
+    if (isDefaultClslPrompt(p)) return true;
+    if (!assignedTeacherNorm) return false;
+    return normalizeAccessId(p.teacherId ?? '') === assignedTeacherNorm;
+  });
+
+  const speakingParagraphs = (state.speakingParagraphs ?? []).filter((p) => {
+    if (isDefaultClslPrompt(p)) return true;
+    if (!assignedTeacherNorm) return false;
+    return normalizeAccessId(p.teacherId ?? '') === assignedTeacherNorm;
+  });
 
   const attempts = state.attempts.filter(
     (a) => !a.studentId || normalizeAccessId(a.studentId) === normId,
@@ -707,6 +762,9 @@ export function scopeStateForStudent(
 
   return {
     ...state,
+    bank,
+    writingPrompts,
+    speakingParagraphs,
     attempts,
     mistakes,
     writingSubmissions,
@@ -1080,6 +1138,7 @@ export function recordWritingSubmission(
   const submission: WritingSubmission = {
     id: `wsub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     promptId: payload.prompt.id,
+    section: getWritingSection(payload.prompt),
     topic: payload.prompt.topic,
     minWords: payload.prompt.minWords,
     maxWords: payload.prompt.maxWords,
@@ -1153,6 +1212,9 @@ export interface RecordSpeakingAttemptPayload {
   pauseCount?: number;
   longestPauseMs?: number;
   speechLang?: string;
+  audioRecordingId?: string;
+  audioExpiresAt?: string;
+  audioMimeType?: string;
   durationMs: number;
   recognitionUsed: boolean;
   authorship?: SpeakingAttempt['authorship'];
@@ -1188,6 +1250,7 @@ export function recordSpeakingAttempt(
   const attempt: SpeakingAttempt = {
     id: `spk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     paragraphId: payload.paragraph.id,
+    section: getSpeakingSection(payload.paragraph),
     title: payload.paragraph.title,
     topic: payload.paragraph.topic,
     targetParagraph: payload.paragraph.paragraph,
@@ -1207,6 +1270,9 @@ export function recordSpeakingAttempt(
     longestPauseMs: payload.longestPauseMs ?? 0,
     recognitionConfidence: payload.recognitionConfidence ?? null,
     ...(payload.speechLang ? { speechLang: payload.speechLang } : {}),
+    ...(payload.audioRecordingId ? { audioRecordingId: payload.audioRecordingId } : {}),
+    ...(payload.audioExpiresAt ? { audioExpiresAt: payload.audioExpiresAt } : {}),
+    ...(payload.audioMimeType ? { audioMimeType: payload.audioMimeType } : {}),
     ...(evalResult.stuckWords.length > 0 ? { stuckWords: evalResult.stuckWords.slice(0, 12) } : {}),
     durationMs: safeDuration,
     wordsPerMinute: evalResult.wordsPerMinute,
@@ -1244,6 +1310,24 @@ export function reviewSpeakingAttempt(
   return changed ? { ...state, speakingAttempts: next } : state;
 }
 
+function upsertTimeOnlyArenaRecord(
+  sessions: LiveArenaSessionRecord[],
+  studentId: string | undefined,
+  section: LiveArenaSessionRecord['section'],
+  addedDurationMs: number,
+  completedAt: string,
+): LiveArenaSessionRecord[] {
+  const sid = normalizeAccessId(studentId ?? '');
+  if (!sid) return sessions;
+  const timeId = makeTimeOnlyArenaId(sid, section);
+  const prev = sessions.find((s) => s.id === timeId);
+  const safeAdd = Math.max(0, Math.round(Number.isFinite(addedDurationMs) ? addedDurationMs : 0));
+  const nextTotal = (prev?.durationMs ?? 0) + safeAdd;
+  const nextRecord = buildTimeOnlyRecord(sid, section, nextTotal, completedAt);
+  const rest = sessions.filter((s) => s.id !== timeId);
+  return [nextRecord, ...rest];
+}
+
 export function recordLiveBattle(
   state: LanguaLabState,
   record: LiveBattleRecord,
@@ -1252,9 +1336,17 @@ export function recordLiveBattle(
   if (existing.some((r) => r.id === record.id)) {
     return state;
   }
+  const nextArena = upsertTimeOnlyArenaRecord(
+    state.liveArenaSessions ?? [],
+    record.studentId,
+    'duel',
+    record.playerTotalMs,
+    record.completedAt,
+  );
   return {
     ...state,
     liveBattleHistory: [record, ...existing].slice(0, 100),
+    liveArenaSessions: nextArena,
   };
 }
 
@@ -1266,8 +1358,18 @@ export function recordLiveArenaSession(
   if (existing.some((r) => r.id === record.id)) {
     return state;
   }
+  const withRecord = [record, ...existing];
+  const nextArena = isTimeOnlyArenaRecord(record)
+    ? withRecord
+    : upsertTimeOnlyArenaRecord(
+        withRecord,
+        record.studentId,
+        record.section,
+        record.durationMs,
+        record.completedAt,
+      );
   return {
     ...state,
-    liveArenaSessions: [record, ...existing].slice(0, 200),
+    liveArenaSessions: nextArena.slice(0, 220),
   };
 }

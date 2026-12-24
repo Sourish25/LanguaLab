@@ -10,13 +10,31 @@ import {
   type RegisterInstituteInput,
 } from '../domain/accessIds';
 import { playSound } from '../domain/soundFx';
-import type { LanguaLabState, UserSession } from '../types/domain';
+import type {
+  LanguaLabState,
+  Question,
+  SpeakingParagraph,
+  TeacherTab,
+  TopicMaterial,
+  UserSession,
+  WritingPrompt,
+} from '../types/domain';
 import { ClassroomIcon, KeyIcon, StudentsIcon } from './Icons';
+import { TeacherStudio } from './TeacherStudio';
 
 export interface StartupAdminConsoleProps {
   state: LanguaLabState;
   session: UserSession;
   searchQuery?: string;
+  onAddQuestions?: (questions: Question[]) => void;
+  onUpdateQuestion?: (question: Question) => void;
+  onDeleteQuestion?: (questionId: string) => void;
+  onUpsertTopicMaterial?: (material: TopicMaterial) => void;
+  onAddTopicQuestionSet?: (payload: { material?: TopicMaterial; questions: Question[] }) => void;
+  onAddWritingPrompt?: (prompt: WritingPrompt) => void;
+  onRemoveWritingPrompt?: (promptId: string) => void;
+  onAddSpeakingParagraph?: (paragraph: SpeakingParagraph) => void;
+  onRemoveSpeakingParagraph?: (paragraphId: string) => void;
   onRegisterInstitute: (input: RegisterInstituteInput) => { ok: boolean; error?: string };
   onIssueTeacher: (
     input: IssueTeacherInput,
@@ -50,6 +68,15 @@ export function StartupAdminConsole({
   state,
   session,
   searchQuery = '',
+  onAddQuestions,
+  onUpdateQuestion,
+  onDeleteQuestion,
+  onUpsertTopicMaterial,
+  onAddTopicQuestionSet,
+  onAddWritingPrompt,
+  onRemoveWritingPrompt,
+  onAddSpeakingParagraph,
+  onRemoveSpeakingParagraph,
   onRegisterInstitute,
   onIssueTeacher,
   onAllocateStudents,
@@ -100,6 +127,7 @@ export function StartupAdminConsole({
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [adminTab, setAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
   const [directoryNotice, setDirectoryNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const normalizedSessionId = normalizeAccessId(session.accessId ?? '');
@@ -352,6 +380,77 @@ export function StartupAdminConsole({
           <span className="status-tag status-tag-passed">{students.length} Student(s)</span>
         </div>
       </div>
+
+      <nav className="nav-tabs" aria-label="Admin console sections" style={{ width: 'fit-content' }}>
+        <button
+          type="button"
+          className={`nav-tab ${adminTab === 'provisioning' ? 'is-active' : ''}`}
+          aria-current={adminTab === 'provisioning' ? 'page' : undefined}
+          onClick={() => {
+            playSound('click');
+            setAdminTab('provisioning');
+          }}
+        >
+          Provisioning
+        </button>
+        <button
+          type="button"
+          className={`nav-tab ${adminTab === 'author' ? 'is-active' : ''}`}
+          aria-current={adminTab === 'author' ? 'page' : undefined}
+          onClick={() => {
+            playSound('click');
+            setAdminTab('author');
+          }}
+        >
+          Set Questions
+        </button>
+        <button
+          type="button"
+          className={`nav-tab ${adminTab === 'bank' ? 'is-active' : ''}`}
+          aria-current={adminTab === 'bank' ? 'page' : undefined}
+          onClick={() => {
+            playSound('click');
+            setAdminTab('bank');
+          }}
+        >
+          Question Bank
+        </button>
+      </nav>
+
+      {adminTab !== 'provisioning' ? (
+        <TeacherStudio
+          mode="admin"
+          state={state}
+          session={session}
+          activeTab={adminTab}
+          searchQuery={searchQuery}
+          onChangeTab={(next: TeacherTab) => {
+            if (next === 'author' || next === 'bank') {
+              setAdminTab(next);
+            }
+          }}
+          onAddQuestions={onAddQuestions ?? (() => undefined)}
+          onUpdateQuestion={onUpdateQuestion ?? (() => undefined)}
+          onDeleteQuestion={onDeleteQuestion ?? (() => undefined)}
+          onUpsertTopicMaterial={onUpsertTopicMaterial ?? (() => undefined)}
+          onAddTopicQuestionSet={onAddTopicQuestionSet ?? (() => undefined)}
+          onPublishAssignment={() => undefined}
+          onDeleteAssignment={() => undefined}
+          onUpdateAssignmentDueDate={() => undefined}
+          onUpsertProgressionDeadline={() => undefined}
+          onRemoveProgressionDeadline={() => undefined}
+          onAddWritingPrompt={onAddWritingPrompt ?? (() => undefined)}
+          onRemoveWritingPrompt={onRemoveWritingPrompt ?? (() => undefined)}
+          onReviewWritingSubmission={() => undefined}
+          onAddSpeakingParagraph={onAddSpeakingParagraph ?? (() => undefined)}
+          onRemoveSpeakingParagraph={onRemoveSpeakingParagraph ?? (() => undefined)}
+          onReviewSpeakingAttempt={() => undefined}
+          onSendTeacherMessage={() => undefined}
+          onSendTeacherAnnouncement={() => 0}
+          onRemoveTeacherMessage={() => undefined}
+        />
+      ) : (
+        <>
 
       <section className="skill-analytics-strip" aria-label="Provisioning summary">
         <article className="bento-card scroll-reveal">
@@ -1042,6 +1141,8 @@ export function StartupAdminConsole({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }
