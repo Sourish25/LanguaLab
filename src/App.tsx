@@ -2413,6 +2413,7 @@ export function App() {
             <SkillDetailView
               state={studentScopedState}
               skill={selectedSkill}
+              studentKey={session.accessId ?? session.displayName}
               studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}

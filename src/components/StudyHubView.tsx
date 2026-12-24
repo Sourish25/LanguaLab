@@ -40,8 +40,15 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
       {
         id: 'listening',
         label: 'Listening',
-        tagline: 'Active listening cues, note-taking, and comprehension theory.',
-        sections: ['Audio-Video Lessons', 'Main Idea & Tone', 'Detail Recall'],
+        tagline: 'Echo dictation tracks, connected-speech Ear Notes, and YouTube guides.',
+        sections: [
+          'Short Stories',
+          'Conversations',
+          'News & Global Briefs',
+          'Academic & IELTS',
+          'Sounds & Minimal Pairs',
+          'Audio-Video Lessons',
+        ],
       },
       {
         id: 'reading',

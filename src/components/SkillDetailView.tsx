@@ -8,6 +8,7 @@ import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import { getQuestionTopic, topicKey } from '../domain/topics';
 import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
+import { ListeningDictationStudio } from './ListeningDictationStudio';
 import { WordOfTheDayCard } from './WordOfTheDayCard';
 
 function formatPaceSeconds(ms: number): string {
@@ -19,6 +20,7 @@ function formatPaceSeconds(ms: number): string {
 export interface SkillDetailViewProps {
   state: LanguaLabState;
   skill: ActiveSkill;
+  studentKey?: string;
   studentTeacherId?: string;
   searchQuery?: string;
   onBackToHome: () => void;
@@ -31,6 +33,7 @@ export interface SkillDetailViewProps {
 export function SkillDetailView({
   state,
   skill,
+  studentKey = 'guest',
   studentTeacherId,
   searchQuery = '',
   onBackToHome,
@@ -312,6 +315,15 @@ export function SkillDetailView({
       </div>
 
       {skill === 'vocabulary' && <WordOfTheDayCard />}
+
+      {skill === 'listening' && (
+        <ListeningDictationStudio
+          studentKey={studentKey}
+          videoQuestionCount={detail.totalCount}
+          searchQuery={searchQuery}
+          onStartVideoMcq={() => onStartProgressivePractice('listening')}
+        />
+      )}
 
       {teacherOnlyQuestions.length > 0 && onPracticeTeacherQuestions && (
         <section

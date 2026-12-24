@@ -164,7 +164,7 @@ const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> 
   },
   listening: {
     label: 'Listening',
-    desc: 'Attach YouTube audio-visual lessons and MCQs by difficulty.',
+    desc: 'Attach YouTube lessons and comprehension MCQs paired with Echo Dictation.',
   },
   reading: {
     label: 'Reading',

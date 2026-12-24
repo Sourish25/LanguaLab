@@ -167,6 +167,9 @@ function QuestionMediaBlock({
               {question.youtube.cueNote}
             </p>
           )}
+          <p className="muted-copy" style={{ fontSize: '0.8rem', margin: 0 }}>
+            Echo Tip: Slow playback in the player if needed, pause after key phrases, and silently shadow the speaker to catch weak forms.
+          </p>
         </div>
       )}
 

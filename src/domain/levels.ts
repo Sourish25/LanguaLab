@@ -44,8 +44,8 @@ export const SKILL_META: Record<
   },
   listening: {
     label: 'Listening',
-    formatLabel: 'YouTube Video + MCQ',
-    shortDescription: 'Audio-visual comprehension from assigned YouTube English lessons.',
+    formatLabel: 'Echo Dictation + Video MCQ',
+    shortDescription: 'Sentence dictation, Echo Gap cloze, Shadow Read, and YouTube lessons.',
   },
   reading: {
     label: 'Reading',
