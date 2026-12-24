@@ -489,7 +489,7 @@ export function LifeSkillsView({
                 : `${LIFE_SKILL_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''} Life Skills`}
             </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Thinking (Critical and Creative, Problem Solving, Decision Making), Feeling (Emotional Intelligence, Compassion, Resilience), and Collaborating (Leadership, Teamwork, Ethics).
+              Thinking (Critical and Creative, Problem Solving, Decision Making), Feeling (Emotional Intelligence, Compassion, Resilience), and Collaborating (Leadership, Teamwork, Ethicality).
             </p>
           </div>
           <span className="meta-label">

@@ -36,7 +36,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Emotional Intelligence',
       'Compassion',
       'Resilience',
-      'Ethics',
+      'Ethicality',
     ]);
   });
 
@@ -59,7 +59,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(getLifeSkillSectionsByCategory('collaboration').map((s) => s.label)).toEqual([
       'Leadership',
       'Teamwork',
-      'Ethics',
+      'Ethicality',
     ]);
   });
 
@@ -134,7 +134,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     await user.click(screen.getByRole('button', { name: /Collaborating \(3\)/i }));
     expect(screen.getByRole('heading', { name: 'Leadership' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Teamwork' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Ethics' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ethicality' })).toBeInTheDocument();
   });
 
   it('completes a Life Skills scenario quiz and shows review only after finishing', async () => {
@@ -156,7 +156,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Resilience',
       'Leadership',
       'Teamwork',
-      'Ethics',
+      'Ethicality',
     ]) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }

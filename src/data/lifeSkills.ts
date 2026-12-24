@@ -563,7 +563,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'ethics',
-    label: 'Ethics',
+    label: 'Ethicality',
     tagline: 'Act with integrity, fairness, and honesty when shortcuts tempt you.',
     description: 'Honor commitments, credit others properly, protect privacy, and make principled choices even when nobody is watching.',
     takeaways: [
