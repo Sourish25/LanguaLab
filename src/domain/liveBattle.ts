@@ -108,7 +108,7 @@ export function battleSkillBlurb(skill: BattleSkill): string {
     case 'reading': return '1 focused paragraph with 5 MCQ questions.';
     case 'listening': return '5 audio-video comprehension MCQ rounds.';
     case 'writing': return '5 MCQs on email, essay, report & tone craft.';
-    case 'speaking': return '5 MCQs on pacing, debates, GD & dialogues.';
+    case 'speaking': return 'Speed Pronunciation game, Role Play, Debates & 2v2/3v3 GD.';
     case 'life-skills': return '5 scenario MCQs on leadership & decisions.';
   }
 }

@@ -45,7 +45,9 @@ import {
   TrophyIcon,
 } from './Icons';
 import { DebateStudio } from './DebateStudio';
+import { GroupDiscussionStudio } from './GroupDiscussionStudio';
 import { RolePlayStudio } from './RolePlayStudio';
+import { SpeedPronunciationGame } from './SpeedPronunciationGame';
 
 export interface LiveBattleViewProps {
   session: UserSession;
@@ -94,7 +96,7 @@ export function LiveBattleView({
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
-  const [arenaMode, setArenaMode] = useState<'battles' | 'roleplay' | 'debates'>('battles');
+  const [speakingMode, setSpeakingMode] = useState<'menu' | 'speed-game' | 'roleplay' | 'debates' | 'gd'>('menu');
   const [arenaInSession, setArenaInSession] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
   const [rematchSkill, setRematchSkill] = useState<BattleSkill>('vocabulary');
@@ -904,130 +906,139 @@ export function LiveBattleView({
   };
 
   const renderHubHeader = () => (
-    <>
-      <div className="section-heading-row">
-        <div>
-          <div className="battle-eyebrow-row">
-            <span className="status-tag status-tag-passed">
-              {arenaMode === 'battles' ? (
-                <>
-                  <BattleIcon size={13} /> Live Battle
-                </>
-              ) : arenaMode === 'roleplay' ? (
-                <>
-                  <SpeakingIcon size={13} /> Role Play
-                </>
-              ) : (
-                <>
-                  <TrophyIcon size={13} /> Debates
-                </>
-              )}
-            </span>
-            <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-              {arenaMode === 'battles'
-                ? '5 MCQ duels · Reading: 1 paragraph only'
-                : arenaMode === 'roleplay'
-                  ? 'Sanako-style paired dialogue · Record & replay'
-                  : 'For vs Against · Opening, Rebuttal & Closing'}
-            </span>
-          </div>
-          <h1 id="live-battle-heading" className="page-title">
-            {arenaMode === 'battles'
-              ? 'Live Battle Practice'
-              : arenaMode === 'roleplay'
-                ? 'Live Battle & Role Play'
-                : 'Structured Debates'}
-          </h1>
-          <p className="muted-copy">
-            Switch between 5-MCQ skill duels, Sanako-style paired role plays, and timed For vs Against debates.
-          </p>
+    <div className="section-heading-row">
+      <div>
+        <div className="battle-eyebrow-row">
+          <span className="status-tag status-tag-passed">
+            {selectedSkill === 'speaking' && speakingMode !== 'menu' ? (
+              <>
+                <SpeakingIcon size={13} />{' '}
+                {speakingMode === 'speed-game'
+                  ? 'Speed Pronunciation'
+                  : speakingMode === 'roleplay'
+                    ? 'Role Play'
+                    : speakingMode === 'debates'
+                      ? 'Debates'
+                      : 'Group Discussions'}
+              </>
+            ) : (
+              <>
+                <BattleIcon size={13} /> Live Battle
+              </>
+            )}
+          </span>
+          <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+            {selectedSkill === 'speaking'
+              ? 'Speed Pronunciation game, Role Play, Debates & 2v2 / 3v3 GD'
+              : '7 skills · 5 MCQ duels · Reading: 1 paragraph only'}
+          </span>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
-          Back to Home
-        </button>
+        <h1 id="live-battle-heading" className="page-title">
+          Live Battle Practice
+        </h1>
+        <p className="muted-copy">
+          Pick any of the 7 skills. Under Speaking, play the Speed Pronunciation high-score game or launch Role Play, Debates, and 2v2 / 3v3 Group Discussions.
+        </p>
       </div>
-
-      {!arenaInSession && (
-        <div className="battle-hub-switcher" role="tablist" aria-label="Live Battle and Role Play modes">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={arenaMode === 'battles'}
-            className={`battle-hub-tab${arenaMode === 'battles' ? ' is-active' : ''}`}
-            onClick={() => {
-              playSound('select');
-              setArenaInSession(false);
-              setArenaMode('battles');
-            }}
-          >
-            <BattleIcon size={16} />
-            <div>
-              <strong>Live Battles</strong>
-              <span>5 MCQs · Vocab, Grammar &amp; Reading</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={arenaMode === 'roleplay'}
-            className={`battle-hub-tab${arenaMode === 'roleplay' ? ' is-active' : ''}`}
-            onClick={() => {
-              playSound('select');
-              setArenaInSession(false);
-              setArenaMode('roleplay');
-            }}
-          >
-            <SpeakingIcon size={16} />
-            <div>
-              <strong>Role Play</strong>
-              <span>Paired speaking booths · AI or classmate</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={arenaMode === 'debates'}
-            className={`battle-hub-tab${arenaMode === 'debates' ? ' is-active' : ''}`}
-            onClick={() => {
-              playSound('select');
-              setArenaInSession(false);
-              setArenaMode('debates');
-            }}
-          >
-            <TrophyIcon size={16} />
-            <div>
-              <strong>Debates</strong>
-              <span>For vs Against · Timed arguments</span>
-            </div>
-          </button>
-        </div>
-      )}
-    </>
+      <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
+        Back to Home
+      </button>
+    </div>
   );
 
-  if (phase === 'lobby' && arenaMode === 'roleplay') {
+  if (phase === 'lobby' && selectedSkill === 'speaking' && speakingMode === 'speed-game') {
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
-        {!arenaInSession && renderHubHeader()}
-        <RolePlayStudio
+        {renderHubHeader()}
+        <SpeedPronunciationGame
           session={session}
           onRecordSession={onRecordArenaSession}
-          onPhaseChange={setArenaInSession}
-          onBackToHome={onBackToHome}
+          onBack={() => {
+            playSound('click');
+            setArenaInSession(false);
+            setSpeakingMode('menu');
+          }}
         />
       </section>
     );
   }
 
-  if (phase === 'lobby' && arenaMode === 'debates') {
+  if (phase === 'lobby' && selectedSkill === 'speaking' && speakingMode === 'roleplay') {
     return (
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {!arenaInSession && renderHubHeader()}
+        {!arenaInSession && (
+          <div className="row-wrap" style={{ marginBottom: '4px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setArenaInSession(false);
+                setSpeakingMode('menu');
+              }}
+            >
+              Back to Speaking Modes
+            </button>
+          </div>
+        )}
+        <RolePlayStudio
+          session={session}
+          onRecordSession={onRecordArenaSession}
+          onPhaseChange={setArenaInSession}
+          onBackToHome={() => {
+            setArenaInSession(false);
+            setSpeakingMode('menu');
+          }}
+        />
+      </section>
+    );
+  }
+
+  if (phase === 'lobby' && selectedSkill === 'speaking' && speakingMode === 'debates') {
+    return (
+      <section className="live-battle-view" aria-labelledby="live-battle-heading">
+        {!arenaInSession && renderHubHeader()}
+        {!arenaInSession && (
+          <div className="row-wrap" style={{ marginBottom: '4px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setArenaInSession(false);
+                setSpeakingMode('menu');
+              }}
+            >
+              Back to Speaking Modes
+            </button>
+          </div>
+        )}
         <DebateStudio
           session={session}
           onRecordSession={onRecordArenaSession}
           onPhaseChange={setArenaInSession}
-          onBackToHome={onBackToHome}
+          onBackToHome={() => {
+            setArenaInSession(false);
+            setSpeakingMode('menu');
+          }}
+        />
+      </section>
+    );
+  }
+
+  if (phase === 'lobby' && selectedSkill === 'speaking' && speakingMode === 'gd') {
+    return (
+      <section className="live-battle-view" aria-labelledby="live-battle-heading">
+        {renderHubHeader()}
+        <GroupDiscussionStudio
+          session={session}
+          onRecordSession={onRecordArenaSession}
+          onBack={() => {
+            playSound('click');
+            setArenaInSession(false);
+            setSpeakingMode('menu');
+          }}
         />
       </section>
     );
@@ -1065,6 +1076,8 @@ export function LiveBattleView({
                   onClick={() => {
                     playSound('select');
                     setSelectedSkill(skill);
+                    setSpeakingMode('menu');
+                    setArenaInSession(false);
                     setLobbyError(null);
                   }}
                 >
@@ -1077,15 +1090,22 @@ export function LiveBattleView({
                       )}
                     </span>
                     <span className="battle-format-badge">
-                      {skill === 'reading' ? '1 Para · 5 MCQs' : '5 MCQs'}
+                      {skill === 'reading'
+                        ? '1 Para · 5 MCQs'
+                        : skill === 'speaking'
+                          ? '4 Modes'
+                          : '5 MCQs'}
                     </span>
                   </div>
                   <strong>{battleSkillLabel(skill)}</strong>
                   <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
                     {battleSkillBlurb(skill)}
                   </span>
-                  {skill !== 'reading' && (
+                  {skill !== 'reading' && skill !== 'speaking' && (
                     <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
+                  )}
+                  {skill === 'speaking' && (
+                    <span className="battle-pool-meta">Game · Role Play · Debates · GD</span>
                   )}
                 </button>
               );
@@ -1099,7 +1119,136 @@ export function LiveBattleView({
           </div>
         )}
 
-        {/* Matchmaking options */}
+        {/* Speaking sub-modes OR standard MCQ matchmaking */}
+        {selectedSkill === 'speaking' ? (
+          <div className="panel-card stack-md" aria-label="Speaking battle modes">
+            <div className="battle-step-header">
+              <span className="battle-step-pill is-lime">2</span>
+              <h2>Choose a Speaking Mode</h2>
+            </div>
+            <div className="skills-grid">
+              <article className="skill-card">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <SpeakingIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Speed Pronunciation</h3>
+                      <span className="skill-format-tag">High-Score Word Blitz</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
+                  Quickly pronounce words flashing on screen to build streak multipliers and set a new high score.
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('select');
+                      setArenaInSession(false);
+                      setSpeakingMode('speed-game');
+                    }}
+                  >
+                    Play Speed Pronunciation
+                  </button>
+                </div>
+              </article>
+
+              <article className="skill-card">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <SpeakingIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Role Play</h3>
+                      <span className="skill-format-tag">Paired Booths · AI or Peer</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
+                  Sanako-style paired dialogue booths. Match by room code, Go Random, or practice with an AI partner.
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('select');
+                      setArenaInSession(false);
+                      setSpeakingMode('roleplay');
+                    }}
+                  >
+                    Open Role Play
+                  </button>
+                </div>
+              </article>
+
+              <article className="skill-card">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <TrophyIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Debates</h3>
+                      <span className="skill-format-tag">For vs Against · Timed</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
+                  Timed For vs Against rounds with discourse marker tracking. Match by code, Go Random, or face AI.
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('select');
+                      setArenaInSession(false);
+                      setSpeakingMode('debates');
+                    }}
+                  >
+                    Open Debates
+                  </button>
+                </div>
+              </article>
+
+              <article className="skill-card">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <SpeakingIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Group Discussions</h3>
+                      <span className="skill-format-tag">2v2 / 3v3 Groups</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
+                  Structured 2v2 (4 students) or 3v3 (6 students) team discussions with room codes and AI seat fill.
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('select');
+                      setArenaInSession(false);
+                      setSpeakingMode('gd');
+                    }}
+                  >
+                    Open Group Discussions
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+        ) : (
         <div className="battle-mode-grid">
           <div className="panel-card battle-mode-card">
             <div className="battle-step-header">
@@ -1157,6 +1306,7 @@ export function LiveBattleView({
             </div>
           </div>
         </div>
+        )}
 
         {/* Recent battle history */}
         <div className="panel-card battle-history-panel">

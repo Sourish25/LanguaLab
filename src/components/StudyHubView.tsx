@@ -21,6 +21,7 @@ export interface StudyHubViewProps {
 
 export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewProps) {
   const [selectedSkillId, setSelectedSkillId] = useState<StudySkillId | null>(null);
+  const [selectedSection, setSelectedSection] = useState<string | null>(null);
 
   const skills: StudySkillMeta[] = useMemo(
     () => [
@@ -86,6 +87,74 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
   const renderIcon = (id: StudySkillId) =>
     id === 'life-skills' ? <LifeSkillsIcon size={18} /> : <SkillIcon skill={id} size={18} />;
 
+  if (activeSkill && selectedSection) {
+    return (
+      <div className="stack-lg">
+        <div className="page-header-row">
+          <div className="page-title-block">
+            <div className="skill-title-row">
+              <div className="skill-icon-box">{renderIcon(activeSkill.id)}</div>
+              <h1>{selectedSection}</h1>
+            </div>
+            <p className="page-subtitle">
+              {activeSkill.label} · Theory &amp; Study Material
+            </p>
+          </div>
+          <div className="row-wrap" style={{ gap: '8px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setSelectedSection(null);
+              }}
+            >
+              <ArrowLeftIcon size={16} />
+              <span>Back to {activeSkill.label} Sections</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setSelectedSection(null);
+                setSelectedSkillId(null);
+              }}
+            >
+              All 7 Skills
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                onBackToHome();
+              }}
+            >
+              Back to Skill Lab
+            </button>
+          </div>
+        </div>
+
+        <section className="panel-card stack-md" aria-label={`${selectedSection} study material`}>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+            <h2 style={{ fontSize: '1.2rem', margin: 0 }}>{selectedSection} Resources</h2>
+            <span className="status-tag status-tag-neutral">Coming Soon</span>
+          </div>
+          <div className="empty-state-box" style={{ padding: '40px 24px', textAlign: 'center' }}>
+            <div className="skill-icon-box" style={{ margin: '0 auto 12px' }}>
+              <StudyIcon size={20} />
+            </div>
+            <h3 style={{ margin: '0 0 6px' }}>Coming Soon</h3>
+            <p className="muted-copy" style={{ maxWidth: '520px', margin: '0 auto' }}>
+              Study notes, theory guides, examples, and curated reference material for {selectedSection} will be added here soon.
+            </p>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   if (activeSkill) {
     return (
       <div className="stack-lg">
@@ -103,6 +172,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 playSound('click');
+                setSelectedSection(null);
                 setSelectedSkillId(null);
               }}
             >
@@ -128,7 +198,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
             <span className="status-tag status-tag-neutral">Resources Coming Soon</span>
           </div>
           <p className="muted-copy" style={{ fontSize: '0.9rem', margin: 0 }}>
-            Reference theory, study notes, and curated resources for {activeSkill.label} will be added here soon. Browse the sections below that will be covered.
+            Open any section below to view its resource area. Study material will be uploaded here soon.
           </p>
 
           <div className="skills-grid">
@@ -144,10 +214,23 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                       <span className="skill-format-tag">Theory &amp; Notes</span>
                     </div>
                   </div>
+                  <span className="status-tag status-tag-neutral">Coming Soon</span>
                 </div>
                 <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
                   Theory and practice references for {sectionName} will be uploaded here.
                 </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      setSelectedSection(sectionName);
+                    }}
+                  >
+                    Open {sectionName}
+                  </button>
+                </div>
               </article>
             ))}
           </div>
@@ -228,6 +311,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                     className="btn btn-primary btn-sm"
                     onClick={() => {
                       playSound('click');
+                      setSelectedSection(null);
                       setSelectedSkillId(sk.id);
                     }}
                   >

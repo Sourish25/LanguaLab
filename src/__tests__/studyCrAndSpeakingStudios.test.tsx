@@ -2,7 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GroupDiscussionStudio } from '../components/GroupDiscussionStudio';
 import { HeaderNav } from '../components/HeaderNav';
+import { LiveBattleView } from '../components/LiveBattleView';
 import { SpeakingView } from '../components/SpeakingView';
+import { SpeedPronunciationGame } from '../components/SpeedPronunciationGame';
 import { StudyHubView } from '../components/StudyHubView';
 import { createInitialState } from '../data/seedBank';
 import {
@@ -74,6 +76,12 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     expect(screen.getByRole('heading', { name: /Life Skills Study Resources/i })).toBeInTheDocument();
     expect(screen.getByText(/Resources Coming Soon/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Problem Solving/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Open Problem Solving/i }));
+    expect(screen.getByRole('heading', { name: /^Problem Solving$/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Coming Soon$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Life Skills Sections/i }));
+    expect(screen.getByRole('heading', { name: /Life Skills Study Resources/i })).toBeInTheDocument();
   });
 
   it('enforces a maximum of 2 CRs per teacher and allows assigning a new one after removal', () => {
@@ -133,7 +141,7 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     expect(onRecord.mock.calls[0][0].title).toContain('GD (3v3)');
   });
 
-  it('opens Role Play, Debates, and Group Discussions directly inside SpeakingView', () => {
+  it('keeps only the 5 canonical speaking sections in SpeakingView without a Role Play card', () => {
     const state = createInitialState();
     render(
       <SpeakingView
@@ -143,10 +151,34 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
         session={studentSession}
         onBackToHome={vi.fn()}
         onSubmitSpeaking={vi.fn()}
-        onRecordArenaSession={vi.fn()}
       />,
     );
 
+    expect(screen.getByRole('button', { name: /Open Dialogues/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Monologue/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Group Discussions/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Debates/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Speaking Practice/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open Role Play/i })).not.toBeInTheDocument();
+  });
+
+  it('places Speed Pronunciation, Role Play, Debates, and Group Discussions under Speaking inside LiveBattleView', () => {
+    const state = createInitialState();
+    render(
+      <LiveBattleView
+        session={studentSession}
+        bank={state.bank}
+        accessIds={state.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onRecordArenaSession={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    expect(screen.getByRole('button', { name: /Play Speed Pronunciation/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Role Play/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Debates/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Group Discussions/i })).toBeInTheDocument();
@@ -156,10 +188,28 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     fireEvent.click(screen.getByRole('button', { name: /Back to Speaking/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
-    expect(screen.getByRole('button', { name: /Back to Speaking Sections/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Back to Speaking Sections/i }));
+    expect(screen.getByRole('button', { name: /Back to Speaking Modes/i })).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Open Debates/i }));
-    expect(screen.getByRole('button', { name: /Back to Speaking Sections/i })).toBeInTheDocument();
+  it('runs the Speed Pronunciation word blitz game, awards score, saves high score, and records session', () => {
+    const onRecord = vi.fn();
+    render(<SpeedPronunciationGame session={studentSession} onRecordSession={onRecord} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Start Pronunciation Game/i }));
+    const firstWord = screen.getByTestId('blitz-target-word').textContent?.trim() ?? '';
+    expect(firstWord.length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText(/Type the word if microphone is unavailable/i), {
+      target: { value: firstWord },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Check Word/i }));
+
+    expect(screen.getByText(/Score: [1-9]\d*/i)).toBeInTheDocument();
+    expect(screen.getByText(/Streak: 1/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Finish Early/i }));
+    expect(screen.getByText(/New Personal Best!/i)).toBeInTheDocument();
+    expect(onRecord).toHaveBeenCalledTimes(1);
+    expect(onRecord.mock.calls[0][0].title).toContain('Speed Pronunciation');
   });
 });

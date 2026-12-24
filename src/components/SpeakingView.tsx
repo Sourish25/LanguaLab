@@ -32,11 +32,8 @@ import {
 } from '../domain/writingSpeaking';
 import type { LiveArenaSessionRecord, SpeakingAttempt, SpeakingParagraph, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
-import { DebateStudio } from './DebateStudio';
-import { GroupDiscussionStudio } from './GroupDiscussionStudio';
 import { PhoneticsPracticePanel } from './PhoneticsPracticePanel';
 import { PronunciationCoachPanel } from './PronunciationCoachPanel';
-import { RolePlayStudio } from './RolePlayStudio';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 const ACCENT_OPTIONS = [
@@ -179,7 +176,6 @@ export interface SpeakingViewProps {
 }
 
 export function SpeakingView({
-  session,
   paragraphs,
   attempts,
   deadlineDueDate,
@@ -188,7 +184,6 @@ export function SpeakingView({
   initialPracticing = false,
   onBackToHome,
   onPracticeModeChange,
-  onRecordArenaSession,
   onSubmitSpeaking,
 }: SpeakingViewProps) {
   const [isPracticing, setIsPracticing] = useState(initialPracticing);
@@ -1408,7 +1403,7 @@ export function SpeakingView({
               <div>
                 <h2 id="speaking-sections-heading">Choose a Speaking Section</h2>
                 <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                  Open any of the 5 speaking sections, including Role Play, Debates, and 2v2 / 3v3 Group Discussions. Recorded audio sent to teachers is saved for 3 months.
+                  Open any of the 5 speaking sections to practice. Recorded audio sent to teachers is saved for 3 months.
                 </p>
               </div>
             </div>
@@ -1426,13 +1421,7 @@ export function SpeakingView({
                         <div>
                           <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{card.section}</h3>
                           <span className="skill-format-tag">
-                            {card.section === 'Group Discussions'
-                              ? '2v2 / 3v3 Groups'
-                              : card.section === 'Debates'
-                                ? 'For vs Against'
-                                : card.section === 'Role Play'
-                                  ? 'Paired Booths'
-                                  : `${card.total} Prompt${card.total === 1 ? '' : 's'}`}
+                            {card.total} Prompt{card.total === 1 ? '' : 's'}
                           </span>
                         </div>
                       </div>
@@ -1463,96 +1452,11 @@ export function SpeakingView({
                   </article>
                 );
               })}
-              <article key="role-play-studio" className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <SpeakingIcon size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>Role Play</h3>
-                      <span className="skill-format-tag">Paired Booths · AI or Peer</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
-                  Practice live paired dialogues with classmates or an AI partner inside Speaking.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      setSelectedSection('Role Play');
-                    }}
-                  >
-                    Open Role Play
-                  </button>
-                </div>
-              </article>
             </div>
           </section>
           )}
 
-          {selectedSection === 'Role Play' && (
-            <div className="stack-md">
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    playSound('click');
-                    setSelectedSection(null);
-                  }}
-                >
-                  <ArrowLeftIcon size={16} />
-                  <span>Back to Speaking Sections</span>
-                </button>
-              </div>
-              <RolePlayStudio
-                session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
-                onRecordSession={onRecordArenaSession}
-                onBackToHome={onBackToHome ?? (() => undefined)}
-              />
-            </div>
-          )}
-
-          {selectedSection === 'Debates' && (
-            <div className="stack-md">
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    playSound('click');
-                    setSelectedSection(null);
-                  }}
-                >
-                  <ArrowLeftIcon size={16} />
-                  <span>Back to Speaking Sections</span>
-                </button>
-              </div>
-              <DebateStudio
-                session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
-                onRecordSession={onRecordArenaSession}
-                onBackToHome={onBackToHome ?? (() => undefined)}
-              />
-            </div>
-          )}
-
-          {selectedSection === 'Group Discussions' && (
-            <GroupDiscussionStudio
-              session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
-              onRecordSession={onRecordArenaSession}
-              onBack={() => {
-                playSound('click');
-                setSelectedSection(null);
-              }}
-            />
-          )}
-
-          {selectedSection && selectedSection !== 'Role Play' && selectedSection !== 'Debates' && selectedSection !== 'Group Discussions' && (
+          {selectedSection && (
             <>
               <section className="panel-card panel-card-emphasis scroll-reveal" aria-label={`${selectedSection} controls`}>
                 <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>

@@ -320,13 +320,10 @@ describe('Live Battle Practice', () => {
       />,
     );
 
-    // Hub displays both Live Battles and Role Play tabs
-    const modeTabs = screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i });
-    expect(modeTabs.textContent).toContain('Live Battles');
-    expect(modeTabs.textContent).toContain('Role Play');
-
-    // Switch to Role Play mode
-    fireEvent.click(screen.getByRole('tab', { name: /Role Play/i }));
+    // No separate top-level mode switcher; Speaking skill holds Speed Pronunciation, Role Play, Debates, and GD
+    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('heading', { name: /Choose a Role-Play Scenario/i })).toBeInTheDocument();
     expect(screen.getByText(/Ordering at a Busy Cafe/i)).toBeInTheDocument();
 
@@ -385,10 +382,9 @@ describe('Live Battle Practice', () => {
       />,
     );
 
-    const modeTabs = screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i });
-    expect(modeTabs.textContent).toContain('Debates');
-
-    fireEvent.click(screen.getByRole('tab', { name: /Debates/i }));
+    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Debates/i }));
     expect(screen.getByRole('heading', { name: /Select a Debate Motion/i })).toBeInTheDocument();
 
     // Flip stance (For -> Against) and create a debate room code
@@ -791,22 +787,24 @@ describe('Live Battle Practice', () => {
     expect(screen.getByText('1T')).toBeInTheDocument();
     expect(screen.queryByText('Defeat')).not.toBeInTheDocument();
 
-    // Switch to Role Play -> Go Random exists -> Create Code hides the mode switcher
-    fireEvent.click(screen.getByRole('tab', { name: /Role Play/i }));
+    // Under Speaking skill -> Role Play -> Go Random exists -> Create Code hides Back to Speaking Modes
+    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Create Role-Play Code/i }));
     expect(screen.getByTestId('roleplay-room-code')).toBeInTheDocument();
-    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Back to Speaking Modes/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Cancel Booth/i }));
-    expect(screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Back to Speaking Modes/i })).toBeInTheDocument();
 
-    // Switch to Debates -> Go Random exists -> Create Code hides the mode switcher
-    fireEvent.click(screen.getByRole('tab', { name: /Debates/i }));
+    // Back to Speaking modes -> Debates -> Go Random exists -> Create Code hides Back to Speaking Modes
+    fireEvent.click(screen.getByRole('button', { name: /Back to Speaking Modes/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Debates/i }));
     expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Create Debate Code/i }));
     expect(screen.getByTestId('debate-room-code')).toBeInTheDocument();
-    expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Back to Speaking Modes/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Cancel Room/i }));
-    expect(screen.getByRole('tablist', { name: /Live Battle and Role Play modes/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Back to Speaking Modes/i })).toBeInTheDocument();
   });
 });
