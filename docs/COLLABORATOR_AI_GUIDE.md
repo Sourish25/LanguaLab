@@ -1,10 +1,10 @@
-# LanguaLab Collaborator & AI Guide
+# CLSL (Communication and Life Skills Lab) Collaborator & AI Guide
 
 This guide gives collaborators (and their AI coding assistants) everything needed to safely make light changes, UI tweaks, content additions, and bug fixes **without needing access to Vercel, Supabase, or Gemini API keys**.
 
 ## 1. Architecture at a Glance
 
-- **Frontend:** React + Vite + TypeScript SPA deployed on **Vercel Hobby** (`https://langualab.vercel.app`).
+- **Frontend:** React + Vite + TypeScript SPA deployed on **Vercel Hobby** (`https://eclsl.vercel.app`).
 - **Backend / Auth / Live Sync:** **Supabase Free** (Auth, Postgres, RLS, Realtime, Storage `avatars` bucket).
 - **Serverless APIs (`api/*.ts`):** Vercel Node functions enforcing Bearer JWT authentication and using server-only secrets (`SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`).
 - **Speaking Studio:** On-device Moonshine WASM ASR (`@huggingface/transformers`) running locally in a Web Worker.
@@ -125,7 +125,7 @@ Workflow:
 ## 8. Copy-Paste Prompt for a Collaborator's AI
 
 ```text
-You are making a small, safe change in the LanguaLab repo.
+You are making a small, safe change in the CLSL (Communication and Life Skills Lab) repo.
 First read AGENTS.md and docs/COLLABORATOR_AI_GUIDE.md.
 Work strictly offline (no Vercel, Supabase, or Gemini keys).
 Do NOT modify api/*.ts, vercel.json, src/lib/supabase*.ts, src/lib/syncMerge.ts, src/domain/liveBattle.ts, .env*, or .gitignore.

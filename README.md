@@ -1,10 +1,10 @@
-# LanguaLab
+# CLSL (Communication and Life Skills Lab)
 
 **Beyond Words, Towards Excellence.**
 
-LanguaLab is a React + Vite + TypeScript English-learning platform covering Grammar, Vocabulary, Listening, Reading, Writing, Speaking, Mistake Clearance, Streaks/Leaderboards, Live Battle Arena, and Teacher/Admin studios.
+CLSL (formerly LanguaLab) is a React + Vite + TypeScript English communication and life skills platform covering Grammar, Vocabulary, Listening, Reading, Writing, Speaking, Life Skills, Study Hub, Mistake Clearance, Streaks/Leaderboards, Live Battle Arena, and Teacher/Admin studios.
 
-- Live app: `https://langualab.vercel.app`
+- Live app: `https://eclsl.vercel.app`
 - Stack: React 19, Vite 6, TypeScript, Vercel Serverless Functions, Supabase (Auth, Postgres, Realtime, Storage), Gemini/Gemma essay feedback (`gemma-4-31b-it` primary, `gemini-3.5-flash-lite` fallback), and on-device Moonshine WASM ASR for Speaking.
 
 ## Local Quickstart (No API Keys Needed)

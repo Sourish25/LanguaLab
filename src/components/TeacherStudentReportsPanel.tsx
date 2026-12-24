@@ -680,7 +680,7 @@ export function TeacherStudentReportsPanel({
               onClick={() =>
                 handleDownloadExcelForStudents(
                   filteredSummaries,
-                  `LanguaLab_All_Students_Report_${teacherId}.xlsx`,
+                  `CLSL_All_Students_Report_${teacherId}.xlsx`,
                   `${filteredSummaries.length} student(s)`,
                 )
               }
@@ -1238,7 +1238,7 @@ export function TeacherStudentReportsPanel({
             onClick={() =>
               handleDownloadExcelForStudents(
                 [selectedStudent],
-                `LanguaLab_Report_${selectedStudent.studentId}.xlsx`,
+                `CLSL_Report_${selectedStudent.studentId}.xlsx`,
                 `${selectedStudent.displayName} (${selectedStudent.studentId})`,
               )
             }

@@ -54,7 +54,7 @@ export function useCopyPasteGuard(
     (actionLabel: string) => {
       setSessionBlockedAttempts((prev) => prev + 1);
       playSound('error');
-      showTimedNotice(`${actionLabel} is disabled in LanguaLab to protect assessment integrity.`);
+      showTimedNotice(`${actionLabel} is disabled in CLSL to protect assessment integrity.`);
       onBlockedRef.current?.();
     },
     [showTimedNotice],

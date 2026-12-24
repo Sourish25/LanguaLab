@@ -5187,7 +5187,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   }
 
   .student-protected .main-container::after {
-    content: 'LanguaLab academic integrity protection: printing student tasks is disabled.';
+    content: 'CLSL academic integrity protection: printing student tasks is disabled.';
     display: block;
     padding: 32px;
     font-weight: 700;

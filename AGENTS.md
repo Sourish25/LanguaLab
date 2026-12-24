@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding assistants working on LanguaLab.
+Instructions for AI coding assistants working on CLSL (Communication and Life Skills Lab, formerly LanguaLab).
 
 Read [docs/COLLABORATOR_AI_GUIDE.md](./docs/COLLABORATOR_AI_GUIDE.md) before making changes.
 

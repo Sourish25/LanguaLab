@@ -1331,7 +1331,7 @@ export function TeacherStudio({
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          onClick={() => downloadTextFile('langualab-template.csv', SAMPLE_CSV_TEMPLATE, 'text/csv')}
+          onClick={() => downloadTextFile('clsl-template.csv', SAMPLE_CSV_TEMPLATE, 'text/csv')}
         >
           Download CSV Template
         </button>
@@ -1340,7 +1340,7 @@ export function TeacherStudio({
           className="btn btn-secondary btn-sm"
           onClick={() =>
             downloadTextFile(
-              'langualab-bank-export.json',
+              'clsl-bank-export.json',
               exportQuestionsToJson(state.bank),
               'application/json',
             )

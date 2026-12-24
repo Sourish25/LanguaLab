@@ -232,7 +232,7 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     await user.click(screen.getByRole('button', { name: /^Download Excel$/i }));
     expect(clickSpy).toHaveBeenCalledTimes(2);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    expect(screen.getByText(/Downloaded Excel report \(LanguaLab_Report_STU-00001-1-1\.xlsx\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Downloaded Excel report \(CLSL_Report_STU-00001-1-1\.xlsx\)/i)).toBeInTheDocument();
     expect(capturedBlobs).toHaveLength(2);
 
     // Verify generated .xlsx binary ZIP structure & XML content directly (including special XML chars & 0-attempt student)
