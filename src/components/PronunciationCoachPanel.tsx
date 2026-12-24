@@ -68,6 +68,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
   const targetPhrase = `${entry.word}. ${entry.example}`;
 
   const [judgeTarget, setJudgeTarget] = useState<'word' | 'sentence'>('word');
+  const [accent, setAccent] = useState<'en-US' | 'en-GB' | 'en-IN'>('en-US');
   const activeTarget = judgeTarget === 'word' ? entry.word : entry.example;
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(activeTarget);
-        utter.lang = 'en-US';
+        utter.lang = accent;
         utter.rate = rate;
         utter.onstart = () => setIsPlayingModel(true);
         utter.onend = () => setIsPlayingModel(false);
@@ -133,7 +134,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
     setNotice(null);
     const Ctor = getSpeechCtor();
     if (!Ctor) {
-      setNotice('Live speech recognition is unavailable in this browser — type what you spoke below to judge it with the speaking engine.');
+      setNotice('Live speech recognition is unavailable in this browser. Type what you spoke below to judge it with the speaking engine.');
       return;
     }
 
@@ -141,7 +142,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
       const rec = new Ctor();
       rec.continuous = false;
       rec.interimResults = true;
-      rec.lang = 'en-US';
+      rec.lang = accent;
       startRef.current = Date.now();
       rec.onresult = (event) => {
         let out = '';
@@ -184,7 +185,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
       ? evaluation.accuracyPercent >= 85
         ? { label: 'Clear & Accurate', cls: 'status-tag-passed' }
         : evaluation.accuracyPercent >= 50
-          ? { label: 'Getting Close — Try Again', cls: 'status-tag-neutral' }
+          ? { label: 'Getting Close - Try Again', cls: 'status-tag-neutral' }
           : { label: 'Practice Slowly & Retry', cls: 'status-tag-blocked' }
       : null;
 
@@ -206,7 +207,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
             Improve Pronunciation
           </h2>
           <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
-            Listen to the model pronunciation, speak along, and get judged by the Speaking engine.
+            Listen to the model pronunciation, speak along, and get judged by the Speaking engine. Both British and American pronunciations are accepted.
           </p>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
@@ -236,6 +237,27 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
         >
           Full Sentence
         </button>
+        <div className="row-wrap" style={{ gap: '4px' }} role="radiogroup" aria-label="Pronunciation accent">
+          {([
+            { code: 'en-US', label: 'US' },
+            { code: 'en-GB', label: 'UK' },
+            { code: 'en-IN', label: 'IN' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.code}
+              type="button"
+              role="radio"
+              aria-checked={accent === opt.code}
+              className={`btn btn-sm ${accent === opt.code ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                playSound('select');
+                setAccent(opt.code);
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="muted-copy" style={{ fontSize: '0.78rem', fontFamily: 'var(--font-mono)' }}>
             {remainingCount} left

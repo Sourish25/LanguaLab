@@ -1,3 +1,5 @@
+import { areEnglishVariantsEquivalent, toCanonicalEnglishToken } from './ukUsVariants';
+
 export type DictationMode = 'type' | 'gap' | 'shadow';
 export type DictationAccent = 'en-US' | 'en-GB' | 'en-IN' | 'en-AU';
 export type DictationSpeed = 0.75 | 0.9 | 1 | 1.15;
@@ -86,8 +88,8 @@ function editDistance(a: string, b: string): number {
 export function evaluateDictation(target: string, input: string): DictationEvalResult {
   const expectedRaw = splitWords(target);
   const actualRaw = splitWords(input);
-  const expectedNorm = expectedRaw.map(normalizeDictationToken);
-  const actualNorm = actualRaw.map(normalizeDictationToken);
+  const expectedNorm = expectedRaw.map((w) => toCanonicalEnglishToken(normalizeDictationToken(w)));
+  const actualNorm = actualRaw.map((w) => toCanonicalEnglishToken(normalizeDictationToken(w)));
 
   const diff: DictationWordDiff[] = [];
   let matchedCount = 0;
@@ -141,14 +143,16 @@ export function buildEchoGapPrompt(target: string, focusWords: readonly string[]
   parts: EchoGapPart[];
   answers: string[];
 } {
-  const targetNormSet = new Set(focusWords.map(normalizeDictationToken).filter(Boolean));
+  const targetNormSet = new Set(
+    focusWords.map((w) => toCanonicalEnglishToken(normalizeDictationToken(w))).filter(Boolean),
+  );
   const used = new Set<string>();
   const words = splitWords(target);
   const parts: EchoGapPart[] = [];
   const answers: string[] = [];
 
   for (const raw of words) {
-    const norm = normalizeDictationToken(raw);
+    const norm = toCanonicalEnglishToken(normalizeDictationToken(raw));
     const trailingMatch = raw.match(/([^a-zA-Z0-9]+)$/);
     const trailingPunct = trailingMatch ? trailingMatch[1] : '';
     const bare = trailingPunct ? raw.slice(0, -trailingPunct.length) : raw;
@@ -180,7 +184,8 @@ export function evaluateEchoGaps(
 } {
   const results = expectedAnswers.map((expected, idx) => {
     const act = normalizeDictationToken(userInputs[idx] ?? '');
-    return act.length > 0 && act === normalizeDictationToken(expected);
+    const exp = normalizeDictationToken(expected);
+    return act.length > 0 && areEnglishVariantsEquivalent(act, exp);
   });
   const correctCount = results.filter(Boolean).length;
   const accuracyPercent =

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
+import { toCanonicalEnglishToken } from '../domain/ukUsVariants';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon, TimerIcon, TrophyIcon } from './Icons';
 
-type BlitzDifficulty = 'easy' | 'medium' | 'hard';
+export type BlitzDifficulty = 'easy' | 'medium' | 'hard';
 type BlitzDurationSec = 30 | 60 | 90;
+type BlitzAccent = 'en-US' | 'en-GB';
 
 interface BlitzWord {
   word: string;
@@ -122,8 +124,17 @@ function getSpeechCtor(): (new () => SpeechRecLike) | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+export function getTileFallDurationMs(
+  difficulty: BlitzDifficulty,
+  currentStreak: number,
+): number {
+  const base = difficulty === 'easy' ? 3800 : difficulty === 'medium' ? 3000 : 2400;
+  const speedup = Math.floor(currentStreak / 3) * 180;
+  return Math.max(1500, base - speedup);
+}
+
 function normalizeToken(raw: string): string {
-  return raw.toLowerCase().replace(/[^a-z]/g, '');
+  return toCanonicalEnglishToken(raw.toLowerCase().replace(/[^a-z]/g, ''));
 }
 
 function levenshtein(a: string, b: string): number {
@@ -215,6 +226,7 @@ export function SpeedPronunciationGame({
   const studentKey = session.accessId ?? session.displayName;
   const [difficulty, setDifficulty] = useState<BlitzDifficulty>('easy');
   const [durationSec, setDurationSec] = useState<BlitzDurationSec>(60);
+  const [accent, setAccent] = useState<BlitzAccent>('en-US');
   const [phase, setPhase] = useState<'setup' | 'playing' | 'summary'>('setup');
   const [deck, setDeck] = useState<BlitzWord[]>(() => shuffleWords(WORD_BANK.easy));
   const [wordIdx, setWordIdx] = useState(0);
@@ -310,11 +322,7 @@ export function SpeedPronunciationGame({
   };
 
   const getFallDurationMs = useCallback(
-    (currentStreak: number) => {
-      const base = difficulty === 'easy' ? 7000 : difficulty === 'medium' ? 5500 : 4500;
-      const speedup = Math.floor(currentStreak / 3) * 250;
-      return Math.max(2800, base - speedup);
-    },
+    (currentStreak: number) => getTileFallDurationMs(difficulty, currentStreak),
     [difficulty],
   );
 
@@ -328,7 +336,8 @@ export function SpeedPronunciationGame({
       if (matched) {
         const nextStreak = streakRef.current + 1;
         const multiplier = Math.min(4, 1 + Math.floor(nextStreak / 3));
-        const speedBonus = Math.max(0, Math.round((5000 - Math.min(5000, reactionMs)) / 50));
+        const fallMs = getTileFallDurationMs(difficulty, streakRef.current);
+        const speedBonus = Math.max(0, Math.round(((fallMs - Math.min(fallMs, reactionMs)) / fallMs) * 100));
         const earned = (BASE_POINTS[difficulty] + speedBonus) * multiplier;
         const nextScore = scoreRef.current + earned;
         const nextBest = Math.max(bestStreakRef.current, nextStreak);
@@ -388,7 +397,7 @@ export function SpeedPronunciationGame({
       const rec = new SpeechCtor();
       rec.continuous = true;
       rec.interimResults = true;
-      rec.lang = 'en-US';
+      rec.lang = accent;
       rec.onresult = (event) => {
         if (phaseRef.current !== 'playing') return;
         const startIdx = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
@@ -423,7 +432,7 @@ export function SpeedPronunciationGame({
       setIsMicActive(false);
       setMicNotice('Could not start microphone. Type each word below and press Enter to play.');
     }
-  }, [stopMic]);
+  }, [accent, stopMic]);
 
   useEffect(() => {
     return () => {
@@ -454,7 +463,7 @@ export function SpeedPronunciationGame({
       if (progress >= 1 && !wordLockedRef.current) {
         advanceRef.current(false, 'missed');
       }
-    }, 50);
+    }, 40);
     return () => window.clearInterval(id);
   }, [finishGame, getFallDurationMs, phase]);
 
@@ -494,7 +503,7 @@ export function SpeedPronunciationGame({
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(currentWord.word);
-      utterance.lang = 'en-US';
+      utterance.lang = accent;
       utterance.rate = 0.92;
       window.speechSynthesis.speak(utterance);
       playSound('click');
@@ -529,7 +538,7 @@ export function SpeedPronunciationGame({
             </span>
             <h2 style={{ fontSize: '1.35rem', margin: 0 }}>Speed Pronunciation Challenge</h2>
             <p className="muted-copy" style={{ fontSize: '0.86rem', marginTop: '4px' }}>
-              Word tiles fall down 4 lanes like musical tiles. Pronounce each word before it reaches the bottom line to keep your streak and beat your high score.
+              Word tiles fall fast down 4 lanes like musical tiles. Both British and American pronunciations are accepted.
             </p>
           </div>
           {onBack && (
@@ -589,9 +598,29 @@ export function SpeedPronunciationGame({
         </div>
 
         <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-          <span className="status-tag status-tag-neutral">
-            <TrophyIcon size={14} /> Personal Best: {highScore} pts
-          </span>
+          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+            <span className="status-tag status-tag-neutral">
+              <TrophyIcon size={14} /> Personal Best: {highScore} pts
+            </span>
+            <div className="row-wrap" style={{ gap: '4px' }} role="radiogroup" aria-label="Voice accent">
+              {(['en-US', 'en-GB'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  role="radio"
+                  aria-checked={accent === code}
+                  className={`btn btn-sm ${accent === code ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    playSound('select');
+                    setAccent(code);
+                  }}
+                >
+                  {code === 'en-US' ? 'US Voice' : 'UK Voice'}
+                </button>
+              ))}
+            </div>
+            <span className="meta-label">UK &amp; US accepted</span>
+          </div>
           <button type="button" className="btn btn-primary" onClick={handleStartGame}>
             <SpeakingIcon size={16} />
             <span>Start Pronunciation Game</span>
@@ -663,7 +692,7 @@ export function SpeedPronunciationGame({
               top: `calc(${Math.min(100, Math.round(tileProgress * 100))}% * 0.72 + 8px)`,
               padding: '0 8px',
               boxSizing: 'border-box',
-              transition: 'top 50ms linear',
+              transition: 'top 40ms linear',
               zIndex: 2,
             }}
           >
@@ -723,6 +752,7 @@ export function SpeedPronunciationGame({
               <SoundOnIcon size={14} />
               <span>Hear Word</span>
             </button>
+            <span className="status-tag status-tag-passed">UK &amp; US Accepted</span>
           </div>
           <span className="meta-label">
             Tile timer: {Math.max(0, Math.round((1 - tileProgress) * (getFallDurationMs(streak) / 1000) * 10) / 10)}s

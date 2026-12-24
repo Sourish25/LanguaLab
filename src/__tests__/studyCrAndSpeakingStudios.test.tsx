@@ -4,8 +4,13 @@ import { GroupDiscussionStudio } from '../components/GroupDiscussionStudio';
 import { HeaderNav } from '../components/HeaderNav';
 import { LiveBattleView } from '../components/LiveBattleView';
 import { SpeakingView } from '../components/SpeakingView';
-import { SpeedPronunciationGame } from '../components/SpeedPronunciationGame';
+import {
+  SpeedPronunciationGame,
+  doesSpokenMatchTarget,
+  getTileFallDurationMs,
+} from '../components/SpeedPronunciationGame';
 import { StudyHubView } from '../components/StudyHubView';
+import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import { createInitialState } from '../data/seedBank';
 import {
   MAX_CRS_PER_TEACHER,
@@ -217,5 +222,38 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     expect(screen.getByText(/New Personal Best!/i)).toBeInTheDocument();
     expect(onRecord).toHaveBeenCalledTimes(1);
     expect(onRecord.mock.calls[0][0].title).toContain('Speed Pronunciation');
+  });
+
+  it('uses faster falling tile speeds that accelerate with streak and accepts both UK and US variants', () => {
+    // Faster falling tile speeds across all difficulties
+    expect(getTileFallDurationMs('easy', 0)).toBe(3800);
+    expect(getTileFallDurationMs('medium', 0)).toBe(3000);
+    expect(getTileFallDurationMs('hard', 0)).toBe(2400);
+    expect(getTileFallDurationMs('easy', 6)).toBeLessThan(getTileFallDurationMs('easy', 0));
+    expect(getTileFallDurationMs('hard', 30)).toBe(1500);
+
+    // British & American spelling/variant acceptance in Speed Pronunciation & Speaking engine
+    expect(doesSpokenMatchTarget('color', 'colour')).toBe(true);
+    expect(doesSpokenMatchTarget('colour', 'color')).toBe(true);
+    expect(doesSpokenMatchTarget('dialog', 'dialogue')).toBe(true);
+    expect(doesSpokenMatchTarget('organize', 'organise')).toBe(true);
+    expect(doesSpokenMatchTarget('canceled', 'cancelled')).toBe(true);
+    expect(doesSpokenMatchTarget('theater', 'theatre')).toBe(true);
+    expect(doesSpokenMatchTarget('aluminum', 'aluminium')).toBe(true);
+    expect(doesSpokenMatchTarget('inquiry', 'enquiry')).toBe(true);
+    expect(doesSpokenMatchTarget('learned', 'learnt')).toBe(true);
+
+    const speakingEval = evaluateSpeakingReadAloud(
+      'Her favourite neighbour organised the theatre programme and checked the colour.',
+      'Her favorite neighbor organized the theater program and checked the color.',
+      4500,
+    );
+    expect(speakingEval.accuracyPercent).toBe(100);
+
+    // Voice accent switcher is rendered on the setup screen with UK & US accepted indicator
+    render(<SpeedPronunciationGame session={studentSession} />);
+    expect(screen.getByRole('radio', { name: /US Voice/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /UK Voice/i })).toBeInTheDocument();
+    expect(screen.getByText(/UK & US accepted/i)).toBeInTheDocument();
   });
 });

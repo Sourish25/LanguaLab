@@ -674,6 +674,7 @@ export function ListeningDictationStudio({
               />
               Auto-play
             </label>
+            <span className="status-tag status-tag-passed">UK &amp; US Accepted</span>
           </div>
         </div>
 

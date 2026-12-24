@@ -1,3 +1,5 @@
+import { toCanonicalEnglishToken } from './ukUsVariants';
+
 export function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
@@ -650,58 +652,6 @@ const ORDINAL_SCALES: Record<string, number> = {
   millionth: 1000000,
 };
 
-const UK_TO_US_SPELLING: Record<string, string> = {
-  analyse: 'analyze',
-  analysed: 'analyzed',
-  analysing: 'analyzing',
-  apologise: 'apologize',
-  behaviour: 'behavior',
-  behaviours: 'behaviors',
-  catalogue: 'catalog',
-  centre: 'center',
-  centres: 'centers',
-  colour: 'color',
-  colours: 'colors',
-  defence: 'defense',
-  dialogue: 'dialog',
-  emphasise: 'emphasize',
-  emphasised: 'emphasized',
-  favour: 'favor',
-  favourite: 'favorite',
-  favourites: 'favorites',
-  flavour: 'flavor',
-  honour: 'honor',
-  humour: 'humor',
-  labour: 'labor',
-  learnt: 'learned',
-  licence: 'license',
-  metre: 'meter',
-  neighbour: 'neighbor',
-  neighbours: 'neighbors',
-  organise: 'organize',
-  organised: 'organized',
-  organises: 'organizes',
-  organising: 'organizing',
-  organisation: 'organization',
-  organisations: 'organizations',
-  practise: 'practice',
-  practised: 'practiced',
-  practising: 'practicing',
-  prioritise: 'prioritize',
-  programme: 'program',
-  programmes: 'programs',
-  realise: 'realize',
-  realised: 'realized',
-  recognise: 'recognize',
-  recognised: 'recognized',
-  summarise: 'summarize',
-  summarised: 'summarized',
-  theatre: 'theater',
-  travelled: 'traveled',
-  travelling: 'traveling',
-  traveller: 'traveler',
-};
-
 const SPOKEN_FILLERS = new Set([
   'um', 'umm', 'uh', 'uhh', 'er', 'erm', 'ah', 'ahh', 'hmm', 'hm', 'mmm',
 ]);
@@ -733,9 +683,7 @@ export function normalizeSpeechToken(token: string): string {
   if (base in CARDINAL_TENS) return String(CARDINAL_TENS[base]);
   if (base in ORDINAL_UNITS) return `ord:${ORDINAL_UNITS[base]}`;
   if (base in ORDINAL_TENS) return `ord:${ORDINAL_TENS[base]}`;
-  if (base in UK_TO_US_SPELLING) return UK_TO_US_SPELLING[base];
-
-  return base;
+  return toCanonicalEnglishToken(base);
 }
 
 function splitSpeechSubtokensRaw(rawToken: string): string[] {

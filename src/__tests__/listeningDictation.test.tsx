@@ -48,6 +48,21 @@ describe('CLSL Echo Dictation engine and studio', () => {
     expect(graded.correctCount).toBe(1);
     expect(graded.accuracyPercent).toBe(50);
     expect(graded.allCorrect).toBe(false);
+
+    // British and American variants both grade as exact matches
+    const ukUsDictation = evaluateDictation(
+      'We organised the theatre programme and checked the colour.',
+      'We organized the theater program and checked the color.',
+    );
+    expect(ukUsDictation.exactMatch).toBe(true);
+    expect(ukUsDictation.accuracyPercent).toBe(100);
+
+    const ukUsGaps = evaluateEchoGaps(
+      ['behaviour', 'cancelled', 'learnt'],
+      ['behavior', 'canceled', 'learned'],
+    );
+    expect(ukUsGaps.allCorrect).toBe(true);
+    expect(ukUsGaps.accuracyPercent).toBe(100);
   });
 
   it('tracks completed sentences, lessons, and consecutive-day streaks in localStorage', () => {
