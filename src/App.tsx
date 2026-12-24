@@ -22,6 +22,7 @@ import { SiteCornerControls } from './components/SiteCornerControls';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
 import { StartupAdminConsole } from './components/StartupAdminConsole';
+import { StudyHubView } from './components/StudyHubView';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
@@ -340,7 +341,7 @@ export function App() {
   const [selectedSkill, setSelectedSkill] = useState<ActiveSkill>('grammar');
   const [isSkillPracticing, setIsSkillPracticing] = useState(false);
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
-  const [adminTab, setAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
+  const [adminTab, setAdminTab] = useState<'provisioning' | 'questions' | 'author' | 'upload' | 'bank'>('provisioning');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [activeLiveSkillAssignment, setActiveLiveSkillAssignment] = useState<{
@@ -1158,6 +1159,8 @@ export function App() {
       document.title = `Practice Again (${unresolvedMistakes.length}) | CLSL`;
     } else if (studentTab === 'assessments') {
       document.title = 'Assignments | CLSL';
+    } else if (studentTab === 'study') {
+      document.title = 'Study | CLSL';
     } else if (studentTab === 'life-skills') {
       document.title = 'Life Skills | CLSL';
     } else if (studentTab === 'skill') {
@@ -2375,9 +2378,15 @@ export function App() {
               onOpenLeaderboard={() => handleSelectStudentTab('leaderboard')}
               onMarkMessageRead={handleMarkMessageRead}
             />
+          ) : studentTab === 'study' ? (
+            <StudyHubView
+              searchQuery={searchQuery}
+              onBackToHome={() => handleSelectStudentTab('home')}
+            />
           ) : studentTab === 'life-skills' ? (
             <LifeSkillsView
               studentId={session.accessId}
+              assignedTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
             />
@@ -2466,6 +2475,7 @@ export function App() {
           ) : studentTab === 'speaking' ? (
             <SpeakingView
               key={activeLiveSkillAssignment?.assignmentId ?? 'speaking-practice'}
+              session={session}
               paragraphs={studentScopedState.speakingParagraphs ?? []}
               attempts={studentScopedState.speakingAttempts ?? []}
               classroomName={studentScopedState.classroomName}
@@ -2485,6 +2495,7 @@ export function App() {
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
               onPracticeModeChange={setIsSkillPracticing}
+              onRecordArenaSession={handleRecordLiveArenaSession}
               onSubmitSpeaking={handleSubmitSpeaking}
             />
           ) : (

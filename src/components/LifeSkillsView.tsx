@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   computeLifeSkillsCompletionPercent,
+  getQuestionsForLifeSkillSection,
   LIFE_SKILL_SECTIONS,
   loadLifeSkillsProgress,
   saveLifeSkillsSectionProgress,
+  type LifeSkillQuestion,
   type LifeSkillSection,
   type LifeSkillSectionId,
   type LifeSkillsProgressMap,
@@ -13,6 +15,7 @@ import { LifeSkillsIcon } from './Icons';
 
 export interface LifeSkillsViewProps {
   studentId?: string;
+  assignedTeacherId?: string;
   searchQuery: string;
   onBackToHome: () => void;
   onProgressChange?: (progress: LifeSkillsProgressMap) => void;
@@ -64,6 +67,7 @@ function SectionGlyph({ id }: { id: LifeSkillSectionId }) {
 
 export function LifeSkillsView({
   studentId,
+  assignedTeacherId,
   searchQuery,
   onBackToHome,
   onProgressChange,
@@ -80,10 +84,14 @@ export function LifeSkillsView({
     setProgress(loadLifeSkillsProgress(studentId));
   }, [studentId]);
 
-  const activeSection: LifeSkillSection | null = useMemo(
-    () => LIFE_SKILL_SECTIONS.find((s) => s.id === activeSectionId) ?? null,
-    [activeSectionId],
-  );
+  const activeSection: LifeSkillSection | null = useMemo(() => {
+    const found = LIFE_SKILL_SECTIONS.find((s) => s.id === activeSectionId);
+    if (!found) return null;
+    const mergedQuestions: LifeSkillQuestion[] = getQuestionsForLifeSkillSection(found.id, {
+      assignedTeacherId,
+    });
+    return { ...found, questions: mergedQuestions };
+  }, [activeSectionId, assignedTeacherId]);
 
   const summary = useMemo(() => computeLifeSkillsCompletionPercent(progress), [progress]);
 
@@ -202,9 +210,16 @@ export function LifeSkillsView({
         {!finished && currentQuestion ? (
           <section className="panel-card stack-md" aria-label={`${activeSection.label} scenario practice`}>
             <div className="row-between">
-              <span className="status-tag status-tag-neutral">
-                Scenario {questionIndex + 1} of {totalQ}
-              </span>
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <span
+                  className={`status-tag ${currentQuestion.source === 'teacher' ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                >
+                  {currentQuestion.source === 'teacher' ? (currentQuestion.teacherName || 'Teacher') : 'CLSL'}
+                </span>
+                <span className="status-tag status-tag-neutral">
+                  Scenario {questionIndex + 1} of {totalQ}
+                </span>
+              </div>
               <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
                 Results reveal after completing all scenarios.
               </span>

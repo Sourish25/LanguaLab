@@ -555,42 +555,22 @@ export function WritingView({
 
       {!isPracticing ? (
         <>
+          {!selectedSection && (
           <section className="panel-card scroll-reveal" aria-labelledby="writing-sections-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
-            <h2 id="writing-sections-heading">
-              {selectedSection && selectedSection !== 'All'
-                ? `${selectedSection} Section`
-                : 'Choose a Writing Section'}
-            </h2>
+            <h2 id="writing-sections-heading">Choose a Writing Section</h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Select one of the 6 writing sections to browse Easy, Medium, and Hard prompts and inspect its analytics below.
+              Open any of the 6 writing sections to see its analytics and start practicing.
             </p>
           </div>
-          {selectedSection && selectedSection !== 'All' && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                playSound('click');
-                setSelectedSection(null);
-              }}
-            >
-              All Sections
-            </button>
-          )}
         </div>
 
         <div className="skills-grid">
           {sectionCards.map((card) => {
-            const isActive = selectedSection === card.section;
             const pct = card.total > 0 ? Math.round((card.done / card.total) * 100) : 0;
             return (
-              <article
-                key={card.section}
-                className="skill-card"
-                style={isActive ? { borderColor: 'var(--accent-lime)' } : undefined}
-              >
+              <article key={card.section} className="skill-card">
                 <div className="skill-card-head">
                   <div className="skill-identity">
                     <div className="skill-icon-box">
@@ -616,8 +596,7 @@ export function WritingView({
                 <div style={{ marginTop: 'auto' }}>
                   <button
                     type="button"
-                    className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
-                    disabled={card.total === 0}
+                    className="btn btn-primary btn-sm"
                     onClick={() => {
                       playSound('click');
                       setSelectedSection(card.section);
@@ -625,11 +604,7 @@ export function WritingView({
                       if (first) setSelectedPromptId(first.id);
                     }}
                   >
-                    {card.total === 0
-                      ? 'No Prompts Yet'
-                      : isActive
-                        ? 'Selected'
-                        : `Select ${card.section}`}
+                    Open {card.section}
                   </button>
                 </div>
               </article>
@@ -637,6 +612,45 @@ export function WritingView({
           })}
         </div>
       </section>
+          )}
+
+          {selectedSection && (
+            <>
+              <section className="panel-card panel-card-emphasis scroll-reveal" aria-label={`${selectedSection} controls`}>
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                  <div>
+                    <h2 style={{ fontSize: '1.35rem', margin: 0 }}>{selectedSection}</h2>
+                    <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                      {visiblePrompts.length} prompt{visiblePrompts.length === 1 ? '' : 's'} available in this section.
+                    </p>
+                  </div>
+                  <div className="row-wrap" style={{ gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={visiblePrompts.length === 0 || liveExpired}
+                      onClick={() => handleStartPractice(visiblePrompts[0]?.id)}
+                    >
+                      {liveExpired
+                        ? 'Live Window Ended'
+                        : visiblePrompts.length === 0
+                          ? 'No Prompts Yet'
+                          : 'Practice Now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        playSound('click');
+                        setSelectedSection(null);
+                      }}
+                    >
+                      <ArrowLeftIcon size={16} />
+                      <span>Back to Writing Sections</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
 
       <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
@@ -941,6 +955,8 @@ export function WritingView({
           )}
         </article>
       </section>
+            </>
+          )}
         </>
       ) : (
         <>

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SkillDetailView } from '../components/SkillDetailView';
@@ -104,19 +104,20 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     expect(stu2Scoped.bank.some((q) => isDefaultClslQuestion(q))).toBe(true);
   });
 
-  it('shows Admin Set Questions and Question Bank with ONLY default CLSL questions (no teacher questions)', async () => {
-    const user = userEvent.setup();
+  it('shows Admin Set Questions and Question Bank with ONLY default CLSL questions (no teacher questions)', () => {
     const { base } = buildMultiTeacherState();
+    const adminSession = {
+      role: 'admin' as const,
+      accessId: DEMO_ADMIN_ID,
+      displayName: 'CLSL Admin',
+      signedInAt: new Date().toISOString(),
+    };
 
-    render(
+    const { rerender } = render(
       <StartupAdminConsole
         state={base}
-        session={{
-          role: 'admin',
-          accessId: DEMO_ADMIN_ID,
-          displayName: 'CLSL Admin',
-          signedInAt: new Date().toISOString(),
-        }}
+        session={adminSession}
+        activeTab="bank"
         onRegisterInstitute={() => ({ ok: true })}
         onIssueTeacher={() => ({ ok: false, error: 'noop' })}
         onAllocateStudents={() => ({ ok: false, error: 'noop' })}
@@ -126,15 +127,47 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
       />,
     );
 
-    const adminNav = screen.getByRole('navigation', { name: /Admin console sections/i });
-    await user.click(within(adminNav).getByRole('button', { name: /^Question Bank$/i }));
-
+    expect(screen.queryByRole('navigation', { name: /Admin console sections/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /CLSL Default Question Bank/i })).toBeInTheDocument();
     expect(screen.queryByText(/Teacher 1 exclusive grammar question prompt/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Teacher 2 exclusive grammar question prompt/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('CLSL').length).toBeGreaterThan(0);
 
-    await user.click(within(adminNav).getByRole('button', { name: /^Set Questions$/i }));
+    rerender(
+      <StartupAdminConsole
+        state={base}
+        session={adminSession}
+        activeTab="questions"
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
+    expect(screen.getByRole('heading', { name: /Add Questions by Skill & Difficulty/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Grammar Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Vocabulary Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Listening Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Reading Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Writing Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Speaking Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Life Skills Question/i })).toBeInTheDocument();
+
+    rerender(
+      <StartupAdminConsole
+        state={base}
+        session={adminSession}
+        activeTab="author"
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
     expect(screen.getByRole('heading', { name: /Set Default CLSL Questions/i })).toBeInTheDocument();
   });
 

@@ -59,12 +59,19 @@ import type {
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
+  LIFE_SKILL_SECTIONS,
+  loadCustomLifeSkillsQuestions,
+  removeCustomLifeSkillsQuestion,
+} from '../data/lifeSkills';
+import {
   ArrowLeftIcon,
   BankIcon,
   CloseIcon,
+  LifeSkillsIcon,
   SkillIcon,
   UploadIcon,
 } from './Icons';
+import { LifeSkillsQuestionAuthorForm } from './LifeSkillsQuestionAuthorForm';
 import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
@@ -204,6 +211,8 @@ export function TeacherStudio({
   onResetStudentPassword,
 }: TeacherStudioProps) {
   const isAdminMode = mode === 'admin';
+  const [authoringLifeSkills, setAuthoringLifeSkills] = useState(false);
+  const [lsRefreshKey, setLsRefreshKey] = useState(0);
   const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'seed' | 'teacher'>('all');
@@ -1506,9 +1515,26 @@ export function TeacherStudio({
   const handleOpenSkillAuthor = (skill: AllSkill) => {
     playSound('click');
     setEditingQuestionId(null);
+    setAuthoringLifeSkills(false);
     handleAuthorSkillChange(skill);
     onChangeTab('author');
   };
+
+  const handleOpenLifeSkillsAuthor = () => {
+    playSound('click');
+    setEditingQuestionId(null);
+    setAuthoringLifeSkills(true);
+    onChangeTab('author');
+  };
+
+  const customLifeSkillsForRole = useMemo(() => {
+    const normTeacher = normalizeAccessId(currentTeacherId);
+    return loadCustomLifeSkillsQuestions().filter((q) => {
+      if (isAdminMode) return q.source === 'clsl' || !q.teacherId;
+      return q.source === 'teacher' && (!q.teacherId || normalizeAccessId(q.teacherId) === normTeacher);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdminMode, currentTeacherId, lsRefreshKey]);
 
   const handlePublishWritingPrompt = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1814,14 +1840,14 @@ export function TeacherStudio({
               aria-label="Set Questions"
               className="stack-lg teacher-questions-layout"
             >
-              <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 6 skills">
+              <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 7 skills">
                 <div className="teacher-questions-header">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <h2 className="bento-card-title" style={{ fontSize: '1.25rem' }}>
                       Add Questions by Skill &amp; Difficulty
                     </h2>
                     <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
-                      Choose any of the 6 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
+                      Choose any of the 7 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
                     </p>
                   </div>
                   <div className="teacher-questions-quick-actions">
@@ -1882,6 +1908,31 @@ export function TeacherStudio({
                       </article>
                     );
                   })}
+                  <article key="life-skills" className="teacher-skill-card is-life-skills">
+                    <div className="teacher-skill-card-head">
+                      <div className="skill-icon-box">
+                        <LifeSkillsIcon size={18} />
+                      </div>
+                      <div>
+                        <h3 className="teacher-skill-card-title">Life Skills</h3>
+                        <p className="muted-copy" style={{ fontSize: '0.8rem', margin: '2px 0 0' }}>
+                          6 sections: Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration &amp; Emotional Awareness.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="teacher-skill-card-foot">
+                      <span className="meta-label">
+                        {LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) + customLifeSkillsForRole.length} scenario questions
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm teacher-skill-add-btn"
+                        onClick={handleOpenLifeSkillsAuthor}
+                      >
+                        Add Life Skills Question
+                      </button>
+                    </div>
+                  </article>
                 </div>
               </section>
 
@@ -1892,7 +1943,7 @@ export function TeacherStudio({
                       Bank Difficulty Distribution
                     </h3>
                     <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
-                      {totalItems} total items across 6 skills · {totalTeacherAuthored} created by teachers
+                      {totalItems} total items across 7 skills · {totalTeacherAuthored} created by teachers
                     </p>
                   </div>
                   <div className="teacher-balance-legend">
@@ -3017,7 +3068,14 @@ export function TeacherStudio({
               ))}
             </datalist>
 
-            {!isEditing && authorSkill === 'writing' ? (
+            {!isEditing && authoringLifeSkills ? (
+              <LifeSkillsQuestionAuthorForm
+                isAdminMode={isAdminMode}
+                teacherId={normalizeAccessId(currentTeacherId)}
+                teacherName={session.displayName}
+                onCreated={() => setLsRefreshKey((k) => k + 1)}
+              />
+            ) : !isEditing && authorSkill === 'writing' ? (
               <form
                 onSubmit={handlePublishWritingPrompt}
                 data-teacher-editor="true"
@@ -4287,6 +4345,47 @@ export function TeacherStudio({
                               onClick={() => setDeleteSpeakingTarget(item)}
                             >
                               Remove Paragraph
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+
+                    {skillFilter === 'all' && customLifeSkillsForRole.map((item) => {
+                      const secLabel = LIFE_SKILL_SECTIONS.find((s) => s.id === item.sectionId)?.label ?? item.sectionId;
+                      const diffLabel = item.difficulty.charAt(0).toUpperCase() + item.difficulty.slice(1);
+                      return (
+                        <tr key={item.id} className="bank-clean-row">
+                          <td className="bank-clean-main">
+                            <div className="bank-clean-meta">
+                              <span className={`status-tag ${item.source === 'clsl' ? 'status-tag-neutral' : 'status-tag-passed'}`} style={{ fontSize: '0.7rem' }}>
+                                {item.source === 'clsl' ? 'CLSL' : item.teacherName || 'Teacher'}
+                              </span>
+                              <span className="bank-skill-chip">
+                                <LifeSkillsIcon size={12} />
+                                <span>Life Skills</span>
+                              </span>
+                              <span className="bank-meta-text">{secLabel}</span>
+                              <span className="bank-meta-dot" aria-hidden="true">·</span>
+                              <span className="bank-meta-text">{diffLabel}</span>
+                            </div>
+                            <div className="bank-clean-prompt">
+                              <strong>{item.prompt}</strong>
+                            </div>
+                            <div className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                              {item.scenario}
+                            </div>
+                          </td>
+                          <td className="bank-clean-actions">
+                            <button
+                              type="button"
+                              className="topic-clean-btn bank-btn-danger"
+                              onClick={() => {
+                                removeCustomLifeSkillsQuestion(item.id);
+                                setLsRefreshKey((k) => k + 1);
+                              }}
+                            >
+                              Delete
                             </button>
                           </td>
                         </tr>

@@ -38,6 +38,7 @@ import type {
 import {
   BattleIcon,
   CopyIcon,
+  LifeSkillsIcon,
   SkillIcon,
   SpeakingIcon,
   TimerIcon,
@@ -1037,7 +1038,7 @@ export function LiveBattleView({
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {renderHubHeader()}
 
-        {/* Strictly 3 skills: Vocabulary, Grammar, Reading */}
+        {/* All 7 skills supported in Live Battle */}
         <div className="panel-card battle-skill-panel">
           <div className="battle-step-header">
             <span className="battle-step-pill">1</span>
@@ -1047,7 +1048,13 @@ export function LiveBattleView({
             {BATTLE_SKILLS.map((skill) => {
               const active = selectedSkill === skill;
               const eligibleCount =
-                skill === 'reading' ? 5 : bank.filter((q) => q.skill === skill).length;
+                skill === 'reading'
+                  ? 5
+                  : skill === 'writing' || skill === 'speaking'
+                    ? 6
+                    : skill === 'life-skills'
+                      ? 24
+                      : bank.filter((q) => q.skill === skill).length;
               return (
                 <button
                   key={skill}
@@ -1063,7 +1070,11 @@ export function LiveBattleView({
                 >
                   <div className="battle-skill-card-top">
                     <span className="battle-skill-icon">
-                      <SkillIcon skill={skill} size={20} />
+                      {skill === 'life-skills' ? (
+                        <LifeSkillsIcon size={20} />
+                      ) : (
+                        <SkillIcon skill={skill} size={20} />
+                      )}
                     </span>
                     <span className="battle-format-badge">
                       {skill === 'reading' ? '1 Para · 5 MCQs' : '5 MCQs'}

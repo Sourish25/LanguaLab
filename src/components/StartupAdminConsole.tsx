@@ -25,8 +25,8 @@ import { TeacherStudio } from './TeacherStudio';
 export interface StartupAdminConsoleProps {
   state: LanguaLabState;
   session: UserSession;
-  activeTab?: 'provisioning' | 'author' | 'bank';
-  onChangeTab?: (tab: 'provisioning' | 'author' | 'bank') => void;
+  activeTab?: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank';
+  onChangeTab?: (tab: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => void;
   searchQuery?: string;
   onAddQuestions?: (questions: Question[]) => void;
   onUpdateQuestion?: (question: Question) => void;
@@ -131,9 +131,9 @@ export function StartupAdminConsole({
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [localAdminTab, setLocalAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
+  const [localAdminTab, setLocalAdminTab] = useState<'provisioning' | 'questions' | 'author' | 'upload' | 'bank'>('provisioning');
   const adminTab = activeTab ?? localAdminTab;
-  const setAdminTab = (next: 'provisioning' | 'author' | 'bank') => {
+  const setAdminTab = (next: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => {
     setLocalAdminTab(next);
     onChangeTab?.(next);
   };
@@ -379,9 +379,6 @@ export function StartupAdminConsole({
       <div className="page-header-row">
         <div className="page-title-block">
           <h1>Startup Provisioning Console</h1>
-          <p className="page-subtitle">
-            Signed in as {session.displayName} ({session.accessId}) · Register purchasing institutes, issue Teacher IDs, and allocate Student IDs per teacher.
-          </p>
         </div>
         <div className="row-wrap">
           <span className="status-tag status-tag-neutral">{institutes.length} Institute(s)</span>
@@ -389,42 +386,6 @@ export function StartupAdminConsole({
           <span className="status-tag status-tag-passed">{students.length} Student(s)</span>
         </div>
       </div>
-
-      <nav className="nav-tabs" aria-label="Admin console sections" style={{ width: 'fit-content' }}>
-        <button
-          type="button"
-          className={`nav-tab ${adminTab === 'provisioning' ? 'is-active' : ''}`}
-          aria-current={adminTab === 'provisioning' ? 'page' : undefined}
-          onClick={() => {
-            playSound('click');
-            setAdminTab('provisioning');
-          }}
-        >
-          Provisioning
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${adminTab === 'author' ? 'is-active' : ''}`}
-          aria-current={adminTab === 'author' ? 'page' : undefined}
-          onClick={() => {
-            playSound('click');
-            setAdminTab('author');
-          }}
-        >
-          Set Questions
-        </button>
-        <button
-          type="button"
-          className={`nav-tab ${adminTab === 'bank' ? 'is-active' : ''}`}
-          aria-current={adminTab === 'bank' ? 'page' : undefined}
-          onClick={() => {
-            playSound('click');
-            setAdminTab('bank');
-          }}
-        >
-          Question Bank
-        </button>
-      </nav>
 
       {adminTab !== 'provisioning' ? (
         <TeacherStudio
@@ -434,7 +395,7 @@ export function StartupAdminConsole({
           activeTab={adminTab}
           searchQuery={searchQuery}
           onChangeTab={(next: TeacherTab) => {
-            if (next === 'author' || next === 'bank') {
+            if (next === 'questions' || next === 'author' || next === 'upload' || next === 'bank') {
               setAdminTab(next);
             }
           }}

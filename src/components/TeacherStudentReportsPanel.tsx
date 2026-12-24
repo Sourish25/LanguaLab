@@ -26,6 +26,11 @@ import {
   SKILL_META,
 } from '../domain/levels';
 import {
+  loadTeacherCrIds,
+  MAX_CRS_PER_TEACHER,
+  toggleTeacherCr,
+} from '../domain/crRegistry';
+import {
   computeLiveBattleTimeTotals,
   isTimeOnlyArenaRecord,
 } from '../domain/liveBattleStorage';
@@ -168,6 +173,8 @@ export function TeacherStudentReportsPanel({
   const [questionStatusFilter, setQuestionStatusFilter] = useState<QuestionStatusFilter>('all');
   const [sectionFilter, setSectionFilter] = useState<string>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
+  const [crIds, setCrIds] = useState<string[]>(() => loadTeacherCrIds(normTeacherId));
+  const [crNotice, setCrNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [activeComposerStudentId, setActiveComposerStudentId] = useState<string | null>(null);
   const [composerKind, setComposerKind] = useState<TeacherMessageKind>('remark');
@@ -196,6 +203,8 @@ export function TeacherStudentReportsPanel({
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
+    setCrIds(loadTeacherCrIds(normTeacherId));
+    setCrNotice(null);
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setAnnouncementOpen(false);
@@ -411,6 +420,8 @@ export function TeacherStudentReportsPanel({
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
+    setCrIds(loadTeacherCrIds(normTeacherId));
+    setCrNotice(null);
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -428,6 +439,8 @@ export function TeacherStudentReportsPanel({
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
+    setCrIds(loadTeacherCrIds(normTeacherId));
+    setCrNotice(null);
     setActiveComposerStudentId(null);
     setComposerDraft('');
     setComposerNotice({});
@@ -775,9 +788,20 @@ export function TeacherStudentReportsPanel({
           aria-labelledby="student-roster-heading"
           style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
         >
-          <h3 id="student-roster-heading">
-            Student List ({filteredSummaries.length})
-          </h3>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+            <h3 id="student-roster-heading" style={{ margin: 0 }}>
+              Student List ({filteredSummaries.length}
+              {filteredSummaries.length !== studentRoster.length ? ` of ${studentRoster.length}` : ''})
+            </h3>
+            <span className="status-tag status-tag-neutral">
+              CRs: {crIds.length}/{MAX_CRS_PER_TEACHER}
+            </span>
+          </div>
+          {crNotice && (
+            <p role="status" className={crNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+              {crNotice.text}
+            </p>
+          )}
           {filteredSummaries.length === 0 ? (
             <div className="empty-state-box">
               <h4>No Students Match Current Filter</h4>
@@ -841,13 +865,43 @@ export function TeacherStudentReportsPanel({
                           })()}
                         </span>
                         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}>
-                          <span className="assigned-student-name">{student.displayName}</span>
+                          <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                            <span className="assigned-student-name">{student.displayName}</span>
+                            {crIds.includes(normalizeAccessId(student.studentId)) && (
+                              <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
+                                CR
+                              </span>
+                            )}
+                          </span>
                           <span className="assigned-student-id">{student.studentId}</span>
                         </span>
                       </span>
                       <span className="btn btn-secondary btn-sm" aria-hidden="true">
                         View Progress
                       </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${crIds.includes(normalizeAccessId(student.studentId)) ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ whiteSpace: 'nowrap' }}
+                      onClick={() => {
+                        const res = toggleTeacherCr(normTeacherId, student.studentId);
+                        setCrIds(res.crIds);
+                        if (!res.ok) {
+                          playSound('error');
+                          setCrNotice({ ok: false, text: res.error });
+                        } else {
+                          playSound('success');
+                          setCrNotice({
+                            ok: true,
+                            text: res.isNowCr
+                              ? `${student.displayName} assigned as Class Representative (CR).`
+                              : `${student.displayName} removed from Class Representative (CR).`,
+                          });
+                        }
+                      }}
+                    >
+                      {crIds.includes(normalizeAccessId(student.studentId)) ? 'Remove CR' : 'Make CR'}
                     </button>
                     {canResetPw && (
                       <button
@@ -1600,6 +1654,8 @@ export function TeacherStudentReportsPanel({
                   playSound('click');
                   setActiveDetailSection(skill);
                   setSectionFilter('all');
+    setCrIds(loadTeacherCrIds(normTeacherId));
+    setCrNotice(null);
                 }}
               >
                 <SkillIcon skill={skill} size={16} />

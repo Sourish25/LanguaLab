@@ -13,6 +13,7 @@ export type StudentTab =
   | 'mistakes'
   | 'practice-again'
   | 'assessments'
+  | 'study'
   | 'live-battle'
   | 'leaderboard'
   | 'life-skills'
@@ -20,7 +21,14 @@ export type StudentTab =
   | 'writing'
   | 'speaking';
 
-export type BattleSkill = 'vocabulary' | 'grammar' | 'reading';
+export type BattleSkill =
+  | 'vocabulary'
+  | 'grammar'
+  | 'reading'
+  | 'listening'
+  | 'writing'
+  | 'speaking'
+  | 'life-skills';
 
 export type LiveArenaSection = 'duel' | 'roleplay' | 'debate';
 
@@ -110,6 +118,7 @@ export interface AccessCredential {
   label: string;
   passwordHash: string;
   defaultHandle?: string;
+  isCr?: boolean;
   isDemo?: boolean;
   createdAt: string;
 }

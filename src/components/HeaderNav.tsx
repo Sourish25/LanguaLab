@@ -15,6 +15,7 @@ import {
   SearchIcon,
   SignOutIcon,
   StudentsIcon,
+  StudyIcon,
   TrophyIcon,
 } from './Icons';
 import { RankCrown } from './LeaderboardView';
@@ -23,7 +24,7 @@ export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
   teacherTab?: TeacherTab;
-  adminTab?: 'provisioning' | 'author' | 'bank';
+  adminTab?: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank';
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
@@ -38,7 +39,7 @@ export interface HeaderNavProps {
   onSearchChange: (query: string) => void;
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
-  onSelectAdminTab?: (tab: 'provisioning' | 'author' | 'bank') => void;
+  onSelectAdminTab?: (tab: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => void;
   onOpenReminders: () => void;
   onOpenProfile?: () => void;
   onExitTest: () => void;
@@ -207,6 +208,18 @@ export function HeaderNav({
                   <button
                     type="button"
                     className="nav-tab-btn"
+                    aria-current={studentTab === 'study' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectStudentTab('study');
+                    }}
+                  >
+                    <StudyIcon size={16} />
+                    <span>Study</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
                     aria-current={studentTab === 'live-battle' ? 'page' : undefined}
                     onClick={() => {
                       playSound('click');
@@ -335,10 +348,10 @@ export function HeaderNav({
                   <button
                     type="button"
                     className="nav-tab-btn"
-                    aria-current={adminTab === 'author' ? 'page' : undefined}
+                    aria-current={adminTab === 'questions' || adminTab === 'author' || adminTab === 'upload' ? 'page' : undefined}
                     onClick={() => {
                       playSound('click');
-                      onSelectAdminTab?.('author');
+                      onSelectAdminTab?.('questions');
                     }}
                   >
                     <EditIcon size={16} />

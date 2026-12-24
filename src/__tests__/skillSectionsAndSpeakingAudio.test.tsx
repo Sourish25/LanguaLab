@@ -82,12 +82,19 @@ describe('Canonical skill sections, mandatory selection, and 90-day speaking aud
     );
 
     expect(screen.queryByRole('button', { name: /^Practice Grammar$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/All Sections/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Skill Progression/i })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Choose a Grammar Section/i })).toBeInTheDocument();
     for (const sec of SKILL_SECTIONS.grammar) {
       expect(screen.getByRole('heading', { name: sec })).toBeInTheDocument();
     }
 
-    await user.click(screen.getByRole('button', { name: /Practice Subject-Verb Agreement/i }));
+    await user.click(screen.getByRole('button', { name: /Open Subject-Verb Agreement/i }));
+    expect(screen.getByRole('heading', { name: /Subject-Verb Agreement Progression/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Skill Accuracy/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Pace & Focus/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Practice Summary/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Practice Now$/i }));
     expect(pickedTopic).toBe('Subject-Verb Agreement');
 
     // Listening remains untouched with its existing Practice Listening button and Topic Breakdown
@@ -120,11 +127,13 @@ describe('Canonical skill sections, mandatory selection, and 90-day speaking aud
       />,
     );
     expect(screen.queryByRole('button', { name: /^Practice Writing$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Skill Progression/i })).not.toBeInTheDocument();
     for (const sec of SKILL_SECTIONS.writing) {
       expect(screen.getByRole('heading', { name: sec })).toBeInTheDocument();
     }
-    await user.click(screen.getByRole('button', { name: /Select Email Writing/i }));
-    expect(screen.getByRole('button', { name: /Write Response/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Open Email Writing/i }));
+    expect(screen.getByRole('heading', { name: /Email Writing Analytics & Progression/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Practice Now$/i })).toBeEnabled();
     unmount();
 
     render(
@@ -138,11 +147,13 @@ describe('Canonical skill sections, mandatory selection, and 90-day speaking aud
       />,
     );
     expect(screen.queryByRole('button', { name: /^Practice Speaking$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Skill Progression/i })).not.toBeInTheDocument();
     for (const sec of SKILL_SECTIONS.speaking) {
       expect(screen.getByRole('heading', { level: 3, name: sec })).toBeInTheDocument();
     }
-    await user.click(screen.getByRole('button', { name: /Select Dialogues/i }));
-    expect(screen.getByRole('button', { name: /Practice Passage/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Open Dialogues/i }));
+    expect(screen.getByRole('heading', { name: /Dialogues Analytics & Progression/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Practice Now$/i })).toBeEnabled();
   });
 
   it('retains speaking audio for 90 days (3 months) and formats expiry countdown accurately', async () => {

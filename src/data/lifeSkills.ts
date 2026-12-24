@@ -15,6 +15,17 @@ export interface LifeSkillQuestion {
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  source?: 'clsl' | 'teacher';
+  teacherId?: string;
+  teacherName?: string;
+}
+
+export interface CustomLifeSkillQuestion extends LifeSkillQuestion {
+  sectionId: LifeSkillSectionId;
+  difficulty: 'easy' | 'medium' | 'hard';
+  source: 'clsl' | 'teacher';
+  createdAt: string;
 }
 
 export interface LifeSkillSection {
@@ -483,4 +494,65 @@ export function computeLifeSkillsCompletionPercent(progress: LifeSkillsProgressM
   ).length;
   const percent = totalSections > 0 ? Math.round((completedSections / totalSections) * 100) : 0;
   return { completedSections, totalSections, percent };
+}
+
+const CUSTOM_LIFE_SKILLS_KEY = 'langualab:life-skills:custom:v1';
+
+export function loadCustomLifeSkillsQuestions(): CustomLifeSkillQuestion[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_LIFE_SKILLS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as CustomLifeSkillQuestion[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomLifeSkillsQuestions(items: CustomLifeSkillQuestion[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_LIFE_SKILLS_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function addCustomLifeSkillsQuestion(
+  entry: Omit<CustomLifeSkillQuestion, 'id' | 'createdAt'>,
+): CustomLifeSkillQuestion {
+  const created: CustomLifeSkillQuestion = {
+    ...entry,
+    id: `ls-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: new Date().toISOString(),
+  };
+  const next = [created, ...loadCustomLifeSkillsQuestions()];
+  saveCustomLifeSkillsQuestions(next);
+  return created;
+}
+
+export function removeCustomLifeSkillsQuestion(id: string): void {
+  const next = loadCustomLifeSkillsQuestions().filter((q) => q.id !== id);
+  saveCustomLifeSkillsQuestions(next);
+}
+
+export function getQuestionsForLifeSkillSection(
+  sectionId: LifeSkillSectionId,
+  options?: { assignedTeacherId?: string },
+): LifeSkillQuestion[] {
+  const sec = LIFE_SKILL_SECTIONS.find((s) => s.id === sectionId);
+  const builtIn: LifeSkillQuestion[] = (sec?.questions ?? []).map((q) => ({
+    ...q,
+    source: 'clsl' as const,
+    teacherName: 'CLSL',
+  }));
+  const normTeacher = options?.assignedTeacherId
+    ? normalizeAccessId(options.assignedTeacherId)
+    : '';
+  const custom = loadCustomLifeSkillsQuestions().filter((q) => {
+    if (q.sectionId !== sectionId) return false;
+    if (q.source === 'clsl' || !q.teacherId) return true;
+    if (!normTeacher) return false;
+    return normalizeAccessId(q.teacherId) === normTeacher;
+  });
+  return [...builtIn, ...custom];
 }

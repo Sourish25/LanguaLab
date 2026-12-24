@@ -26,8 +26,16 @@ describe('Live Battle Practice', () => {
     vi.restoreAllMocks();
   });
 
-  it('restricts skills to vocabulary, grammar, and reading only, with 5 MCQs and 1 paragraph for reading', () => {
-    expect([...BATTLE_SKILLS]).toEqual(['vocabulary', 'grammar', 'reading']);
+  it('supports all 7 skills with 5 MCQs each and 1 paragraph for reading', () => {
+    expect([...BATTLE_SKILLS]).toEqual([
+      'vocabulary',
+      'grammar',
+      'reading',
+      'listening',
+      'writing',
+      'speaking',
+      'life-skills',
+    ]);
 
     const state = createInitialState();
 
@@ -52,6 +60,14 @@ describe('Live Battle Practice', () => {
     expect(reading.passage!.paragraphs).toHaveLength(1);
     expect(reading.questions.every((q) => q.skill === 'reading')).toBe(true);
     expect(reading.questions.every((q) => q.passageId === reading.passage!.id)).toBe(true);
+
+    // Listening, Writing, Speaking, Life Skills: 5 MCQs each, no passage
+    for (const extraSkill of ['listening', 'writing', 'speaking', 'life-skills'] as const) {
+      const pkt = buildLiveBattlePacket(extraSkill, state.bank, 2026);
+      expect(pkt.questions).toHaveLength(BATTLE_QUESTION_COUNT);
+      expect(pkt.passage).toBeNull();
+      expect(pkt.skill).toBe(extraSkill);
+    }
   });
 
   it('determines winner by score and treats equal scores as a tie regardless of time', () => {
@@ -121,7 +137,7 @@ describe('Live Battle Practice', () => {
     expect(merged.guest?.finished).toBe(true);
   });
 
-  it('shows only Vocabulary, Grammar, and Reading in the Student Live Battle tab and runs a share-code battle', () => {
+  it('shows all 7 skills in the Student Live Battle tab and runs a share-code battle', () => {
     vi.useFakeTimers();
     const state = createInitialState();
     saveSession({
@@ -143,9 +159,10 @@ describe('Live Battle Practice', () => {
     expect(radioGroup.textContent).toContain('Vocabulary');
     expect(radioGroup.textContent).toContain('Grammar');
     expect(radioGroup.textContent).toContain('Reading');
-    expect(radioGroup.textContent).not.toContain('Listening');
-    expect(radioGroup.textContent).not.toContain('Writing');
-    expect(radioGroup.textContent).not.toContain('Speaking');
+    expect(radioGroup.textContent).toContain('Listening');
+    expect(radioGroup.textContent).toContain('Writing');
+    expect(radioGroup.textContent).toContain('Speaking');
+    expect(radioGroup.textContent).toContain('Life Skills');
 
     // Select Reading and create a shareable battle code
     fireEvent.click(screen.getByRole('radio', { name: /Reading/i }));

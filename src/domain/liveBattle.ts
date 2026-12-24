@@ -1,3 +1,11 @@
+import {
+  SPEAKING_BATTLE_QUESTIONS,
+  WRITING_BATTLE_QUESTIONS,
+} from '../data/liveBattleExtraQuestions';
+import {
+  LIFE_SKILL_SECTIONS,
+  loadCustomLifeSkillsQuestions,
+} from '../data/lifeSkills';
 import { READING_BATTLE_PACKS } from '../data/liveBattlePassages';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
@@ -7,7 +15,15 @@ import type {
   ReadingPassage,
 } from '../types/domain';
 
-export const BATTLE_SKILLS: readonly BattleSkill[] = ['vocabulary', 'grammar', 'reading'] as const;
+export const BATTLE_SKILLS: readonly BattleSkill[] = [
+  'vocabulary',
+  'grammar',
+  'reading',
+  'listening',
+  'writing',
+  'speaking',
+  'life-skills',
+] as const;
 export const BATTLE_QUESTION_COUNT = 5;
 
 const BATTLE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -74,15 +90,27 @@ export type BattleBroadcastEvent =
   | { type: 'queue-updated'; skill: BattleSkill };
 
 export function battleSkillLabel(skill: BattleSkill): string {
-  if (skill === 'vocabulary') return 'Vocabulary';
-  if (skill === 'grammar') return 'Grammar';
-  return 'Reading';
+  switch (skill) {
+    case 'vocabulary': return 'Vocabulary';
+    case 'grammar': return 'Grammar';
+    case 'reading': return 'Reading';
+    case 'listening': return 'Listening';
+    case 'writing': return 'Writing';
+    case 'speaking': return 'Speaking';
+    case 'life-skills': return 'Life Skills';
+  }
 }
 
 export function battleSkillBlurb(skill: BattleSkill): string {
-  if (skill === 'vocabulary') return '5 rapid-fire MCQ word precision duels.';
-  if (skill === 'grammar') return '5 MCQ rounds on tense, syntax, and usage.';
-  return '1 focused paragraph with 5 MCQ questions.';
+  switch (skill) {
+    case 'vocabulary': return '5 rapid-fire MCQ word precision duels.';
+    case 'grammar': return '5 MCQ rounds on tense, syntax, and usage.';
+    case 'reading': return '1 focused paragraph with 5 MCQ questions.';
+    case 'listening': return '5 audio-video comprehension MCQ rounds.';
+    case 'writing': return '5 MCQs on email, essay, report & tone craft.';
+    case 'speaking': return '5 MCQs on pacing, debates, GD & dialogues.';
+    case 'life-skills': return '5 scenario MCQs on leadership & decisions.';
+  }
 }
 
 export function normalizeBattleCode(raw: string): string {
@@ -169,6 +197,63 @@ export function buildLiveBattlePacket(
         paragraphs: [chosen.passage.paragraphs[0]],
       },
       questions: chosen.questions.slice(0, BATTLE_QUESTION_COUNT),
+    };
+  }
+
+  if (skill === 'writing') {
+    const shuffled = seededShuffle(WRITING_BATTLE_QUESTIONS, seed);
+    return {
+      skill,
+      passage: null,
+      questions: shuffled.slice(0, BATTLE_QUESTION_COUNT),
+    };
+  }
+
+  if (skill === 'speaking') {
+    const shuffled = seededShuffle(SPEAKING_BATTLE_QUESTIONS, seed);
+    return {
+      skill,
+      passage: null,
+      questions: shuffled.slice(0, BATTLE_QUESTION_COUNT),
+    };
+  }
+
+  if (skill === 'life-skills') {
+    const converted: Question[] = [
+      ...LIFE_SKILL_SECTIONS.flatMap((sec) =>
+        sec.questions.map((q) => ({
+          id: `ls-btl-${q.id}`,
+          skill: 'grammar' as const,
+          difficulty: 'medium' as const,
+          topic: sec.label,
+          prompt: `${q.scenario} ${q.prompt}`,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+          source: 'seed' as const,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        })),
+      ),
+      ...loadCustomLifeSkillsQuestions()
+        .filter((q) => q.source === 'clsl' || !q.teacherId)
+        .map((q) => ({
+          id: `ls-btl-${q.id}`,
+          skill: 'grammar' as const,
+          difficulty: q.difficulty,
+          topic: LIFE_SKILL_SECTIONS.find((s) => s.id === q.sectionId)?.label ?? 'Life Skills',
+          prompt: `${q.scenario} ${q.prompt}`,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+          source: 'seed' as const,
+          createdAt: q.createdAt,
+        })),
+    ];
+    const shuffled = seededShuffle(converted, seed);
+    return {
+      skill,
+      passage: null,
+      questions: shuffled.slice(0, BATTLE_QUESTION_COUNT),
     };
   }
 

@@ -30,10 +30,13 @@ import {
   evaluateSpeakingReadAloud,
   mergeTranscriptOverlap,
 } from '../domain/writingSpeaking';
-import type { SpeakingAttempt, SpeakingParagraph } from '../types/domain';
+import type { LiveArenaSessionRecord, SpeakingAttempt, SpeakingParagraph, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
+import { DebateStudio } from './DebateStudio';
+import { GroupDiscussionStudio } from './GroupDiscussionStudio';
 import { PhoneticsPracticePanel } from './PhoneticsPracticePanel';
 import { PronunciationCoachPanel } from './PronunciationCoachPanel';
+import { RolePlayStudio } from './RolePlayStudio';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 const ACCENT_OPTIONS = [
@@ -143,6 +146,7 @@ function scoreToneClass(score: number | null | undefined): string {
 }
 
 export interface SpeakingViewProps {
+  session?: UserSession;
   paragraphs: SpeakingParagraph[];
   attempts: SpeakingAttempt[];
   classroomName: string;
@@ -156,6 +160,7 @@ export interface SpeakingViewProps {
   initialPracticing?: boolean;
   onBackToHome?: () => void;
   onPracticeModeChange?: (practicing: boolean) => void;
+  onRecordArenaSession?: (record: LiveArenaSessionRecord) => void;
   onSubmitSpeaking: (payload: {
     paragraph: SpeakingParagraph;
     spokenTranscript: string;
@@ -174,6 +179,7 @@ export interface SpeakingViewProps {
 }
 
 export function SpeakingView({
+  session,
   paragraphs,
   attempts,
   deadlineDueDate,
@@ -182,6 +188,7 @@ export function SpeakingView({
   initialPracticing = false,
   onBackToHome,
   onPracticeModeChange,
+  onRecordArenaSession,
   onSubmitSpeaking,
 }: SpeakingViewProps) {
   const [isPracticing, setIsPracticing] = useState(initialPracticing);
@@ -1395,42 +1402,22 @@ export function SpeakingView({
 
       {!isPracticing ? (
         <>
+          {!selectedSection && (
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-sections-heading">
             <div className="section-header-row" style={{ marginBottom: '12px' }}>
               <div>
-                <h2 id="speaking-sections-heading">
-                  {selectedSection && selectedSection !== 'All'
-                    ? `${selectedSection} Section`
-                    : 'Choose a Speaking Section'}
-                </h2>
+                <h2 id="speaking-sections-heading">Choose a Speaking Section</h2>
                 <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                  Select one of the 5 speaking sections to practice and view its analytics below. Recorded audio sent to teachers is saved for 3 months.
+                  Open any of the 5 speaking sections, including Role Play, Debates, and 2v2 / 3v3 Group Discussions. Recorded audio sent to teachers is saved for 3 months.
                 </p>
               </div>
-              {selectedSection && selectedSection !== 'All' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    playSound('click');
-                    setSelectedSection(null);
-                  }}
-                >
-                  All Sections
-                </button>
-              )}
             </div>
 
             <div className="skills-grid">
               {sectionCards.map((card) => {
-                const isActive = selectedSection === card.section;
                 const pct = card.total > 0 ? Math.round((card.done / card.total) * 100) : 0;
                 return (
-                  <article
-                    key={card.section}
-                    className="skill-card"
-                    style={isActive ? { borderColor: 'var(--accent-lime)' } : undefined}
-                  >
+                  <article key={card.section} className="skill-card">
                     <div className="skill-card-head">
                       <div className="skill-identity">
                         <div className="skill-icon-box">
@@ -1439,7 +1426,13 @@ export function SpeakingView({
                         <div>
                           <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{card.section}</h3>
                           <span className="skill-format-tag">
-                            {card.total} Prompt{card.total === 1 ? '' : 's'}
+                            {card.section === 'Group Discussions'
+                              ? '2v2 / 3v3 Groups'
+                              : card.section === 'Debates'
+                                ? 'For vs Against'
+                                : card.section === 'Role Play'
+                                  ? 'Paired Booths'
+                                  : `${card.total} Prompt${card.total === 1 ? '' : 's'}`}
                           </span>
                         </div>
                       </div>
@@ -1456,8 +1449,7 @@ export function SpeakingView({
                     <div style={{ marginTop: 'auto' }}>
                       <button
                         type="button"
-                        className={`btn btn-sm ${isActive ? 'btn-primary' : 'btn-secondary'}`}
-                        disabled={card.total === 0}
+                        className="btn btn-primary btn-sm"
                         onClick={() => {
                           playSound('click');
                           setSelectedSection(card.section);
@@ -1465,18 +1457,138 @@ export function SpeakingView({
                           if (first) setSelectedId(first.id);
                         }}
                       >
-                        {card.total === 0
-                          ? 'No Prompts Yet'
-                          : isActive
-                            ? 'Selected'
-                            : `Select ${card.section}`}
+                        Open {card.section}
                       </button>
                     </div>
                   </article>
                 );
               })}
+              <article key="role-play-studio" className="skill-card">
+                <div className="skill-card-head">
+                  <div className="skill-identity">
+                    <div className="skill-icon-box">
+                      <SpeakingIcon size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>Role Play</h3>
+                      <span className="skill-format-tag">Paired Booths · AI or Peer</span>
+                    </div>
+                  </div>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                  Practice live paired dialogues with classmates or an AI partner inside Speaking.
+                </p>
+                <div style={{ marginTop: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      playSound('click');
+                      setSelectedSection('Role Play');
+                    }}
+                  >
+                    Open Role Play
+                  </button>
+                </div>
+              </article>
             </div>
           </section>
+          )}
+
+          {selectedSection === 'Role Play' && (
+            <div className="stack-md">
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setSelectedSection(null);
+                  }}
+                >
+                  <ArrowLeftIcon size={16} />
+                  <span>Back to Speaking Sections</span>
+                </button>
+              </div>
+              <RolePlayStudio
+                session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
+                onRecordSession={onRecordArenaSession}
+                onBackToHome={onBackToHome ?? (() => undefined)}
+              />
+            </div>
+          )}
+
+          {selectedSection === 'Debates' && (
+            <div className="stack-md">
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setSelectedSection(null);
+                  }}
+                >
+                  <ArrowLeftIcon size={16} />
+                  <span>Back to Speaking Sections</span>
+                </button>
+              </div>
+              <DebateStudio
+                session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
+                onRecordSession={onRecordArenaSession}
+                onBackToHome={onBackToHome ?? (() => undefined)}
+              />
+            </div>
+          )}
+
+          {selectedSection === 'Group Discussions' && (
+            <GroupDiscussionStudio
+              session={session ?? { role: 'student', displayName: 'Student', signedInAt: new Date().toISOString() }}
+              onRecordSession={onRecordArenaSession}
+              onBack={() => {
+                playSound('click');
+                setSelectedSection(null);
+              }}
+            />
+          )}
+
+          {selectedSection && selectedSection !== 'Role Play' && selectedSection !== 'Debates' && selectedSection !== 'Group Discussions' && (
+            <>
+              <section className="panel-card panel-card-emphasis scroll-reveal" aria-label={`${selectedSection} controls`}>
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                  <div>
+                    <h2 style={{ fontSize: '1.35rem', margin: 0 }}>{selectedSection}</h2>
+                    <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                      {visibleParagraphs.length} passage{visibleParagraphs.length === 1 ? '' : 's'} available in this section.
+                    </p>
+                  </div>
+                  <div className="row-wrap" style={{ gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={visibleParagraphs.length === 0 || liveExpired}
+                      onClick={() => handleStartPractice(visibleParagraphs[0]?.id)}
+                    >
+                      {liveExpired
+                        ? 'Live Window Ended'
+                        : visibleParagraphs.length === 0
+                          ? 'No Prompts Yet'
+                          : 'Practice Now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        playSound('click');
+                        setSelectedSection(null);
+                      }}
+                    >
+                      <ArrowLeftIcon size={16} />
+                      <span>Back to Speaking Sections</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
 
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
             <div className="section-header-row" style={{ marginBottom: '12px' }}>
@@ -1769,6 +1881,8 @@ export function SpeakingView({
               )}
             </article>
           </section>
+            </>
+          )}
         </>
       ) : (
         <>

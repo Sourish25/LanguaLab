@@ -170,6 +170,20 @@ export function LifeSkillsIcon({ size = 18 }: IconProps) {
   );
 }
 
+export function StudyIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 5.5C6.5 4.8 9.2 5.2 12 6.8C14.8 5.2 17.5 4.8 20 5.5V18.5C17.5 17.8 14.8 18.2 12 19.8C9.2 18.2 6.5 17.8 4 18.5V5.5Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path d="M12 6.8V19.8" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
 export function SkillIcon({ skill, size = 18 }: { skill: AllSkill; size?: number }) {
   switch (skill) {
     case 'grammar':

@@ -39,14 +39,14 @@ export function SkillDetailView({
   onPracticeTopic,
   onPracticeTeacherQuestions,
 }: SkillDetailViewProps) {
-  const [analyticsSection, setAnalyticsSection] = useState<string>('all');
+  const [selectedSection, setSelectedSection] = useState<string | null>(null);
   const isStructured = hasStructuredSections(skill);
   const canonicalSections = useMemo(() => getSkillSections(skill), [skill]);
 
-  // Scope analytics (Skill Progression, Accuracy, Pace & Focus, Practice Summary) to the selected section or full skill
+  // Scope analytics (Skill Progression, Accuracy, Pace & Focus, Practice Summary) to the opened section
   const scopedState = useMemo(() => {
-    if (!isStructured || analyticsSection === 'all') return state;
-    const targetKey = topicKey(analyticsSection);
+    if (!isStructured || !selectedSection) return state;
+    const targetKey = topicKey(selectedSection);
     const filteredBank = state.bank.filter(
       (q) => q.skill !== skill || topicKey(getQuestionTopic(q)) === targetKey,
     );
@@ -90,7 +90,7 @@ export function SkillDetailView({
         },
       },
     };
-  }, [isStructured, analyticsSection, state, skill]);
+  }, [isStructured, selectedSection, state, skill]);
 
   const detail = useMemo(() => computeSkillDetailAnalytics(scopedState, skill), [scopedState, skill]);
   const fullDetail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
@@ -344,13 +344,13 @@ export function SkillDetailView({
         </section>
       )}
 
-      {isStructured && (
+      {isStructured && !selectedSection && (
         <section className="panel-card scroll-reveal" aria-labelledby="skill-sections-heading">
           <div className="section-header-row" style={{ marginBottom: '12px' }}>
             <div>
               <h2 id="skill-sections-heading">Choose a {detail.label} Section</h2>
               <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                Select a section below to practice Easy, Medium, and Hard questions inside {detail.label}.
+                Open any section to see its progression, accuracy, pace analytics, and start practicing.
               </p>
             </div>
             <span className="meta-label">
@@ -369,7 +369,6 @@ export function SkillDetailView({
             <div className="skills-grid">
               {visibleSectionCards.map((sec) => {
                 const isDone = sec.total > 0 && sec.completed >= sec.total;
-                const canPractice = sec.unlockedTotal > 0;
                 return (
                   <article key={sec.sectionName} className="skill-card">
                     <div className="skill-card-head">
@@ -418,31 +417,16 @@ export function SkillDetailView({
                       {sec.unresolvedMistakes > 0 ? ` · ${sec.unresolvedMistakes} pending` : ''}
                     </p>
 
-                    <div className="row-wrap" style={{ marginTop: 'auto', gap: '8px' }}>
+                    <div style={{ marginTop: 'auto' }}>
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        disabled={!canPractice}
-                        onClick={() => {
-                          playSound('start');
-                          onPracticeTopic(sec.sectionName);
-                        }}
-                      >
-                        {sec.total === 0
-                          ? 'No Questions Yet'
-                          : canPractice
-                            ? `Practice ${sec.sectionName}`
-                            : 'Locked (Clear Lower Level)'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${analyticsSection === sec.sectionName ? 'btn-primary' : 'btn-secondary'}`}
                         onClick={() => {
                           playSound('click');
-                          setAnalyticsSection((prev) => (prev === sec.sectionName ? 'all' : sec.sectionName));
+                          setSelectedSection(sec.sectionName);
                         }}
                       >
-                        {analyticsSection === sec.sectionName ? 'Viewing Analytics' : 'View Analytics'}
+                        Open {sec.sectionName}
                       </button>
                     </div>
                   </article>
@@ -453,51 +437,61 @@ export function SkillDetailView({
         </section>
       )}
 
-      {isStructured && (
-        <div
-          className="row-between"
-          style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}
-          aria-label="Section analytics selector"
-        >
-          <span className="muted-copy" style={{ fontSize: '0.86rem', fontWeight: 600 }}>
-            Showing analytics for:{' '}
-            <strong style={{ color: 'var(--text-primary)' }}>
-              {analyticsSection === 'all' ? `All ${fullDetail.label} Sections` : analyticsSection}
-            </strong>
-          </span>
-          <div className="row-wrap" style={{ gap: '6px' }}>
-            <button
-              type="button"
-              className={`btn btn-sm ${analyticsSection === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                playSound('click');
-                setAnalyticsSection('all');
-              }}
-            >
-              All Sections
-            </button>
-            {canonicalSections.map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                className={`btn btn-sm ${analyticsSection === sec ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  playSound('click');
-                  setAnalyticsSection(sec);
-                }}
-              >
-                {sec}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {isStructured && selectedSection && (() => {
+        const openedCard = sectionCards.find((s) => s.sectionName === selectedSection);
+        const canPractice = Boolean(openedCard && openedCard.unlockedTotal > 0);
+        const hasAny = Boolean(openedCard && openedCard.total > 0);
+        return (
+          <section className="panel-card panel-card-emphasis scroll-reveal" aria-label={`${selectedSection} controls`}>
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+              <div>
+                <h2 style={{ fontSize: '1.35rem', margin: 0 }}>{selectedSection}</h2>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                  {openedCard
+                    ? `${openedCard.total} question${openedCard.total === 1 ? '' : 's'} · Easy ${openedCard.easy.done}/${openedCard.easy.total} · Med ${openedCard.medium.done}/${openedCard.medium.total} · Hard ${openedCard.hard.done}/${openedCard.hard.total}`
+                    : ''}
+                </p>
+              </div>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!canPractice}
+                  onClick={() => {
+                    playSound('start');
+                    onPracticeTopic(selectedSection);
+                  }}
+                >
+                  {!hasAny
+                    ? 'No Questions Yet'
+                    : canPractice
+                      ? 'Practice Now'
+                      : 'Locked (Clear Lower Level)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('click');
+                    setSelectedSection(null);
+                  }}
+                >
+                  <ArrowLeftIcon size={16} />
+                  <span>Back to {fullDetail.label} Sections</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
+      {(!isStructured || selectedSection !== null) && (
+        <>
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
             <h2 id="skill-progress-heading">
-              {analyticsSection === 'all' ? 'Skill Progression' : `${analyticsSection} Progression`}
+              {selectedSection ? `${selectedSection} Progression` : 'Skill Progression'}
             </h2>
             <p className="muted-copy">
               {detail.activeTier
@@ -916,6 +910,8 @@ export function SkillDetailView({
         </article>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -80,7 +80,7 @@ describe('3-Level Progression, Topic Gating, Mistakes 6-Skill Order, On-Site Lis
     expect(screen.getByRole('heading', { name: 'News-Based Paragraphs' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'General Paragraphs' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Essay' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Practice Case Study/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Open Case Study/i })).toBeEnabled();
 
     // Now clear all Easy Reading questions -> Level 2 unlocks higher-level sections
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
@@ -102,8 +102,11 @@ describe('3-Level Progression, Topic Gating, Mistakes 6-Skill Order, On-Site Lis
     await signInWithId(user, DEMO_STUDENT_ID);
     await user.click(screen.getByRole('button', { name: /Open Reading/i }));
     expect(screen.getAllByText(/Level 2\/3/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('button', { name: /Practice News-Based Paragraphs/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Practice Essay/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Open News-Based Paragraphs/i }));
+    expect(screen.getByRole('button', { name: /^Practice Now$/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Back to Reading Sections/i }));
+    await user.click(screen.getByRole('button', { name: /Open Essay/i }));
+    expect(screen.getByRole('button', { name: /^Practice Now$/i })).toBeEnabled();
   });
 
   it('shows all 6 skills in Mistakes tab, filters Writing/Speaking, orders mistakes above material, and plays Listening inline in Practice Again', async () => {
