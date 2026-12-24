@@ -250,7 +250,7 @@
 }
 
 :root[data-theme='light'] .home-notice-dock {
-  background: var(--bg-shell);
+  background: transparent;
 }
 
 :root[data-theme='light'] .home-notice-board {
