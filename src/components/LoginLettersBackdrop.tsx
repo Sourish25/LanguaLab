@@ -116,6 +116,8 @@ const BLOCKED_GRAB_SELECTOR = [
   '[role="textbox"]',
   '.login-card',
   '.panel-card',
+  '.home-notice-dock',
+  '.home-notice-board',
   '.bento-card',
   '.assignment-card',
   '.mistake-card',

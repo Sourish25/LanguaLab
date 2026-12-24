@@ -177,7 +177,7 @@
     block-size: 9px;
   }
 
-  /* Pinned home notice board (Class Announcements | Teacher Notes) */
+  /* Pinned home notice board (Class Announcements | Personal Inbox) */
   .home-notice-dock {
     position: static;
     padding-top: 0;
@@ -186,16 +186,17 @@
     background: transparent;
   }
 
-  .home-notice-col-head {
-    padding: 10px 14px;
-  }
-
   .home-notice-item {
     padding: 10px 14px;
   }
 
   .home-notice-list {
     max-height: 156px;
+  }
+
+  .home-notice-toggle {
+    inline-size: 32px;
+    block-size: 32px;
   }
 
   .home-notice-read-btn {
