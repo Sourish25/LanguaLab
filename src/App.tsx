@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { LifeSkillCategoryId } from './data/lifeSkills';
 import { AboutUsDialog } from './components/AboutUsView';
 import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -339,6 +340,7 @@ export function App() {
 
   const [studentTab, setStudentTab] = useState<StudentTab>('home');
   const [selectedSkill, setSelectedSkill] = useState<ActiveSkill>('grammar');
+  const [lifeSkillsCategory, setLifeSkillsCategory] = useState<LifeSkillCategoryId | null>(null);
   const [isSkillPracticing, setIsSkillPracticing] = useState(false);
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
   const [adminTab, setAdminTab] = useState<'provisioning' | 'questions' | 'author' | 'upload' | 'bank'>('provisioning');
@@ -2374,7 +2376,14 @@ export function App() {
               studentTeacherId={activeCredential?.assignedTeacherId}
               searchQuery={searchQuery}
               onOpenSkill={handleOpenSkill}
-              onOpenLifeSkills={() => handleSelectStudentTab('life-skills')}
+              onOpenLifeSkills={() => {
+                setLifeSkillsCategory(null);
+                handleSelectStudentTab('life-skills');
+              }}
+              onOpenLifeSkillsCategory={(cat) => {
+                setLifeSkillsCategory(cat);
+                handleSelectStudentTab('life-skills');
+              }}
               onOpenLeaderboard={() => handleSelectStudentTab('leaderboard')}
               onMarkMessageRead={handleMarkMessageRead}
             />
@@ -2387,6 +2396,7 @@ export function App() {
             <LifeSkillsView
               studentId={session.accessId}
               assignedTeacherId={activeCredential?.assignedTeacherId}
+              initialCategory={lifeSkillsCategory}
               searchQuery={searchQuery}
               onBackToHome={() => handleSelectStudentTab('home')}
             />

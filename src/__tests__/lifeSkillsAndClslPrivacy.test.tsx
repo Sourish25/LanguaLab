@@ -15,7 +15,11 @@ import {
   saveLocalLiveBattleHistory,
 } from '../domain/liveBattleStorage';
 import { createInitialState } from '../data/seedBank';
-import { LIFE_SKILL_SECTIONS } from '../data/lifeSkills';
+import {
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
+  LIFE_SKILL_SECTIONS,
+} from '../data/lifeSkills';
 
 describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () => {
   beforeEach(() => {
@@ -33,9 +37,30 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     ]);
   });
 
-  it('renders Life Skills as the 7th skill card on HomeDashboard', async () => {
+  it('groups all 6 Life Skills into Thinking, Feeling, and Collaboration with no overlap', () => {
+    expect(LIFE_SKILL_CATEGORIES.map((c) => c.label)).toEqual([
+      'Thinking',
+      'Feeling',
+      'Collaboration',
+    ]);
+    expect(getLifeSkillSectionsByCategory('thinking').map((s) => s.label)).toEqual([
+      'Problem Solving',
+      'Decision Making',
+      'Critical Thinking',
+    ]);
+    expect(getLifeSkillSectionsByCategory('feeling').map((s) => s.label)).toEqual([
+      'Emotional Awareness',
+    ]);
+    expect(getLifeSkillSectionsByCategory('collaboration').map((s) => s.label)).toEqual([
+      'Leadership Skills',
+      'Collaboration',
+    ]);
+  });
+
+  it('shows English Communication Skills (6) above a separate Life Skills section with Thinking, Feeling, and Collaboration cards', async () => {
     const user = userEvent.setup();
     let opened = false;
+    let pickedCategory: string | null = null;
     render(
       <HomeDashboard
         state={createInitialState()}
@@ -45,13 +70,50 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
         onOpenLifeSkills={() => {
           opened = true;
         }}
+        onOpenLifeSkillsCategory={(cat) => {
+          pickedCategory = cat;
+        }}
       />,
     );
 
     expect(screen.getByText(/across 7 skills/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'English Communication Skills' })).toBeInTheDocument();
+    expect(screen.getByText('6 Skills')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Feeling' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Collaboration' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Open Thinking/i }));
+    expect(pickedCategory).toBe('thinking');
+
     await user.click(screen.getByRole('button', { name: /Open Life Skills/i }));
     expect(opened).toBe(true);
+  });
+
+  it('filters LifeSkillsView by initialCategory and category filter buttons', async () => {
+    const user = userEvent.setup();
+    render(
+      <LifeSkillsView
+        studentId={DEMO_STUDENT_ID}
+        initialCategory="thinking"
+        searchQuery=""
+        onBackToHome={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Problem Solving' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Decision Making' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Emotional Awareness' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Feeling \(1\)/i }));
+    expect(screen.getByRole('heading', { name: 'Emotional Awareness' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Problem Solving' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Collaboration \(2\)/i }));
+    expect(screen.getByRole('heading', { name: 'Leadership Skills' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Collaboration' })).toBeInTheDocument();
   });
 
   it('completes a Life Skills scenario quiz and shows review only after finishing', async () => {

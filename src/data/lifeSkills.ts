@@ -483,6 +483,68 @@ export function saveLifeSkillsSectionProgress(
   return next;
 }
 
+export type LifeSkillCategoryId = 'thinking' | 'feeling' | 'collaboration';
+
+export interface LifeSkillCategoryMeta {
+  id: LifeSkillCategoryId;
+  label: string;
+  tagline: string;
+  sectionIds: readonly LifeSkillSectionId[];
+}
+
+export const LIFE_SKILL_CATEGORIES: readonly LifeSkillCategoryMeta[] = [
+  {
+    id: 'thinking',
+    label: 'Thinking',
+    tagline: 'Analyze problems, weigh trade-offs, and evaluate evidence clearly.',
+    sectionIds: ['problem-solving', 'decision-making', 'critical-thinking'],
+  },
+  {
+    id: 'feeling',
+    label: 'Feeling',
+    tagline: 'Recognize emotions, build empathy, and respond with composure.',
+    sectionIds: ['emotional-awareness'],
+  },
+  {
+    id: 'collaboration',
+    label: 'Collaboration',
+    tagline: 'Lead initiatives, align teammates, and work toward shared goals.',
+    sectionIds: ['leadership-skills', 'collaboration'],
+  },
+];
+
+export function getLifeSkillCategoryForSection(sectionId: LifeSkillSectionId): LifeSkillCategoryMeta {
+  return (
+    LIFE_SKILL_CATEGORIES.find((cat) => cat.sectionIds.includes(sectionId)) ??
+    LIFE_SKILL_CATEGORIES[0]
+  );
+}
+
+export function getLifeSkillSectionsByCategory(
+  categoryId: LifeSkillCategoryId,
+): readonly LifeSkillSection[] {
+  const cat = LIFE_SKILL_CATEGORIES.find((c) => c.id === categoryId);
+  if (!cat) return [];
+  return LIFE_SKILL_SECTIONS.filter((sec) => cat.sectionIds.includes(sec.id));
+}
+
+export function computeLifeSkillCategorySummary(
+  progress: LifeSkillsProgressMap,
+  categoryId: LifeSkillCategoryId,
+): {
+  completedSections: number;
+  totalSections: number;
+  percent: number;
+} {
+  const sections = getLifeSkillSectionsByCategory(categoryId);
+  const totalSections = sections.length;
+  const completedSections = sections.filter(
+    (s) => (progress[s.id]?.completedCount ?? 0) > 0,
+  ).length;
+  const percent = totalSections > 0 ? Math.round((completedSections / totalSections) * 100) : 0;
+  return { completedSections, totalSections, percent };
+}
+
 export function computeLifeSkillsCompletionPercent(progress: LifeSkillsProgressMap): {
   completedSections: number;
   totalSections: number;

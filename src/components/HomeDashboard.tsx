@@ -12,9 +12,12 @@ import type {
   StudentTeacherMessage,
 } from '../types/domain';
 import {
+  computeLifeSkillCategorySummary,
   computeLifeSkillsCompletionPercent,
-  LIFE_SKILL_SECTIONS,
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
   loadLifeSkillsProgress,
+  type LifeSkillCategoryId,
 } from '../data/lifeSkills';
 import { FlameIcon, LifeSkillsIcon, SkillIcon, TrophyIcon } from './Icons';
 
@@ -26,6 +29,7 @@ export interface HomeDashboardProps {
   searchQuery: string;
   onOpenSkill: (skill: AllSkill) => void;
   onOpenLifeSkills?: () => void;
+  onOpenLifeSkillsCategory?: (category: LifeSkillCategoryId) => void;
   onOpenLeaderboard?: () => void;
   onMarkMessageRead?: (messageId: string) => void;
 }
@@ -38,6 +42,7 @@ export function HomeDashboard({
   searchQuery,
   onOpenSkill,
   onOpenLifeSkills,
+  onOpenLifeSkillsCategory,
   onOpenLeaderboard,
   onMarkMessageRead,
 }: HomeDashboardProps) {
@@ -113,28 +118,34 @@ export function HomeDashboard({
     });
   }, [allSkillCards, normalizedQuery, state.writingPrompts, state.speakingParagraphs]);
 
+  const lifeSkillsProgress = useMemo(() => loadLifeSkillsProgress(studentId), [studentId]);
+
   const lifeSkillsSummary = useMemo(
-    () => computeLifeSkillsCompletionPercent(loadLifeSkillsProgress(studentId)),
-    [studentId],
+    () => computeLifeSkillsCompletionPercent(lifeSkillsProgress),
+    [lifeSkillsProgress],
   );
 
-  const showLifeSkillsCard = useMemo(() => {
-    if (!onOpenLifeSkills) return false;
-    if (!normalizedQuery) return true;
-    const sectionNames = LIFE_SKILL_SECTIONS.map((s) => `${s.label} ${s.description}`).join(' ');
-    return `life skills communication scenario ${sectionNames}`.toLowerCase().includes(normalizedQuery);
-  }, [normalizedQuery, onOpenLifeSkills]);
+  const visibleLifeSkillCategories = useMemo(() => {
+    if (!onOpenLifeSkills && !onOpenLifeSkillsCategory) return [];
+    return LIFE_SKILL_CATEGORIES.filter((cat) => {
+      if (!normalizedQuery) return true;
+      const sections = getLifeSkillSectionsByCategory(cat.id)
+        .map((s) => `${s.label} ${s.description}`)
+        .join(' ');
+      return `life skills ${cat.label} ${cat.tagline} ${sections}`.toLowerCase().includes(normalizedQuery);
+    });
+  }, [normalizedQuery, onOpenLifeSkills, onOpenLifeSkillsCategory]);
 
-  const totalVisibleSkills = visibleSkillCards.length + (showLifeSkillsCard ? 1 : 0);
+  const hasLifeSkills = Boolean(onOpenLifeSkills || onOpenLifeSkillsCategory);
 
   const overallCompletionPercent = useMemo(() => {
-    const count = allSkillCards.length + (onOpenLifeSkills ? 1 : 0);
+    const count = allSkillCards.length + (hasLifeSkills ? 1 : 0);
     if (count === 0) return 0;
     const sum =
       allSkillCards.reduce((acc, card) => acc + card.completionPercent, 0) +
-      (onOpenLifeSkills ? lifeSkillsSummary.percent : 0);
+      (hasLifeSkills ? lifeSkillsSummary.percent : 0);
     return Math.round(sum / count);
-  }, [allSkillCards, lifeSkillsSummary.percent, onOpenLifeSkills]);
+  }, [allSkillCards, lifeSkillsSummary.percent, hasLifeSkills]);
 
   const streaks = useMemo(
     () =>
@@ -153,7 +164,7 @@ export function HomeDashboard({
         <div className="page-title-block">
           <h1>Skill Lab</h1>
           <p className="page-subtitle">
-            {state.classroomName} · {overallCompletionPercent}% overall completion across {onOpenLifeSkills ? 7 : 6} skills
+            {state.classroomName} · {overallCompletionPercent}% overall completion across {hasLifeSkills ? 7 : 6} skills
           </p>
         </div>
       </div>
@@ -363,21 +374,21 @@ export function HomeDashboard({
       <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
         <div className="section-header-row">
           <div>
-            <h2 id="skills-heading">Skill Progression</h2>
+            <h2 id="skills-heading">English Communication Skills</h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
               Open any skill to view accuracy analytics and continue progressive practice.
             </p>
           </div>
           <span className="meta-label">
-            {totalVisibleSkills} {totalVisibleSkills === 1 ? 'Skill' : 'Skills'}
+            {visibleSkillCards.length} {visibleSkillCards.length === 1 ? 'Skill' : 'Skills'}
           </span>
         </div>
 
-        {totalVisibleSkills === 0 ? (
+        {visibleSkillCards.length === 0 ? (
           <div className="empty-state-box">
-            <h3>No Skills Match Search</h3>
+            <h3>No English Communication Skills Match Search</h3>
             <p className="muted-copy">
-              Clear your search filter in the top bar to view all {onOpenLifeSkills ? 7 : 6} skills.
+              Clear your search filter in the top bar to view all 6 English communication skills.
             </p>
           </div>
         ) : (
@@ -449,64 +460,113 @@ export function HomeDashboard({
                 </div>
               </article>
             ))}
-            {showLifeSkillsCard && onOpenLifeSkills && (
-              <article key="life-skills" className="skill-card scroll-reveal">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <LifeSkillsIcon size={18} />
-                    </div>
-                    <div>
-                      <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
-                        <h3 style={{ fontSize: '1.08rem' }}>Life Skills</h3>
-                        <span className="status-tag status-tag-neutral">
-                          6 Sections
-                        </span>
-                      </div>
-                      <span className="skill-format-tag">Scenario Practice</span>
-                    </div>
-                  </div>
-                  <div className="skill-level-readout">
-                    <span
-                      className="level-fraction"
-                      aria-label={`Life Skills progress ${lifeSkillsSummary.percent}%`}
-                    >
-                      {lifeSkillsSummary.percent}%
-                    </span>
-                    <span className="level-tier-label">
-                      {lifeSkillsSummary.completedSections}/{lifeSkillsSummary.totalSections}
-                    </span>
-                  </div>
-                </div>
-
-                <progress
-                  className="skill-progress-bar"
-                  value={lifeSkillsSummary.percent}
-                  max={100}
-                  aria-label={`Life Skills completion ${lifeSkillsSummary.percent}%`}
-                />
-
-                <p className="skill-status-note">
-                  Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration &amp; Emotional Awareness.
-                </p>
-
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      onOpenLifeSkills();
-                    }}
-                  >
-                    {lifeSkillsSummary.completedSections > 0 ? 'Continue Life Skills' : 'Open Life Skills'}
-                  </button>
-                </div>
-              </article>
-            )}
           </div>
         )}
       </section>
+
+      {hasLifeSkills && (
+        <section className="panel-card scroll-reveal" aria-labelledby="life-skills-heading">
+          <div className="section-header-row">
+            <div>
+              <h2 id="life-skills-heading">Life Skills</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                {lifeSkillsSummary.percent}% complete ({lifeSkillsSummary.completedSections}/{lifeSkillsSummary.totalSections} sections) across Thinking, Feeling, and Collaboration.
+              </p>
+            </div>
+            <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+              <span className="meta-label">3 Categories · 6 Sections</span>
+              {onOpenLifeSkills && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    onOpenLifeSkills();
+                  }}
+                >
+                  Open Life Skills
+                </button>
+              )}
+            </div>
+          </div>
+
+          {visibleLifeSkillCategories.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Life Skills Categories Match Search</h3>
+              <p className="muted-copy">
+                Clear your search filter in the top bar to view Thinking, Feeling, and Collaboration.
+              </p>
+            </div>
+          ) : (
+            <div className="skills-grid">
+              {visibleLifeSkillCategories.map((cat) => {
+                const catSections = getLifeSkillSectionsByCategory(cat.id);
+                const catSummary = computeLifeSkillCategorySummary(lifeSkillsProgress, cat.id);
+                return (
+                  <article key={cat.id} className="skill-card scroll-reveal">
+                    <div className="skill-card-head">
+                      <div className="skill-identity">
+                        <div className="skill-icon-box">
+                          <LifeSkillsIcon size={18} />
+                        </div>
+                        <div>
+                          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                            <h3 style={{ fontSize: '1.08rem' }}>{cat.label}</h3>
+                            <span className="status-tag status-tag-neutral">
+                              {catSummary.totalSections}{' '}
+                              {catSummary.totalSections === 1 ? 'Section' : 'Sections'}
+                            </span>
+                          </div>
+                          <span className="skill-format-tag">Life Skills Category</span>
+                        </div>
+                      </div>
+                      <div className="skill-level-readout">
+                        <span
+                          className="level-fraction"
+                          aria-label={`${cat.label} progress ${catSummary.percent}%`}
+                        >
+                          {catSummary.percent}%
+                        </span>
+                        <span className="level-tier-label">
+                          {catSummary.completedSections}/{catSummary.totalSections}
+                        </span>
+                      </div>
+                    </div>
+
+                    <progress
+                      className="skill-progress-bar"
+                      value={catSummary.percent}
+                      max={100}
+                      aria-label={`${cat.label} completion ${catSummary.percent}%`}
+                    />
+
+                    <p className="skill-status-note">
+                      {catSections.map((s) => s.label).join(' · ')}
+                    </p>
+
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          playSound('click');
+                          if (onOpenLifeSkillsCategory) {
+                            onOpenLifeSkillsCategory(cat.id);
+                          } else {
+                            onOpenLifeSkills?.();
+                          }
+                        }}
+                      >
+                        Open {cat.label}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

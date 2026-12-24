@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   computeLifeSkillsCompletionPercent,
+  getLifeSkillCategoryForSection,
   getQuestionsForLifeSkillSection,
+  LIFE_SKILL_CATEGORIES,
   LIFE_SKILL_SECTIONS,
   loadLifeSkillsProgress,
   saveLifeSkillsSectionProgress,
+  type LifeSkillCategoryId,
   type LifeSkillQuestion,
   type LifeSkillSection,
   type LifeSkillSectionId,
@@ -16,6 +19,7 @@ import { LifeSkillsIcon } from './Icons';
 export interface LifeSkillsViewProps {
   studentId?: string;
   assignedTeacherId?: string;
+  initialCategory?: LifeSkillCategoryId | null;
   searchQuery: string;
   onBackToHome: () => void;
   onProgressChange?: (progress: LifeSkillsProgressMap) => void;
@@ -68,6 +72,7 @@ function SectionGlyph({ id }: { id: LifeSkillSectionId }) {
 export function LifeSkillsView({
   studentId,
   assignedTeacherId,
+  initialCategory = null,
   searchQuery,
   onBackToHome,
   onProgressChange,
@@ -75,10 +80,17 @@ export function LifeSkillsView({
   const [progress, setProgress] = useState<LifeSkillsProgressMap>(() =>
     loadLifeSkillsProgress(studentId),
   );
+  const [selectedCategory, setSelectedCategory] = useState<'all' | LifeSkillCategoryId>(
+    initialCategory ?? 'all',
+  );
   const [activeSectionId, setActiveSectionId] = useState<LifeSkillSectionId | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [finished, setFinished] = useState(false);
+
+  useEffect(() => {
+    setSelectedCategory(initialCategory ?? 'all');
+  }, [initialCategory]);
 
   useEffect(() => {
     setProgress(loadLifeSkillsProgress(studentId));
@@ -97,12 +109,16 @@ export function LifeSkillsView({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const visibleSections = useMemo(() => {
-    if (!normalizedQuery) return LIFE_SKILL_SECTIONS;
     return LIFE_SKILL_SECTIONS.filter((sec) => {
+      if (selectedCategory !== 'all') {
+        const cat = getLifeSkillCategoryForSection(sec.id);
+        if (cat.id !== selectedCategory) return false;
+      }
+      if (!normalizedQuery) return true;
       const hay = `${sec.label} ${sec.tagline} ${sec.description}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
-  }, [normalizedQuery]);
+  }, [normalizedQuery, selectedCategory]);
 
   const startSection = (id: LifeSkillSectionId) => {
     playSound('click');
@@ -447,14 +463,46 @@ export function LifeSkillsView({
       <section className="panel-card stack-md" aria-labelledby="life-skills-sections-heading">
         <div className="section-header-row">
           <div>
-            <h2 id="life-skills-sections-heading">6 Core Sections</h2>
+            <h2 id="life-skills-sections-heading">
+              {selectedCategory === 'all'
+                ? '3 Categories · 6 Core Sections'
+                : `${LIFE_SKILL_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''} Life Skills`}
+            </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Work through practical scenarios covering Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration, and Emotional Awareness.
+              Thinking (Problem Solving, Decision Making, Critical Thinking), Feeling (Emotional Awareness), and Collaboration (Leadership Skills, Collaboration).
             </p>
           </div>
           <span className="meta-label">
             {visibleSections.length} {visibleSections.length === 1 ? 'Section' : 'Sections'}
           </span>
+        </div>
+
+        <div className="row-wrap" style={{ gap: '8px' }} role="group" aria-label="Filter Life Skills by category">
+          <button
+            type="button"
+            aria-pressed={selectedCategory === 'all'}
+            className={`btn btn-sm ${selectedCategory === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              playSound('select');
+              setSelectedCategory('all');
+            }}
+          >
+            All ({LIFE_SKILL_SECTIONS.length})
+          </button>
+          {LIFE_SKILL_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              aria-pressed={selectedCategory === cat.id}
+              className={`btn btn-sm ${selectedCategory === cat.id ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                playSound('select');
+                setSelectedCategory(cat.id);
+              }}
+            >
+              {cat.label} ({cat.sectionIds.length})
+            </button>
+          ))}
         </div>
 
         {visibleSections.length === 0 ? (
@@ -489,7 +537,9 @@ export function LifeSkillsView({
                             {isDone ? `Best ${bestPct}%` : 'Not Started'}
                           </span>
                         </div>
-                        <span className="skill-format-tag">{sec.questions.length} Scenarios</span>
+                        <span className="skill-format-tag">
+                          {getLifeSkillCategoryForSection(sec.id).label} · {sec.questions.length} Scenarios
+                        </span>
                       </div>
                     </div>
                   </div>
