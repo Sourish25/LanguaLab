@@ -249,6 +249,47 @@
   border-color: var(--border-control);
 }
 
+:root[data-theme='light'] .home-notice-dock {
+  background: var(--bg-shell);
+}
+
+:root[data-theme='light'] .home-notice-board {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .home-notice-col + .home-notice-col,
+:root[data-theme='light'] .home-notice-col-head,
+:root[data-theme='light'] .home-notice-item + .home-notice-item {
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .home-notice-dot.is-lime,
+:root[data-theme='light'] .home-notice-item-dot.is-lime {
+  background: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .home-notice-dot.is-orange,
+:root[data-theme='light'] .home-notice-item-dot.is-orange {
+  background: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .home-notice-count,
+:root[data-theme='light'] .home-notice-tag,
+:root[data-theme='light'] .home-notice-read-btn {
+  background: var(--bg-pill);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .home-notice-read-btn {
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .home-notice-read-btn:hover {
+  background: var(--bg-pill-active);
+}
+
 :root[data-theme='light'] .skill-card {
   background: var(--bg-card-hover);
   border-color: var(--border-subtle);

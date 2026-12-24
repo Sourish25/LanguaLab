@@ -34,6 +34,17 @@ export interface HomeDashboardProps {
   onMarkMessageRead?: (messageId: string) => void;
 }
 
+function formatNoticeTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function HomeDashboard({
   state,
   studentId,
@@ -158,8 +169,185 @@ export function HomeDashboard({
     [state.attempts, state.writingSubmissions, state.speakingAttempts, state.mistakes],
   );
 
+  const { classAnnouncements, teacherNotes, unreadAnnouncements, unreadNotes, hasUnreadWarning } =
+    useMemo(() => {
+      const sorted = [...teacherMessages].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+      const announcements: StudentTeacherMessage[] = [];
+      const notes: StudentTeacherMessage[] = [];
+      let unreadA = 0;
+      let unreadN = 0;
+      let warningUnread = false;
+      for (const msg of sorted) {
+        if (msg.kind === 'announcement') {
+          announcements.push(msg);
+          if (!msg.readAt) unreadA += 1;
+        } else {
+          notes.push(msg);
+          if (!msg.readAt) {
+            unreadN += 1;
+            if (msg.kind === 'warning') warningUnread = true;
+          }
+        }
+      }
+      return {
+        classAnnouncements: announcements,
+        teacherNotes: notes,
+        unreadAnnouncements: unreadA,
+        unreadNotes: unreadN,
+        hasUnreadWarning: warningUnread,
+      };
+    }, [teacherMessages]);
+
   return (
     <div className="stack-lg">
+      <div className="home-notice-dock">
+        <section
+          className="home-notice-board"
+          aria-label="Class announcements and teacher notes"
+        >
+          <div className="home-notice-col">
+            <div className="home-notice-col-head">
+              <div className="home-notice-title-wrap">
+                {unreadAnnouncements > 0 && (
+                  <span className="home-notice-dot is-lime" aria-hidden="true" />
+                )}
+                <h2 className="home-notice-heading">Class Announcements</h2>
+              </div>
+              <span className="home-notice-count">
+                {unreadAnnouncements > 0
+                  ? `${unreadAnnouncements} new`
+                  : classAnnouncements.length}
+              </span>
+            </div>
+
+            {classAnnouncements.length === 0 ? (
+              <p className="home-notice-empty">No class announcements yet.</p>
+            ) : (
+              <ul className="home-notice-list" aria-label="Class announcements">
+                {classAnnouncements.map((msg) => {
+                  const isUnread = !msg.readAt;
+                  return (
+                    <li
+                      key={msg.id}
+                      className={`home-notice-item ${isUnread ? 'is-unread' : 'is-read'}`}
+                    >
+                      <div className="home-notice-meta">
+                        <div className="home-notice-meta-left">
+                          <span
+                            className={`home-notice-item-dot ${isUnread ? 'is-lime' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <strong className="home-notice-author">{msg.teacherName}</strong>
+                          {msg.assignmentTitle && (
+                            <span className="home-notice-tag">{msg.assignmentTitle}</span>
+                          )}
+                        </div>
+                        <div className="home-notice-meta-right">
+                          <span className="home-notice-time">
+                            {formatNoticeTimestamp(msg.createdAt)}
+                          </span>
+                          {isUnread && onMarkMessageRead ? (
+                            <button
+                              type="button"
+                              className="home-notice-read-btn"
+                              onClick={() => {
+                                playSound('click');
+                                onMarkMessageRead(msg.id);
+                              }}
+                            >
+                              Acknowledge
+                            </button>
+                          ) : (
+                            <span className="home-notice-read-label">Read</span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="home-notice-text">{msg.message}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="home-notice-col">
+            <div className="home-notice-col-head">
+              <div className="home-notice-title-wrap">
+                {unreadNotes > 0 && (
+                  <span
+                    className={`home-notice-dot ${hasUnreadWarning ? 'is-orange' : 'is-lime'}`}
+                    aria-hidden="true"
+                  />
+                )}
+                <h2 className="home-notice-heading">Teacher Notes</h2>
+              </div>
+              <span className="home-notice-count">
+                {unreadNotes > 0 ? `${unreadNotes} new` : teacherNotes.length}
+              </span>
+            </div>
+
+            {teacherNotes.length === 0 ? (
+              <p className="home-notice-empty">No notes from your teacher.</p>
+            ) : (
+              <ul className="home-notice-list" aria-label="Teacher notes">
+                {teacherNotes.map((msg) => {
+                  const isWarning = msg.kind === 'warning';
+                  const isUnread = !msg.readAt;
+                  return (
+                    <li
+                      key={msg.id}
+                      className={`home-notice-item ${isUnread ? 'is-unread' : 'is-read'}`}
+                    >
+                      <div className="home-notice-meta">
+                        <div className="home-notice-meta-left">
+                          <span
+                            className={`home-notice-item-dot ${
+                              isUnread ? (isWarning ? 'is-orange' : 'is-lime') : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span
+                            className={`home-notice-kind ${isWarning ? 'is-warning' : ''}`}
+                          >
+                            {isWarning ? 'Warning' : 'Remark'}
+                          </span>
+                          <strong className="home-notice-author">{msg.teacherName}</strong>
+                          {msg.assignmentTitle && (
+                            <span className="home-notice-tag">{msg.assignmentTitle}</span>
+                          )}
+                        </div>
+                        <div className="home-notice-meta-right">
+                          <span className="home-notice-time">
+                            {formatNoticeTimestamp(msg.createdAt)}
+                          </span>
+                          {isUnread && onMarkMessageRead ? (
+                            <button
+                              type="button"
+                              className="home-notice-read-btn"
+                              onClick={() => {
+                                playSound('click');
+                                onMarkMessageRead(msg.id);
+                              }}
+                            >
+                              Acknowledge
+                            </button>
+                          ) : (
+                            <span className="home-notice-read-label">Read</span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="home-notice-text">{msg.message}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+
       <div className="page-header-row">
         <div className="page-title-block">
           <h1>Skill Lab</h1>
@@ -289,87 +477,6 @@ export function HomeDashboard({
           </div>
         </article>
       </section>
-
-      {teacherMessages.length > 0 && (
-        <section
-          className="panel-card panel-card-emphasis scroll-reveal"
-          aria-label="Teacher remarks and warnings"
-        >
-          <div className="section-header-row" style={{ marginBottom: '12px' }}>
-            <h2>Teacher Remarks, Warnings &amp; Announcements ({teacherMessages.length})</h2>
-          </div>
-
-          <ul className="section-breakdown-list">
-            {teacherMessages.map((msg) => {
-              const isWarning = msg.kind === 'warning';
-              const isAnnouncement = msg.kind === 'announcement';
-              return (
-                <li
-                  key={msg.id}
-                  className="section-pill-row"
-                  style={{
-                    flexDirection: 'column',
-                    alignItems: 'stretch',
-                    padding: '12px 14px',
-                    background: isWarning
-                      ? 'var(--accent-orange-soft)'
-                      : isAnnouncement
-                        ? 'var(--accent-lime-soft)'
-                        : 'var(--bg-card-hover)',
-                    border: `1px solid ${
-                      isWarning
-                        ? 'var(--accent-orange)'
-                        : isAnnouncement
-                          ? 'var(--accent-lime)'
-                          : 'var(--border-control)'
-                    }`,
-                  }}
-                >
-                  <div className="row-between">
-                    <div className="row-wrap">
-                      <span
-                        className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                      >
-                        {isWarning
-                          ? 'Teacher Warning'
-                          : isAnnouncement
-                            ? 'Teacher Announcement'
-                            : 'Teacher Remark'}
-                      </span>
-                      <strong>{msg.teacherName}</strong>
-                      {msg.assignmentTitle && (
-                        <span className="meta-label">{msg.assignmentTitle}</span>
-                      )}
-                    </div>
-                    <div className="row-wrap">
-                      <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                        {new Date(msg.createdAt).toLocaleString()}
-                      </span>
-                      {!msg.readAt && onMarkMessageRead ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            playSound('click');
-                            onMarkMessageRead(msg.id);
-                          }}
-                        >
-                          Acknowledge
-                        </button>
-                      ) : (
-                        <span className="meta-label">Read</span>
-                      )}
-                    </div>
-                  </div>
-                  <p style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>
-                    {msg.message}
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
 
       <div className={hasLifeSkills ? 'home-skills-split' : undefined}>
       <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">

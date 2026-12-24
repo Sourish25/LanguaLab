@@ -177,6 +177,32 @@
     block-size: 9px;
   }
 
+  /* Pinned home notice board (Class Announcements | Teacher Notes) */
+  .home-notice-dock {
+    position: static;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin: 0;
+    background: transparent;
+  }
+
+  .home-notice-col-head {
+    padding: 10px 14px;
+  }
+
+  .home-notice-item {
+    padding: 10px 14px;
+  }
+
+  .home-notice-list {
+    max-height: 156px;
+  }
+
+  .home-notice-read-btn {
+    min-block-size: 32px;
+    padding: 0 10px;
+  }
+
   /* Teacher remarks, warnings & announcement banners */
   .panel-card-emphasis .section-breakdown-list {
     gap: 10px;
