@@ -1,14 +1,22 @@
 import { useMemo, useState } from 'react';
 import {
+  generateNextIndividualStudentId,
+  getIndividualStudents,
   getStudentsForTeacher,
   getTeacherSeatUsage,
+  isIndividualStudentCredential,
   normalizeAccessId,
   normalizeInstituteCode,
+  type AllocateIndividualStudentsInput,
   type AllocateStudentsInput,
   type IssueTeacherInput,
   type ProvisionedAccountReceipt,
   type RegisterInstituteInput,
 } from '../domain/accessIds';
+import type {
+  SendTeacherAnnouncementPayload,
+  SendTeacherMessagePayload,
+} from '../domain/actions';
 import { playSound } from '../domain/soundFx';
 import type {
   LanguaLabState,
@@ -20,13 +28,23 @@ import type {
   WritingPrompt,
 } from '../types/domain';
 import { ClassroomIcon, KeyIcon, StudentsIcon } from './Icons';
+import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
 import { TeacherStudio } from './TeacherStudio';
+
+export type AdminTabId =
+  | 'provisioning'
+  | 'individual'
+  | 'questions'
+  | 'author'
+  | 'upload'
+  | 'bank';
 
 export interface StartupAdminConsoleProps {
   state: LanguaLabState;
   session: UserSession;
-  activeTab?: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank';
-  onChangeTab?: (tab: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => void;
+  avatarsByAccessId?: Record<string, string>;
+  activeTab?: AdminTabId;
+  onChangeTab?: (tab: AdminTabId) => void;
   searchQuery?: string;
   onAddQuestions?: (questions: Question[]) => void;
   onUpdateQuestion?: (question: Question) => void;
@@ -37,6 +55,9 @@ export interface StartupAdminConsoleProps {
   onRemoveWritingPrompt?: (promptId: string) => void;
   onAddSpeakingParagraph?: (paragraph: SpeakingParagraph) => void;
   onRemoveSpeakingParagraph?: (paragraphId: string) => void;
+  onSendTeacherMessage?: (payload: SendTeacherMessagePayload) => void;
+  onSendTeacherAnnouncement?: (payload: SendTeacherAnnouncementPayload) => number;
+  onRemoveTeacherMessage?: (messageId: string) => void;
   onRegisterInstitute: (input: RegisterInstituteInput) => { ok: boolean; error?: string };
   onIssueTeacher: (
     input: IssueTeacherInput,
@@ -46,6 +67,15 @@ export interface StartupAdminConsoleProps {
     | Promise<{ ok: true; receipt: ProvisionedAccountReceipt } | { ok: false; error: string }>;
   onAllocateStudents: (
     input: AllocateStudentsInput,
+  ) =>
+    | { ok: true; receipts: ProvisionedAccountReceipt[] }
+    | { ok: false; error: string; partialReceipts?: ProvisionedAccountReceipt[] }
+    | Promise<
+        | { ok: true; receipts: ProvisionedAccountReceipt[] }
+        | { ok: false; error: string; partialReceipts?: ProvisionedAccountReceipt[] }
+      >;
+  onAllocateIndividualStudents?: (
+    input: AllocateIndividualStudentsInput,
   ) =>
     | { ok: true; receipts: ProvisionedAccountReceipt[] }
     | { ok: false; error: string; partialReceipts?: ProvisionedAccountReceipt[] }
@@ -66,9 +96,13 @@ export interface StartupAdminConsoleProps {
   ) => void | { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
 
+type ProvisionSubView = 'directory' | 'create';
+type CreateFormKind = 'individual' | 'institute' | 'teacher' | 'class-students';
+
 export function StartupAdminConsole({
   state,
   session,
+  avatarsByAccessId,
   activeTab,
   onChangeTab,
   searchQuery = '',
@@ -81,9 +115,13 @@ export function StartupAdminConsole({
   onRemoveWritingPrompt,
   onAddSpeakingParagraph,
   onRemoveSpeakingParagraph,
+  onSendTeacherMessage,
+  onSendTeacherAnnouncement,
+  onRemoveTeacherMessage,
   onRegisterInstitute,
   onIssueTeacher,
   onAllocateStudents,
+  onAllocateIndividualStudents,
   onResetPassword,
   onUpdateLabel,
   onRevokeCredential,
@@ -93,17 +131,32 @@ export function StartupAdminConsole({
     () => state.accessIds.filter((c) => c.role === 'teacher'),
     [state.accessIds],
   );
-  const students = useMemo(
-    () => state.accessIds.filter((c) => c.role === 'student'),
+  const classStudents = useMemo(
+    () => state.accessIds.filter((c) => c.role === 'student' && !isIndividualStudentCredential(c)),
+    [state.accessIds],
+  );
+  const individualStudents = useMemo(
+    () => getIndividualStudents(state.accessIds),
+    [state.accessIds],
+  );
+  const nextIndividualIdPreview = useMemo(
+    () => generateNextIndividualStudentId(state.accessIds),
     [state.accessIds],
   );
 
+  // Organized Provisioning sub-view state (keeps screen uncluttered)
+  const [provisionView, setProvisionView] = useState<ProvisionSubView>('directory');
+  const [createForm, setCreateForm] = useState<CreateFormKind>('individual');
+  const [expandedInstIds, setExpandedInstIds] = useState<Record<string, boolean>>({});
+
+  // Register Institute form
   const [instCode, setInstCode] = useState('00002');
   const [instName, setInstName] = useState('');
   const [instTeacherSeats, setInstTeacherSeats] = useState('3');
   const [instStudentSeats, setInstStudentSeats] = useState('75');
   const [instFeedback, setInstFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Issue Teacher form
   const [teacherInstCode, setTeacherInstCode] = useState<string>(
     () => institutes[0]?.id ?? '00001',
   );
@@ -113,11 +166,19 @@ export function StartupAdminConsole({
   const [teacherSeatQuota, setTeacherSeatQuota] = useState('25');
   const [teacherFeedback, setTeacherFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Allocate Class Students form
   const [allocTeacherId, setAllocTeacherId] = useState<string>(() => teachers[0]?.id ?? '');
   const [allocCount, setAllocCount] = useState('3');
   const [allocPrefix, setAllocPrefix] = useState('');
   const [allocPassword, setAllocPassword] = useState('');
   const [allocFeedback, setAllocFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Create Individual Students (STU-00000-0-N) form
+  const [indCount, setIndCount] = useState('1');
+  const [indPrefix, setIndPrefix] = useState('');
+  const [indPassword, setIndPassword] = useState('');
+  const [indBusy, setIndBusy] = useState(false);
+  const [indFeedback, setIndFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [receipts, setReceipts] = useState<ProvisionedAccountReceipt[]>([]);
   const [copiedReceipts, setCopiedReceipts] = useState(false);
@@ -131,16 +192,15 @@ export function StartupAdminConsole({
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [localAdminTab, setLocalAdminTab] = useState<'provisioning' | 'questions' | 'author' | 'upload' | 'bank'>('provisioning');
+  const [localAdminTab, setLocalAdminTab] = useState<AdminTabId>('provisioning');
   const adminTab = activeTab ?? localAdminTab;
-  const setAdminTab = (next: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => {
+  const setAdminTab = (next: AdminTabId) => {
     setLocalAdminTab(next);
     onChangeTab?.(next);
   };
   const [directoryNotice, setDirectoryNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const normalizedSessionId = normalizeAccessId(session.accessId ?? '');
-
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const effectiveTeacherInst = institutes.some((i) => i.id === teacherInstCode)
@@ -149,6 +209,16 @@ export function StartupAdminConsole({
   const effectiveAllocTeacher = teachers.some((t) => t.id === allocTeacherId)
     ? allocTeacherId
     : teachers[0]?.id ?? '';
+
+  const isInstExpanded = (instId: string) =>
+    expandedInstIds[instId] ?? institutes.length <= 2;
+
+  const toggleInstExpanded = (instId: string) => {
+    setExpandedInstIds((prev) => ({
+      ...prev,
+      [instId]: !(prev[instId] ?? institutes.length <= 2),
+    }));
+  };
 
   const handleRegisterInstituteSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -275,6 +345,55 @@ export function StartupAdminConsole({
     }
   };
 
+  const handleCreateIndividualSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (indBusy || !onAllocateIndividualStudents) return;
+    setIndFeedback(null);
+
+    const count = Number(indCount);
+    if (!Number.isInteger(count) || count < 1 || count > 50) {
+      playSound('error');
+      setIndFeedback({ ok: false, text: 'Enter a whole number between 1 and 50 for individual students.' });
+      return;
+    }
+
+    setIndBusy(true);
+    try {
+      const res = await onAllocateIndividualStudents({
+        count,
+        studentPassword: indPassword || undefined,
+        labelPrefix: indPrefix || undefined,
+      });
+      if (!res.ok) {
+        if (res.partialReceipts && res.partialReceipts.length > 0) {
+          setReceipts((prev) => [...res.partialReceipts!, ...prev]);
+        }
+        playSound('error');
+        setIndFeedback({ ok: false, text: res.error });
+        return;
+      }
+
+      playSound('success');
+      setReceipts((prev) => [...res.receipts, ...prev]);
+      setIndPrefix('');
+      setIndPassword('');
+      setIndFeedback({
+        ok: true,
+        text: `Created ${res.receipts.length} individual student account(s): ${res.receipts
+          .map((r) => r.id)
+          .join(', ')}. Their progress reports directly to CLSL Admin.`,
+      });
+    } catch {
+      playSound('error');
+      setIndFeedback({
+        ok: false,
+        text: 'Could not create individual student accounts right now. Check your connection and retry.',
+      });
+    } finally {
+      setIndBusy(false);
+    }
+  };
+
   const handleRevokeAction = async (credentialId: string) => {
     if (revokeBusyId) return;
     const normId = normalizeAccessId(credentialId);
@@ -343,7 +462,7 @@ export function StartupAdminConsole({
       .map(
         (r) =>
           `${r.role.toUpperCase()} | ${r.id} | Password: ${r.password}${
-            r.assignedTeacherId ? ` | Teacher: ${r.assignedTeacherId}` : ''
+            r.assignedTeacherId ? ` | Teacher: ${r.assignedTeacherId}` : ' | Direct to CLSL Admin'
           }`,
       )
       .join('\n');
@@ -361,7 +480,7 @@ export function StartupAdminConsole({
       if (directoryInstFilter !== 'all' && inst.id !== directoryInstFilter) return false;
       if (!normalizedQuery) return true;
       const instTeachers = teachers.filter((t) => t.instituteId === inst.id);
-      const instStudents = students.filter((s) => s.instituteId === inst.id);
+      const instStudents = classStudents.filter((s) => s.instituteId === inst.id);
       const haystack = [
         inst.id,
         inst.name,
@@ -372,22 +491,141 @@ export function StartupAdminConsole({
         .toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [institutes, directoryInstFilter, normalizedQuery, teachers, students]);
+  }, [institutes, directoryInstFilter, normalizedQuery, teachers, classStudents]);
 
-  return (
-    <div className="stack-lg">
-      <div className="page-header-row">
-        <div className="page-title-block">
-          <h1>Startup Provisioning Console</h1>
-        </div>
+  const visibleIndividualStudents = useMemo(() => {
+    if (!normalizedQuery) return individualStudents;
+    return individualStudents.filter((s) =>
+      `${s.id} ${s.label}`.toLowerCase().includes(normalizedQuery),
+    );
+  }, [individualStudents, normalizedQuery]);
+
+  const renderInlineAccountEditors = (credId: string) => (
+    <>
+      {renameTargetId === credId && (
         <div className="row-wrap">
-          <span className="status-tag status-tag-neutral">{institutes.length} Institute(s)</span>
-          <span className="status-tag status-tag-passed">{teachers.length} Teacher(s)</span>
-          <span className="status-tag status-tag-passed">{students.length} Student(s)</span>
+          <label className="visually-hidden" htmlFor={`admin-rename-${credId}`}>
+            Display name for {credId}
+          </label>
+          <input
+            id={`admin-rename-${credId}`}
+            type="text"
+            className="field-control"
+            style={{ flex: '1 1 200px' }}
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={renameBusyId !== null}
+            onClick={() => void handleRenameAction(credId)}
+          >
+            {renameBusyId === normalizeAccessId(credId) ? 'Saving...' : 'Save Name'}
+          </button>
         </div>
-      </div>
+      )}
 
-      {adminTab !== 'provisioning' ? (
+      {resetTargetId === credId && (
+        <div className="row-wrap">
+          <label className="visually-hidden" htmlFor={`admin-reset-${credId}`}>
+            New password for {credId}
+          </label>
+          <input
+            id={`admin-reset-${credId}`}
+            type="password"
+            className="field-control"
+            style={{ flex: '1 1 200px' }}
+            value={resetPwDraft}
+            onChange={(e) => setResetPwDraft(e.target.value)}
+            placeholder="New password (min 6 chars)"
+            autoComplete="new-password"
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={resetBusy}
+            onClick={async () => {
+              if (resetBusy) return;
+              setResetBusy(true);
+              try {
+                const res = await onResetPassword(credId, resetPwDraft);
+                if (!res.ok) {
+                  playSound('error');
+                  setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
+                  return;
+                }
+                playSound('success');
+                setDirectoryNotice({
+                  ok: true,
+                  text: `Password updated for ${credId} ("${resetPwDraft}").`,
+                });
+                setResetTargetId(null);
+                setResetPwDraft('');
+              } catch {
+                playSound('error');
+                setDirectoryNotice({
+                  ok: false,
+                  text: 'Could not reset password right now. Check your connection and retry.',
+                });
+              } finally {
+                setResetBusy(false);
+              }
+            }}
+          >
+            {resetBusy ? 'Saving...' : 'Save Password'}
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  // ---- INDIVIDUAL STUDENTS REPORTS TAB ----
+  if (adminTab === 'individual') {
+    return (
+      <div className="stack-lg">
+        <div className="page-header-row">
+          <div className="page-title-block">
+            <h1>Individual Students Console</h1>
+            <p className="page-subtitle">
+              Full progress, timings, mistakes, writing, speaking audio, and live battle time for independent learners (STU-00000-0-N).
+            </p>
+          </div>
+          <div className="row-wrap">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setAdminTab('provisioning');
+                setProvisionView('create');
+                setCreateForm('individual');
+              }}
+            >
+              + Create Individual Student
+            </button>
+          </div>
+        </div>
+
+        <TeacherStudentReportsPanel
+          state={state}
+          session={session}
+          scope="individual"
+          avatarsByAccessId={avatarsByAccessId}
+          searchQuery={searchQuery}
+          onSendTeacherMessage={onSendTeacherMessage ?? (() => undefined)}
+          onSendTeacherAnnouncement={onSendTeacherAnnouncement ?? (() => 0)}
+          onRemoveTeacherMessage={onRemoveTeacherMessage ?? (() => undefined)}
+          onResetStudentPassword={onResetPassword}
+        />
+      </div>
+    );
+  }
+
+  // ---- QUESTION AUTHORING / BANK TABS ----
+  if (adminTab !== 'provisioning') {
+    return (
+      <div className="stack-lg">
         <TeacherStudio
           mode="admin"
           state={state}
@@ -415,703 +653,816 @@ export function StartupAdminConsole({
           onAddSpeakingParagraph={onAddSpeakingParagraph ?? (() => undefined)}
           onRemoveSpeakingParagraph={onRemoveSpeakingParagraph ?? (() => undefined)}
           onReviewSpeakingAttempt={() => undefined}
-          onSendTeacherMessage={() => undefined}
-          onSendTeacherAnnouncement={() => 0}
-          onRemoveTeacherMessage={() => undefined}
+          onSendTeacherMessage={onSendTeacherMessage ?? (() => undefined)}
+          onSendTeacherAnnouncement={onSendTeacherAnnouncement ?? (() => 0)}
+          onRemoveTeacherMessage={onRemoveTeacherMessage ?? (() => undefined)}
         />
-      ) : (
-        <>
+      </div>
+    );
+  }
 
+  // ---- ORGANIZED PROVISIONING CONSOLE ----
+  return (
+    <div className="stack-lg">
+      <div className="page-header-row">
+        <div className="page-title-block">
+          <h1>Admin Provisioning Console</h1>
+        </div>
+        <div className="row-wrap" style={{ gap: '8px' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${provisionView === 'directory' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              playSound('select');
+              setProvisionView('directory');
+            }}
+          >
+            Directory ({institutes.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${provisionView === 'create' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              playSound('select');
+              setProvisionView('create');
+            }}
+          >
+            + Create Accounts
+          </button>
+        </div>
+      </div>
+
+      {/* Compact 4-card KPI strip */}
       <section className="skill-analytics-strip" aria-label="Provisioning summary">
         <article className="bento-card scroll-reveal">
-          <span className="kpi-label">Purchasing Institutes</span>
+          <span className="kpi-label">Institutes</span>
           <span className="kpi-value">{institutes.length}</span>
           <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
             {institutes.reduce((acc, i) => acc + i.purchasedTeacherSeats, 0)} teacher seats purchased
           </span>
         </article>
         <article className="bento-card scroll-reveal">
-          <span className="kpi-label">Issued Teacher IDs</span>
+          <span className="kpi-label">Teachers</span>
           <span className="kpi-value">{teachers.length}</span>
           <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
-            Formatted TCH-INSTITUTE-TEACHER
+            TCH-INSTITUTE-TEACHER
           </span>
         </article>
         <article className="bento-card scroll-reveal">
-          <span className="kpi-label">Allocated Student IDs</span>
-          <span className="kpi-value">{students.length}</span>
+          <span className="kpi-label">Class Students</span>
+          <span className="kpi-value">{classStudents.length}</span>
           <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
-            Assigned directly to Teacher IDs
+            Assigned to Teacher IDs
+          </span>
+        </article>
+        <article className="bento-card scroll-reveal">
+          <span className="kpi-label">Individual Students</span>
+          <span className="kpi-value">{individualStudents.length}</span>
+          <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+            STU-00000-0-N · Direct to Admin
           </span>
         </article>
       </section>
 
-      <div className="teacher-grid">
-        <section className="panel-card scroll-reveal" aria-labelledby="register-institute-heading">
-          <form onSubmit={handleRegisterInstituteSubmit} className="stack-sm">
-            <div className="row-wrap">
-              <ClassroomIcon size={18} />
-              <h2 id="register-institute-heading">1. Register Purchasing Institute</h2>
-            </div>
-            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-              Register an institute code and organization name before issuing Teacher IDs.
-            </p>
-
-            <div className="responsive-two-col">
-              <div className="field-group">
-                <label htmlFor="admin-inst-code">Institute Code</label>
-                <input
-                  id="admin-inst-code"
-                  type="text"
-                  className="field-control"
-                  value={instCode}
-                  onChange={(e) => setInstCode(e.target.value)}
-                  placeholder="e.g., 00002"
-                  spellCheck={false}
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label htmlFor="admin-inst-name">Organization Name</label>
-                <input
-                  id="admin-inst-name"
-                  type="text"
-                  className="field-control"
-                  value={instName}
-                  onChange={(e) => setInstName(e.target.value)}
-                  placeholder="e.g., Oakridge Academy"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="responsive-two-col">
-              <div className="field-group">
-                <label htmlFor="admin-inst-tseats">Purchased Teacher Seats</label>
-                <input
-                  id="admin-inst-tseats"
-                  type="number"
-                  min={1}
-                  max={200}
-                  className="field-control"
-                  value={instTeacherSeats}
-                  onChange={(e) => setInstTeacherSeats(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="field-group">
-                <label htmlFor="admin-inst-sseats">Purchased Student Seats</label>
-                <input
-                  id="admin-inst-sseats"
-                  type="number"
-                  min={1}
-                  max={5000}
-                  className="field-control"
-                  value={instStudentSeats}
-                  onChange={(e) => setInstStudentSeats(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            {instFeedback && (
-              <p role="status" className={instFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
-                {instFeedback.text}
-              </p>
-            )}
-
-            <div>
-              <button type="submit" className="btn btn-primary">
-                Register Institute
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <section className="panel-card scroll-reveal" aria-labelledby="issue-teacher-heading">
-          <form onSubmit={handleIssueTeacherSubmit} className="stack-sm">
-            <div className="row-wrap">
-              <KeyIcon size={18} />
-              <h2 id="issue-teacher-heading">2. Issue Teacher ID</h2>
-            </div>
-            <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-              Create TCH-INSTITUTE-TEACHER credentials with an initial password and student seat quota.
-            </p>
-
-            <div className="responsive-two-col">
-              <div className="field-group">
-                <label htmlFor="admin-teacher-inst">Target Institute</label>
-                <select
-                  id="admin-teacher-inst"
-                  className="field-control"
-                  value={effectiveTeacherInst}
-                  onChange={(e) => setTeacherInstCode(e.target.value)}
-                >
-                  {institutes.map((inst) => (
-                    <option key={inst.id} value={inst.id}>
-                      {inst.id} ({inst.name})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-group">
-                <label htmlFor="admin-teacher-quota">Student Seat Quota</label>
-                <input
-                  id="admin-teacher-quota"
-                  type="number"
-                  min={1}
-                  max={500}
-                  className="field-control"
-                  value={teacherSeatQuota}
-                  onChange={(e) => setTeacherSeatQuota(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="responsive-two-col">
-              <div className="field-group">
-                <label htmlFor="admin-teacher-label">Teacher Display Name (Optional)</label>
-                <input
-                  id="admin-teacher-label"
-                  type="text"
-                  className="field-control"
-                  value={teacherLabel}
-                  onChange={(e) => setTeacherLabel(e.target.value)}
-                  placeholder="e.g., Prof. Elena Vance"
-                />
-              </div>
-              <div className="field-group">
-                <label htmlFor="admin-teacher-custom-id">Custom Teacher ID (Optional)</label>
-                <input
-                  id="admin-teacher-custom-id"
-                  type="text"
-                  className="field-control"
-                  value={teacherCustomId}
-                  onChange={(e) => setTeacherCustomId(e.target.value)}
-                  placeholder={`Auto-generates for ${effectiveTeacherInst} if blank`}
-                  spellCheck={false}
-                />
-              </div>
-            </div>
-
-            <div className="field-group">
-              <label htmlFor="admin-teacher-password">Initial Teacher Password (Optional)</label>
-              <input
-                id="admin-teacher-password"
-                type="password"
-                className="field-control"
-                value={teacherPassword}
-                onChange={(e) => setTeacherPassword(e.target.value)}
-                placeholder="Auto-generates secure password if blank (min 6 chars)"
-                autoComplete="new-password"
-              />
-            </div>
-
-            {teacherFeedback && (
-              <p role="status" className={teacherFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
-                {teacherFeedback.text}
-              </p>
-            )}
-
-            <div>
+      {provisionView === 'create' ? (
+        <section className="panel-card stack-md" aria-label="Create accounts workspace">
+          {/* Clean single-card action picker (replaces 3 stacked cluttered forms) */}
+          <div className="row-wrap" style={{ gap: '8px' }} role="tablist" aria-label="Account creation workflows">
+            {([
+              { id: 'individual', label: 'Individual Students (STU-00000-0-N)' },
+              { id: 'institute', label: 'Register Institute' },
+              { id: 'teacher', label: 'Issue Teacher ID' },
+              { id: 'class-students', label: 'Class Students' },
+            ] as const).map((tab) => (
               <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={institutes.length === 0 || issueBusy}
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={createForm === tab.id}
+                className={`btn btn-sm ${createForm === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  playSound('select');
+                  setCreateForm(tab.id);
+                }}
               >
-                {issueBusy ? 'Issuing...' : 'Issue Teacher ID'}
+                {tab.label}
               </button>
-            </div>
-          </form>
-        </section>
-      </div>
-
-      <section className="panel-card scroll-reveal" aria-labelledby="allocate-students-heading">
-        <form onSubmit={handleAllocateStudentsSubmit} className="stack-sm">
-          <div className="row-wrap">
-            <StudentsIcon size={18} />
-            <h2 id="allocate-students-heading">3. Allocate Student IDs to Teacher</h2>
+            ))}
           </div>
-          <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-            Generate sets of STU-INSTITUTE-TEACHER-STUDENT accounts assigned directly to a specific Teacher ID.
-          </p>
 
-          <div className="responsive-two-col">
-            <div className="field-group">
-              <label htmlFor="admin-alloc-teacher">Assigned Teacher ID</label>
-              <select
-                id="admin-alloc-teacher"
-                className="field-control"
-                value={effectiveAllocTeacher}
-                onChange={(e) => setAllocTeacherId(e.target.value)}
-              >
-                {teachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.id} ({t.label})
-                  </option>
+          {createForm === 'individual' && (
+            <form onSubmit={handleCreateIndividualSubmit} className="stack-sm">
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <StudentsIcon size={18} />
+                <h2 style={{ margin: 0 }}>Create Individual Student Accounts</h2>
+                <span className="status-tag status-tag-passed">Next: {nextIndividualIdPreview}</span>
+              </div>
+              <p className="muted-copy" style={{ fontSize: '0.86rem', margin: 0 }}>
+                No teacher required. IDs increment sequentially (STU-00000-0-1, STU-00000-0-2, ...) and all student activity, mistakes, writing, speaking audio, and timings appear directly under Admin&apos;s Individual Students tab.
+              </p>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-ind-count">Number of Individual Student IDs</label>
+                  <input
+                    id="admin-ind-count"
+                    type="number"
+                    min={1}
+                    max={50}
+                    className="field-control"
+                    value={indCount}
+                    onChange={(e) => setIndCount(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-ind-prefix">Name Prefix (Optional)</label>
+                  <input
+                    id="admin-ind-prefix"
+                    type="text"
+                    className="field-control"
+                    value={indPrefix}
+                    onChange={(e) => setIndPrefix(e.target.value)}
+                    placeholder="e.g., Independent Learner"
+                  />
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="admin-ind-password">Initial Password (Optional)</label>
+                <input
+                  id="admin-ind-password"
+                  type="password"
+                  className="field-control"
+                  value={indPassword}
+                  onChange={(e) => setIndPassword(e.target.value)}
+                  placeholder="Auto-generates per student if blank (min 6 chars)"
+                  autoComplete="new-password"
+                />
+              </div>
+
+              {indFeedback && (
+                <p role="status" className={indFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                  {indFeedback.text}
+                </p>
+              )}
+
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={indBusy || !onAllocateIndividualStudents}
+                >
+                  {indBusy ? 'Creating...' : 'Create Individual Student IDs'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('click');
+                    setAdminTab('individual');
+                  }}
+                >
+                  View Individual Reports
+                </button>
+              </div>
+            </form>
+          )}
+
+          {createForm === 'institute' && (
+            <form onSubmit={handleRegisterInstituteSubmit} className="stack-sm">
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <ClassroomIcon size={18} />
+                <h2 id="register-institute-heading" style={{ margin: 0 }}>Register Purchasing Institute</h2>
+              </div>
+              <p className="muted-copy" style={{ fontSize: '0.86rem', margin: 0 }}>
+                Register an institute code and organization name before issuing Teacher IDs.
+              </p>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-inst-code">Institute Code</label>
+                  <input
+                    id="admin-inst-code"
+                    type="text"
+                    className="field-control"
+                    value={instCode}
+                    onChange={(e) => setInstCode(e.target.value)}
+                    placeholder="e.g., 00002"
+                    spellCheck={false}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-inst-name">Organization Name</label>
+                  <input
+                    id="admin-inst-name"
+                    type="text"
+                    className="field-control"
+                    value={instName}
+                    onChange={(e) => setInstName(e.target.value)}
+                    placeholder="e.g., Oakridge Academy"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-inst-tseats">Purchased Teacher Seats</label>
+                  <input
+                    id="admin-inst-tseats"
+                    type="number"
+                    min={1}
+                    max={200}
+                    className="field-control"
+                    value={instTeacherSeats}
+                    onChange={(e) => setInstTeacherSeats(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-inst-sseats">Purchased Student Seats</label>
+                  <input
+                    id="admin-inst-sseats"
+                    type="number"
+                    min={1}
+                    max={5000}
+                    className="field-control"
+                    value={instStudentSeats}
+                    onChange={(e) => setInstStudentSeats(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              {instFeedback && (
+                <p role="status" className={instFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                  {instFeedback.text}
+                </p>
+              )}
+
+              <div>
+                <button type="submit" className="btn btn-primary">
+                  Register Institute
+                </button>
+              </div>
+            </form>
+          )}
+
+          {createForm === 'teacher' && (
+            <form onSubmit={handleIssueTeacherSubmit} className="stack-sm">
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <KeyIcon size={18} />
+                <h2 id="issue-teacher-heading" style={{ margin: 0 }}>Issue Teacher ID</h2>
+              </div>
+              <p className="muted-copy" style={{ fontSize: '0.86rem', margin: 0 }}>
+                Create TCH-INSTITUTE-TEACHER credentials with an initial password and student seat quota.
+              </p>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-teacher-inst">Target Institute</label>
+                  <select
+                    id="admin-teacher-inst"
+                    className="field-control"
+                    value={effectiveTeacherInst}
+                    onChange={(e) => setTeacherInstCode(e.target.value)}
+                  >
+                    {institutes.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.id} ({inst.name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-teacher-quota">Student Seat Quota</label>
+                  <input
+                    id="admin-teacher-quota"
+                    type="number"
+                    min={1}
+                    max={500}
+                    className="field-control"
+                    value={teacherSeatQuota}
+                    onChange={(e) => setTeacherSeatQuota(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-teacher-label">Teacher Display Name (Optional)</label>
+                  <input
+                    id="admin-teacher-label"
+                    type="text"
+                    className="field-control"
+                    value={teacherLabel}
+                    onChange={(e) => setTeacherLabel(e.target.value)}
+                    placeholder="e.g., Prof. Elena Vance"
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-teacher-custom-id">Custom Teacher ID (Optional)</label>
+                  <input
+                    id="admin-teacher-custom-id"
+                    type="text"
+                    className="field-control"
+                    value={teacherCustomId}
+                    onChange={(e) => setTeacherCustomId(e.target.value)}
+                    placeholder={`Auto-generates for ${effectiveTeacherInst} if blank`}
+                    spellCheck={false}
+                  />
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="admin-teacher-password">Initial Teacher Password (Optional)</label>
+                <input
+                  id="admin-teacher-password"
+                  type="password"
+                  className="field-control"
+                  value={teacherPassword}
+                  onChange={(e) => setTeacherPassword(e.target.value)}
+                  placeholder="Auto-generates secure password if blank (min 6 chars)"
+                  autoComplete="new-password"
+                />
+              </div>
+
+              {teacherFeedback && (
+                <p role="status" className={teacherFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                  {teacherFeedback.text}
+                </p>
+              )}
+
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={institutes.length === 0 || issueBusy}
+                >
+                  {issueBusy ? 'Issuing...' : 'Issue Teacher ID'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {createForm === 'class-students' && (
+            <form onSubmit={handleAllocateStudentsSubmit} className="stack-sm">
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <StudentsIcon size={18} />
+                <h2 id="allocate-students-heading" style={{ margin: 0 }}>Allocate Class Student IDs</h2>
+              </div>
+              <p className="muted-copy" style={{ fontSize: '0.86rem', margin: 0 }}>
+                Generate sets of STU-INSTITUTE-TEACHER-STUDENT accounts assigned directly to a specific Teacher ID.
+              </p>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-alloc-teacher">Assigned Teacher ID</label>
+                  <select
+                    id="admin-alloc-teacher"
+                    className="field-control"
+                    value={effectiveAllocTeacher}
+                    onChange={(e) => setAllocTeacherId(e.target.value)}
+                  >
+                    {teachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.id} ({t.label})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-alloc-count">Number of Student IDs</label>
+                  <input
+                    id="admin-alloc-count"
+                    type="number"
+                    min={1}
+                    max={50}
+                    className="field-control"
+                    value={allocCount}
+                    onChange={(e) => setAllocCount(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="responsive-two-col">
+                <div className="field-group">
+                  <label htmlFor="admin-alloc-prefix">Student Label Prefix (Optional)</label>
+                  <input
+                    id="admin-alloc-prefix"
+                    type="text"
+                    className="field-control"
+                    value={allocPrefix}
+                    onChange={(e) => setAllocPrefix(e.target.value)}
+                    placeholder="e.g., Group B Learner"
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="admin-alloc-password">Initial Student Password (Optional)</label>
+                  <input
+                    id="admin-alloc-password"
+                    type="password"
+                    className="field-control"
+                    value={allocPassword}
+                    onChange={(e) => setAllocPassword(e.target.value)}
+                    placeholder="Auto-generates per student if blank (min 6 chars)"
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+
+              {allocFeedback && (
+                <p role="status" className={allocFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+                  {allocFeedback.text}
+                </p>
+              )}
+
+              <div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={teachers.length === 0 || allocBusy}
+                >
+                  {allocBusy ? 'Allocating...' : 'Allocate Student IDs'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {receipts.length > 0 && (
+            <div className="provisioning-receipt" role="status">
+              <div className="row-between">
+                <strong>Newly Issued Credentials ({receipts.length})</strong>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyReceipts}>
+                  {copiedReceipts ? 'Copied' : 'Copy Credentials'}
+                </button>
+              </div>
+              <ul className="section-breakdown-list">
+                {receipts.slice(0, 12).map((item) => (
+                  <li key={item.id} className="section-pill-row">
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>
+                      <strong>{item.id}</strong> ({item.role})
+                      {item.assignedTeacherId ? ` -> ${item.assignedTeacherId}` : ' · Direct to Admin'}
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
+                      PW: {item.password}
+                    </span>
+                  </li>
                 ))}
-              </select>
+              </ul>
             </div>
-            <div className="field-group">
-              <label htmlFor="admin-alloc-count">Number of Student IDs</label>
-              <input
-                id="admin-alloc-count"
-                type="number"
-                min={1}
-                max={50}
-                className="field-control"
-                value={allocCount}
-                onChange={(e) => setAllocCount(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <div className="responsive-two-col">
-            <div className="field-group">
-              <label htmlFor="admin-alloc-prefix">Student Label Prefix (Optional)</label>
-              <input
-                id="admin-alloc-prefix"
-                type="text"
-                className="field-control"
-                value={allocPrefix}
-                onChange={(e) => setAllocPrefix(e.target.value)}
-                placeholder="e.g., Group B Learner"
-              />
-            </div>
-            <div className="field-group">
-              <label htmlFor="admin-alloc-password">Initial Student Password (Optional)</label>
-              <input
-                id="admin-alloc-password"
-                type="password"
-                className="field-control"
-                value={allocPassword}
-                onChange={(e) => setAllocPassword(e.target.value)}
-                placeholder="Auto-generates per student if blank (min 6 chars)"
-                autoComplete="new-password"
-              />
-            </div>
-          </div>
-
-          {allocFeedback && (
-            <p role="status" className={allocFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
-              {allocFeedback.text}
+          )}
+        </section>
+      ) : (
+        <div className="stack-lg">
+          {directoryNotice && (
+            <p role="status" className={directoryNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+              {directoryNotice.text}
             </p>
           )}
 
-          <div>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={teachers.length === 0 || allocBusy}
-            >
-              {allocBusy ? 'Allocating...' : 'Allocate Student IDs'}
-            </button>
-          </div>
-        </form>
-
-        {receipts.length > 0 && (
-          <div className="provisioning-receipt" role="status" style={{ marginTop: '16px' }}>
-            <div className="row-between">
-              <strong>Newly Issued Credentials ({receipts.length})</strong>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyReceipts}>
-                {copiedReceipts ? 'Copied' : 'Copy Credentials'}
-              </button>
-            </div>
-            <ul className="section-breakdown-list">
-              {receipts.slice(0, 12).map((item) => (
-                <li key={item.id} className="section-pill-row">
-                  <span style={{ fontFamily: 'var(--font-mono)' }}>
-                    <strong>{item.id}</strong> ({item.role})
-                    {item.assignedTeacherId ? ` -> ${item.assignedTeacherId}` : ''}
-                  </span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-                    PW: {item.password}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-
-      <section className="panel-card scroll-reveal" aria-labelledby="directory-heading">
-        <div className="section-header-row" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2 id="directory-heading">Institutes &amp; Teacher-to-Student Directory</h2>
-            <p className="muted-copy">
-              Inspect every institute, teacher seat allocation, and assigned student roster. Reset passwords or revoke accounts below.
-            </p>
-          </div>
-
-          <label className="filter-pill-wrap" htmlFor="admin-dir-inst-filter">
-            <span className="filter-pill-prefix">Institute:</span>
-            <select
-              id="admin-dir-inst-filter"
-              className="filter-pill-select"
-              value={directoryInstFilter}
-              onChange={(e) => setDirectoryInstFilter(e.target.value)}
-            >
-              <option value="all">All ({institutes.length})</option>
-              {institutes.map((inst) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.id} · {inst.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {directoryNotice && (
-          <p
-            role="status"
-            className={directoryNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}
-            style={{ marginBottom: '14px' }}
-          >
-            {directoryNotice.text}
-          </p>
-        )}
-
-        {visibleInstitutes.length === 0 ? (
-          <div className="empty-state-box">
-            <h3>No Institutes Match Current Filter</h3>
-            <p className="muted-copy">
-              Register an institute above or clear your search query.
-            </p>
-          </div>
-        ) : (
-          <div className="stack-md">
-            {visibleInstitutes.map((inst) => {
-              const instTeachers = teachers.filter((t) => t.instituteId === inst.id);
-              const instStudents = students.filter((s) => s.instituteId === inst.id);
-              return (
-                <article
-                  key={inst.id}
-                  style={{
-                    padding: '18px',
-                    borderRadius: 'var(--radius-tile)',
-                    border: '1px solid var(--border-control)',
-                    background: 'var(--bg-card-hover)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
+          {/* Individual Students Quick Directory */}
+          <section className="panel-card stack-sm" aria-labelledby="individual-dir-heading">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h2 id="individual-dir-heading" style={{ margin: 0 }}>
+                  Individual Students ({visibleIndividualStudents.length})
+                </h2>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                  Independent accounts (STU-00000-0-N) with no teacher. Details report directly to CLSL Admin.
+                </p>
+              </div>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setAdminTab('individual');
                   }}
                 >
-                  <div className="row-between">
-                    <div>
-                      <h3 style={{ fontSize: '1.14rem' }}>
-                        {inst.name}{' '}
-                        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-lime-text)' }}>
-                          ({inst.id})
-                        </span>
-                      </h3>
-                      <p className="muted-copy" style={{ fontSize: '0.82rem' }}>
-                        Teachers: {instTeachers.length} / {inst.purchasedTeacherSeats} · Students: {instStudents.length} / {inst.purchasedStudentSeats}
-                      </p>
-                    </div>
-                  </div>
+                  Open Full Reports
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setProvisionView('create');
+                    setCreateForm('individual');
+                  }}
+                >
+                  + Add Individual
+                </button>
+              </div>
+            </div>
 
-                  {instTeachers.length === 0 ? (
-                    <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                      No teachers issued for this institute yet.
-                    </p>
-                  ) : (
-                    <div className="stack-sm">
-                      {instTeachers.map((teacher) => {
-                        const assigned = getStudentsForTeacher(state.accessIds, teacher.id);
-                        const usage = getTeacherSeatUsage(state.accessIds, teacher.id);
-                        return (
-                          <div
-                            key={teacher.id}
-                            style={{
-                              padding: '14px',
-                              borderRadius: 'var(--radius-control)',
-                              border: '1px solid var(--border-subtle)',
-                              background: 'var(--bg-card)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '10px',
-                            }}
+            {visibleIndividualStudents.length === 0 ? (
+              <p className="muted-copy" style={{ fontSize: '0.85rem', margin: '4px 0 0' }}>
+                No individual student accounts created yet. Click &ldquo;+ Add Individual&rdquo; to generate {nextIndividualIdPreview}.
+              </p>
+            ) : (
+              <ul className="section-breakdown-list" aria-label="Individual student accounts">
+                {visibleIndividualStudents.map((stu) => (
+                  <li
+                    key={stu.id}
+                    className="section-pill-row"
+                    style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                  >
+                    <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                      <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                        <strong style={{ fontFamily: 'var(--font-mono)' }}>{stu.id}</strong>
+                        <span className="status-tag status-tag-passed">Individual</span>
+                        <span className="muted-copy" style={{ fontSize: '0.84rem' }}>{stu.label}</span>
+                      </div>
+                      <div className="row-wrap" style={{ gap: '6px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={resetBusy || renameBusyId !== null}
+                          onClick={() => {
+                            setRenameTargetId((prev) => (prev === stu.id ? null : stu.id));
+                            setRenameDraft(stu.label);
+                            setResetTargetId(null);
+                          }}
+                        >
+                          Edit Name
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={resetBusy || renameBusyId !== null}
+                          onClick={() => {
+                            setResetTargetId((prev) => (prev === stu.id ? null : stu.id));
+                            setResetPwDraft('');
+                            setRenameTargetId(null);
+                          }}
+                        >
+                          Reset Password
+                        </button>
+                        {normalizeAccessId(stu.id) !== normalizedSessionId && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            disabled={revokeBusyId !== null || resetBusy}
+                            onClick={() => void handleRevokeAction(stu.id)}
                           >
-                            <div className="row-between">
-                              <div className="row-wrap">
-                                <strong style={{ fontFamily: 'var(--font-mono)' }}>{teacher.id}</strong>
-                                <span className="status-tag status-tag-passed">Teacher</span>
-                                <span>{teacher.label}</span>
-                                <span className="meta-label" style={{ fontSize: '0.75rem' }}>
-                                  Seats: {usage.used}/{usage.limit}
-                                </span>
-                              </div>
-                              <div className="row-wrap">
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  disabled={resetBusy || renameBusyId !== null}
-                                  onClick={() => {
-                                    setRenameTargetId((prev) => (prev === teacher.id ? null : teacher.id));
-                                    setRenameDraft(teacher.label);
-                                    setResetTargetId(null);
-                                  }}
-                                >
-                                  Edit Name
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  disabled={resetBusy || renameBusyId !== null}
-                                  onClick={() => {
-                                    setResetTargetId((prev) => (prev === teacher.id ? null : teacher.id));
-                                    setResetPwDraft('');
-                                    setRenameTargetId(null);
-                                  }}
-                                >
-                                  Reset Password
-                                </button>
-                                {!teacher.isDemo &&
-                                  teacher.role !== 'admin' &&
-                                  normalizeAccessId(teacher.id) !== normalizedSessionId && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-secondary btn-sm"
-                                      disabled={revokeBusyId !== null || resetBusy}
-                                      onClick={() => void handleRevokeAction(teacher.id)}
-                                    >
-                                      {revokeBusyId === normalizeAccessId(teacher.id)
-                                        ? 'Revoking...'
-                                        : 'Revoke'}
-                                    </button>
-                                  )}
-                              </div>
-                            </div>
-
-                            {renameTargetId === teacher.id && (
-                              <div className="row-wrap">
-                                <label className="visually-hidden" htmlFor={`admin-rename-${teacher.id}`}>
-                                  Display name for {teacher.id}
-                                </label>
-                                <input
-                                  id={`admin-rename-${teacher.id}`}
-                                  type="text"
-                                  className="field-control"
-                                  style={{ flex: '1 1 200px' }}
-                                  value={renameDraft}
-                                  onChange={(e) => setRenameDraft(e.target.value)}
-                                />
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  disabled={renameBusyId !== null}
-                                  onClick={() => void handleRenameAction(teacher.id)}
-                                >
-                                  {renameBusyId === normalizeAccessId(teacher.id)
-                                    ? 'Saving...'
-                                    : 'Save Name'}
-                                </button>
-                              </div>
-                            )}
-
-                            {resetTargetId === teacher.id && (
-                              <div className="row-wrap">
-                                <label className="visually-hidden" htmlFor={`admin-reset-${teacher.id}`}>
-                                  New password for {teacher.id}
-                                </label>
-                                <input
-                                  id={`admin-reset-${teacher.id}`}
-                                  type="password"
-                                  className="field-control"
-                                  style={{ flex: '1 1 200px' }}
-                                  value={resetPwDraft}
-                                  onChange={(e) => setResetPwDraft(e.target.value)}
-                                  placeholder="New password (min 6 chars)"
-                                  autoComplete="new-password"
-                                />
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  disabled={resetBusy}
-                                  onClick={async () => {
-                                    if (resetBusy) return;
-                                    setResetBusy(true);
-                                    try {
-                                      const res = await onResetPassword(teacher.id, resetPwDraft);
-                                      if (!res.ok) {
-                                        playSound('error');
-                                        setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
-                                        return;
-                                      }
-                                      playSound('success');
-                                      setDirectoryNotice({
-                                        ok: true,
-                                        text: `Password updated for ${teacher.id} ("${resetPwDraft}").`,
-                                      });
-                                      setResetTargetId(null);
-                                      setResetPwDraft('');
-                                    } catch {
-                                      playSound('error');
-                                      setDirectoryNotice({ ok: false, text: 'Could not reset password right now. Check your connection and retry.' });
-                                    } finally {
-                                      setResetBusy(false);
-                                    }
-                                  }}
-                                >
-                                  {resetBusy ? 'Saving...' : 'Save Password'}
-                                </button>
-                              </div>
-                            )}
-
-                            {assigned.length > 0 && (
-                              <ul
-                                className="section-breakdown-list"
-                                aria-label={`Students assigned to ${teacher.id}`}
-                              >
-                                {assigned.map((stu) => (
-                                  <li
-                                    key={stu.id}
-                                    className="section-pill-row"
-                                    style={{ flexDirection: 'column', alignItems: 'stretch' }}
-                                  >
-                                    <div className="row-between">
-                                      <div className="row-wrap">
-                                        <strong style={{ fontFamily: 'var(--font-mono)' }}>{stu.id}</strong>
-                                        <span className="status-tag status-tag-neutral">Student</span>
-                                        <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                                          {stu.label}
-                                          {stu.isDemo ? ' (Demo)' : ''}
-                                        </span>
-                                      </div>
-                                      <div className="row-wrap">
-                                        <button
-                                          type="button"
-                                          className="btn btn-secondary btn-sm"
-                                          disabled={resetBusy || renameBusyId !== null}
-                                          onClick={() => {
-                                            setRenameTargetId((prev) => (prev === stu.id ? null : stu.id));
-                                            setRenameDraft(stu.label);
-                                            setResetTargetId(null);
-                                          }}
-                                        >
-                                          Edit Name
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="btn btn-secondary btn-sm"
-                                          disabled={resetBusy || renameBusyId !== null}
-                                          onClick={() => {
-                                            setResetTargetId((prev) => (prev === stu.id ? null : stu.id));
-                                            setResetPwDraft('');
-                                            setRenameTargetId(null);
-                                          }}
-                                        >
-                                          Reset Password
-                                        </button>
-                                        {!stu.isDemo &&
-                                          stu.role !== 'admin' &&
-                                          normalizeAccessId(stu.id) !== normalizedSessionId && (
-                                            <button
-                                              type="button"
-                                              className="btn btn-secondary btn-sm"
-                                              disabled={revokeBusyId !== null || resetBusy}
-                                              onClick={() => void handleRevokeAction(stu.id)}
-                                            >
-                                              {revokeBusyId === normalizeAccessId(stu.id)
-                                                ? 'Revoking...'
-                                                : 'Revoke'}
-                                            </button>
-                                          )}
-                                      </div>
-                                    </div>
-
-                                    {renameTargetId === stu.id && (
-                                      <div className="row-wrap">
-                                        <label className="visually-hidden" htmlFor={`admin-rename-${stu.id}`}>
-                                          Display name for {stu.id}
-                                        </label>
-                                        <input
-                                          id={`admin-rename-${stu.id}`}
-                                          type="text"
-                                          className="field-control"
-                                          style={{ flex: '1 1 200px' }}
-                                          value={renameDraft}
-                                          onChange={(e) => setRenameDraft(e.target.value)}
-                                        />
-                                        <button
-                                          type="button"
-                                          className="btn btn-primary btn-sm"
-                                          disabled={renameBusyId !== null}
-                                          onClick={() => void handleRenameAction(stu.id)}
-                                        >
-                                          {renameBusyId === normalizeAccessId(stu.id)
-                                            ? 'Saving...'
-                                            : 'Save Name'}
-                                        </button>
-                                      </div>
-                                    )}
-
-                                    {resetTargetId === stu.id && (
-                                      <div className="row-wrap">
-                                        <label className="visually-hidden" htmlFor={`admin-reset-${stu.id}`}>
-                                          New password for {stu.id}
-                                        </label>
-                                        <input
-                                          id={`admin-reset-${stu.id}`}
-                                          type="password"
-                                          className="field-control"
-                                          style={{ flex: '1 1 200px' }}
-                                          value={resetPwDraft}
-                                          onChange={(e) => setResetPwDraft(e.target.value)}
-                                          placeholder="New password (min 6 chars)"
-                                          autoComplete="new-password"
-                                        />
-                                        <button
-                                          type="button"
-                                          className="btn btn-primary btn-sm"
-                                          disabled={resetBusy}
-                                          onClick={async () => {
-                                            if (resetBusy) return;
-                                            setResetBusy(true);
-                                            try {
-                                              const res = await onResetPassword(stu.id, resetPwDraft);
-                                              if (!res.ok) {
-                                                playSound('error');
-                                                setDirectoryNotice({ ok: false, text: res.error ?? 'Could not reset password.' });
-                                                return;
-                                              }
-                                              playSound('success');
-                                              setDirectoryNotice({
-                                                ok: true,
-                                                text: `Password updated for ${stu.id} ("${resetPwDraft}").`,
-                                              });
-                                              setResetTargetId(null);
-                                              setResetPwDraft('');
-                                            } catch {
-                                              playSound('error');
-                                              setDirectoryNotice({ ok: false, text: 'Could not reset password right now. Check your connection and retry.' });
-                                            } finally {
-                                              setResetBusy(false);
-                                            }
-                                          }}
-                                        >
-                                          {resetBusy ? 'Saving...' : 'Save Password'}
-                                        </button>
-                                      </div>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        );
-                      })}
+                            {revokeBusyId === normalizeAccessId(stu.id) ? 'Revoking...' : 'Revoke'}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-        </>
+                    {renderInlineAccountEditors(stu.id)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Institutes & Teacher-to-Student Directory */}
+          <section className="panel-card stack-sm" aria-labelledby="directory-heading">
+            <div className="section-header-row" style={{ marginBottom: '4px' }}>
+              <div>
+                <h2 id="directory-heading">Institutes &amp; Teacher Rosters</h2>
+                <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Click any institute header to expand or collapse its teachers and class students.
+                </p>
+              </div>
+              <label className="filter-pill-wrap" htmlFor="admin-dir-inst-filter">
+                <span className="filter-pill-prefix">Institute:</span>
+                <select
+                  id="admin-dir-inst-filter"
+                  className="filter-pill-select"
+                  value={directoryInstFilter}
+                  onChange={(e) => setDirectoryInstFilter(e.target.value)}
+                >
+                  <option value="all">All ({institutes.length})</option>
+                  {institutes.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.id} · {inst.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {visibleInstitutes.length === 0 ? (
+              <div className="empty-state-box">
+                <h3>No Institutes Match Current Filter</h3>
+                <p className="muted-copy">Register an institute or clear your search query.</p>
+              </div>
+            ) : (
+              <div className="stack-md">
+                {visibleInstitutes.map((inst) => {
+                  const instTeachers = teachers.filter((t) => t.instituteId === inst.id);
+                  const instStudents = classStudents.filter((s) => s.instituteId === inst.id);
+                  const expanded = isInstExpanded(inst.id);
+                  return (
+                    <article
+                      key={inst.id}
+                      style={{
+                        padding: '16px',
+                        borderRadius: 'var(--radius-tile)',
+                        border: '1px solid var(--border-control)',
+                        background: 'var(--bg-card-hover)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleInstExpanded(inst.id)}
+                        aria-expanded={expanded}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          color: 'inherit',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <h3 style={{ fontSize: '1.08rem', margin: 0 }}>
+                            {inst.name}{' '}
+                            <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-lime-text)' }}>
+                              ({inst.id})
+                            </span>
+                          </h3>
+                          <p className="muted-copy" style={{ fontSize: '0.82rem', margin: '2px 0 0' }}>
+                            Teachers: {instTeachers.length}/{inst.purchasedTeacherSeats} · Students: {instStudents.length}/{inst.purchasedStudentSeats}
+                          </p>
+                        </div>
+                        <span className="status-tag status-tag-neutral">
+                          {expanded ? 'Hide Roster' : 'Show Roster'}
+                        </span>
+                      </button>
+
+                      {expanded && (
+                        instTeachers.length === 0 ? (
+                          <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                            No teachers issued for this institute yet.
+                          </p>
+                        ) : (
+                          <div className="stack-sm">
+                            {instTeachers.map((teacher) => {
+                              const assigned = getStudentsForTeacher(state.accessIds, teacher.id);
+                              const usage = getTeacherSeatUsage(state.accessIds, teacher.id);
+                              return (
+                                <div
+                                  key={teacher.id}
+                                  style={{
+                                    padding: '12px 14px',
+                                    borderRadius: 'var(--radius-control)',
+                                    border: '1px solid var(--border-subtle)',
+                                    background: 'var(--bg-card)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '10px',
+                                  }}
+                                >
+                                  <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                                    <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                                      <strong style={{ fontFamily: 'var(--font-mono)' }}>{teacher.id}</strong>
+                                      <span className="status-tag status-tag-passed">Teacher</span>
+                                      <span>{teacher.label}</span>
+                                      <span className="meta-label" style={{ fontSize: '0.75rem' }}>
+                                        Seats: {usage.used}/{usage.limit}
+                                      </span>
+                                    </div>
+                                    <div className="row-wrap" style={{ gap: '6px' }}>
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        disabled={resetBusy || renameBusyId !== null}
+                                        onClick={() => {
+                                          setRenameTargetId((prev) => (prev === teacher.id ? null : teacher.id));
+                                          setRenameDraft(teacher.label);
+                                          setResetTargetId(null);
+                                        }}
+                                      >
+                                        Edit Name
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        disabled={resetBusy || renameBusyId !== null}
+                                        onClick={() => {
+                                          setResetTargetId((prev) => (prev === teacher.id ? null : teacher.id));
+                                          setResetPwDraft('');
+                                          setRenameTargetId(null);
+                                        }}
+                                      >
+                                        Reset Password
+                                      </button>
+                                      {!teacher.isDemo &&
+                                        teacher.role !== 'admin' &&
+                                        normalizeAccessId(teacher.id) !== normalizedSessionId && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-secondary btn-sm"
+                                            disabled={revokeBusyId !== null || resetBusy}
+                                            onClick={() => void handleRevokeAction(teacher.id)}
+                                          >
+                                            {revokeBusyId === normalizeAccessId(teacher.id)
+                                              ? 'Revoking...'
+                                              : 'Revoke'}
+                                          </button>
+                                        )}
+                                    </div>
+                                  </div>
+
+                                  {renderInlineAccountEditors(teacher.id)}
+
+                                  {assigned.length > 0 && (
+                                    <ul
+                                      className="section-breakdown-list"
+                                      aria-label={`Students assigned to ${teacher.id}`}
+                                    >
+                                      {assigned.map((stu) => (
+                                        <li
+                                          key={stu.id}
+                                          className="section-pill-row"
+                                          style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                                        >
+                                          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                                            <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                                              <strong style={{ fontFamily: 'var(--font-mono)' }}>{stu.id}</strong>
+                                              <span className="status-tag status-tag-neutral">Student</span>
+                                              <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                                                {stu.label}
+                                                {stu.isDemo ? ' (Demo)' : ''}
+                                              </span>
+                                            </div>
+                                            <div className="row-wrap" style={{ gap: '6px' }}>
+                                              <button
+                                                type="button"
+                                                className="btn btn-secondary btn-sm"
+                                                disabled={resetBusy || renameBusyId !== null}
+                                                onClick={() => {
+                                                  setRenameTargetId((prev) => (prev === stu.id ? null : stu.id));
+                                                  setRenameDraft(stu.label);
+                                                  setResetTargetId(null);
+                                                }}
+                                              >
+                                                Edit Name
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="btn btn-secondary btn-sm"
+                                                disabled={resetBusy || renameBusyId !== null}
+                                                onClick={() => {
+                                                  setResetTargetId((prev) => (prev === stu.id ? null : stu.id));
+                                                  setResetPwDraft('');
+                                                  setRenameTargetId(null);
+                                                }}
+                                              >
+                                                Reset Password
+                                              </button>
+                                              {!stu.isDemo &&
+                                                stu.role !== 'admin' &&
+                                                normalizeAccessId(stu.id) !== normalizedSessionId && (
+                                                  <button
+                                                    type="button"
+                                                    className="btn btn-secondary btn-sm"
+                                                    disabled={revokeBusyId !== null || resetBusy}
+                                                    onClick={() => void handleRevokeAction(stu.id)}
+                                                  >
+                                                    {revokeBusyId === normalizeAccessId(stu.id)
+                                                      ? 'Revoking...'
+                                                      : 'Revoke'}
+                                                  </button>
+                                                )}
+                                            </div>
+                                          </div>
+                                          {renderInlineAccountEditors(stu.id)}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );

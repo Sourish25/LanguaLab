@@ -22,7 +22,7 @@ import { QuickAnnouncementDialog } from './components/QuickAnnouncementDialog';
 import { SiteCornerControls } from './components/SiteCornerControls';
 import { SkillDetailView } from './components/SkillDetailView';
 import { SpeakingView } from './components/SpeakingView';
-import { StartupAdminConsole } from './components/StartupAdminConsole';
+import { StartupAdminConsole, type AdminTabId } from './components/StartupAdminConsole';
 import { StudyHubView } from './components/StudyHubView';
 import { TeacherStudio } from './components/TeacherStudio';
 import { TestRunner } from './components/TestRunner';
@@ -34,6 +34,7 @@ import {
   addSpeakingParagraph,
   addTopicQuestionSet,
   addWritingPrompt,
+  allocateIndividualStudentsInState,
   allocateStudentsInState,
   issueTeacherInState,
   isDefaultClslPrompt,
@@ -72,10 +73,12 @@ import {
 } from './domain/actions';
 import {
   DEMO_TEACHER_ID,
+  getIndividualStudents,
   getStudentsForTeacher,
   normalizeAccessId,
   parseAccessId,
   resolveAccessCredential,
+  type AllocateIndividualStudentsInput,
   type AllocateStudentsInput,
   type IssueTeacherInput,
   type ProvisionedAccountReceipt,
@@ -343,7 +346,7 @@ export function App() {
   const [lifeSkillsCategory, setLifeSkillsCategory] = useState<LifeSkillCategoryId | null>(null);
   const [isSkillPracticing, setIsSkillPracticing] = useState(false);
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
-  const [adminTab, setAdminTab] = useState<'provisioning' | 'questions' | 'author' | 'upload' | 'bank'>('provisioning');
+  const [adminTab, setAdminTab] = useState<AdminTabId>('provisioning');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [activeLiveSkillAssignment, setActiveLiveSkillAssignment] = useState<{
@@ -1818,6 +1821,84 @@ export function App() {
     return { ok: true as const, receipts: res.receipts };
   };
 
+  const handleAllocateIndividualStudents = async (input: AllocateIndividualStudentsInput) => {
+    const res = allocateIndividualStudentsInState(stateRef.current, input);
+    if ('error' in res) {
+      return { ok: false as const, error: res.error };
+    }
+    const prevIdSet = new Set(stateRef.current.accessIds.map((c) => normalizeAccessId(c.id)));
+    const createdCreds = res.nextState.accessIds.filter(
+      (c) => !prevIdSet.has(normalizeAccessId(c.id)),
+    );
+    const createdById = new Map(createdCreds.map((c) => [normalizeAccessId(c.id), c]));
+
+    if (isSupabaseConfigured) {
+      const provisionedReceipts: ProvisionedAccountReceipt[] = [];
+      let failedError: string | null = null;
+      let failedId: string | null = null;
+
+      for (const receipt of res.receipts) {
+        const parsed = parseAccessId(receipt.id);
+        const cloudRes = await provisionUserViaSupabase({
+          accessId: receipt.id,
+          password: receipt.password,
+          displayName: receipt.label,
+          role: 'student',
+          instituteId: parsed?.instituteId ?? '00000',
+          teacherCode: parsed?.teacherCode ?? '0',
+          studentCode: parsed?.studentCode,
+        });
+        if (!cloudRes.ok) {
+          failedId = receipt.id;
+          failedError = cloudRes.error ?? `Could not provision ${receipt.id} in Supabase.`;
+          break;
+        }
+        provisionedReceipts.push(receipt);
+      }
+
+      if (provisionedReceipts.length > 0) {
+        const toAdd = provisionedReceipts
+          .map((r) => createdById.get(normalizeAccessId(r.id)))
+          .filter((c): c is NonNullable<typeof c> => Boolean(c));
+        updateState(
+          (prev) => {
+            const existing = new Set(prev.accessIds.map((c) => normalizeAccessId(c.id)));
+            const fresh = toAdd.filter((c) => !existing.has(normalizeAccessId(c.id)));
+            return fresh.length > 0 ? { ...prev, accessIds: [...prev.accessIds, ...fresh] } : prev;
+          },
+          { immediate: true },
+        );
+      }
+
+      if (failedError) {
+        const partialMsg =
+          provisionedReceipts.length > 0
+            ? `Provisioned ${provisionedReceipts.length} account(s) (${provisionedReceipts
+                .map((r) => r.id)
+                .join(', ')}), then stopped at ${failedId}: ${failedError}`
+            : failedError;
+        return {
+          ok: false as const,
+          error: partialMsg,
+          ...(provisionedReceipts.length > 0 ? { partialReceipts: provisionedReceipts } : {}),
+        };
+      }
+      return { ok: true as const, receipts: provisionedReceipts };
+    }
+
+    if (createdCreds.length > 0) {
+      updateState(
+        (prev) => {
+          const existing = new Set(prev.accessIds.map((c) => normalizeAccessId(c.id)));
+          const fresh = createdCreds.filter((c) => !existing.has(normalizeAccessId(c.id)));
+          return fresh.length > 0 ? { ...prev, accessIds: [...prev.accessIds, ...fresh] } : prev;
+        },
+        { immediate: true },
+      );
+    }
+    return { ok: true as const, receipts: res.receipts };
+  };
+
   const handleUpsertTopicMaterial = (material: TopicMaterial) => {
     updateState((prev) => upsertTopicMaterial(prev, material), { immediate: true });
   };
@@ -2153,6 +2234,7 @@ export function App() {
         reminderCount={unreadStudentMessages.length}
         teacherBankCount={teacherOwnedBankCount}
         adminBankCount={adminDefaultBankCount}
+        adminIndividualCount={getIndividualStudents(state.accessIds).length}
         teacherStudentCount={teacherAssignedStudentCount}
         adminInstituteCount={(state.institutes ?? []).length}
         studentLeaderboardRank={studentLeaderboardRank}
@@ -2269,6 +2351,7 @@ export function App() {
             <StartupAdminConsole
               state={state}
               session={session}
+              avatarsByAccessId={avatarsByAccessId}
               activeTab={adminTab}
               onChangeTab={setAdminTab}
               searchQuery={searchQuery}
@@ -2281,9 +2364,13 @@ export function App() {
               onRemoveWritingPrompt={handleRemoveWritingPrompt}
               onAddSpeakingParagraph={handleAddSpeakingParagraph}
               onRemoveSpeakingParagraph={handleRemoveSpeakingParagraph}
+              onSendTeacherMessage={handleSendTeacherMessage}
+              onSendTeacherAnnouncement={handleSendTeacherAnnouncement}
+              onRemoveTeacherMessage={handleRemoveTeacherMessage}
               onRegisterInstitute={handleRegisterInstitute}
               onIssueTeacher={handleIssueTeacher}
               onAllocateStudents={handleAllocateStudents}
+              onAllocateIndividualStudents={handleAllocateIndividualStudents}
               onResetPassword={handleResetCredentialPassword}
               onUpdateLabel={handleUpdateCredentialLabel}
               onRevokeCredential={handleRemoveAccessId}

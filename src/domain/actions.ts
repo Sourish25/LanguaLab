@@ -1,13 +1,17 @@
 import {
+  allocateIndividualStudents,
   allocateStudentsToTeacher,
   DEMO_TEACHER_ID,
+  getIndividualStudents,
   getStudentsForTeacher,
   hashPassword,
   issueTeacherAccount,
   normalizeAccessId,
+  parseAccessId,
   provisionInstituteAccounts,
   registerInstituteRecord,
   validatePasswordStrength,
+  type AllocateIndividualStudentsInput,
   type AllocateStudentsInput,
   type IssueTeacherInput,
   type ProvisionInstituteInput,
@@ -926,6 +930,21 @@ export function allocateStudentsInState(
   };
 }
 
+export function allocateIndividualStudentsInState(
+  state: LanguaLabState,
+  input: AllocateIndividualStudentsInput,
+): { nextState: LanguaLabState; receipts: ProvisionedAccountReceipt[] } | { error: string } {
+  const res = allocateIndividualStudents(state.accessIds, input);
+  if ('error' in res) return res;
+  return {
+    nextState: {
+      ...state,
+      accessIds: res.accessIds,
+    },
+    receipts: res.receipts,
+  };
+}
+
 export function upsertTopicMaterial(
   state: LanguaLabState,
   material: TopicMaterial,
@@ -1058,7 +1077,10 @@ export function sendTeacherAnnouncement(
   const cleanMessage = payload.message.trim();
   if (!cleanMessage) return { nextState: state, sentCount: 0 };
 
-  const students = getStudentsForTeacher(state.accessIds, normalizedTeacherId);
+  const isAdminBroadcast = parseAccessId(normalizedTeacherId)?.role === 'admin';
+  const students = isAdminBroadcast
+    ? getIndividualStudents(state.accessIds)
+    : getStudentsForTeacher(state.accessIds, normalizedTeacherId);
   if (students.length === 0) return { nextState: state, sentCount: 0 };
 
   const now = new Date().toISOString();

@@ -24,11 +24,12 @@ export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
   teacherTab?: TeacherTab;
-  adminTab?: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank';
+  adminTab?: 'provisioning' | 'individual' | 'questions' | 'author' | 'upload' | 'bank';
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
   adminBankCount?: number;
+  adminIndividualCount?: number;
   teacherStudentCount?: number;
   adminInstituteCount?: number;
   studentLeaderboardRank?: 1 | 2 | 3 | null;
@@ -39,7 +40,7 @@ export interface HeaderNavProps {
   onSearchChange: (query: string) => void;
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
-  onSelectAdminTab?: (tab: 'provisioning' | 'questions' | 'author' | 'upload' | 'bank') => void;
+  onSelectAdminTab?: (tab: 'provisioning' | 'individual' | 'questions' | 'author' | 'upload' | 'bank') => void;
   onOpenReminders: () => void;
   onOpenProfile?: () => void;
   onExitTest: () => void;
@@ -62,6 +63,7 @@ export function HeaderNav({
   reminderCount,
   teacherBankCount,
   adminBankCount = 0,
+  adminIndividualCount = 0,
   teacherStudentCount,
   studentLeaderboardRank = null,
   isTesting,
@@ -344,6 +346,24 @@ export function HeaderNav({
                   >
                     <ClassroomIcon size={16} />
                     <span>Provisioning</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={adminTab === 'individual' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectAdminTab?.('individual');
+                    }}
+                  >
+                    <StudentsIcon size={16} />
+                    <span>Individual Students</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${adminIndividualCount} individual students`}
+                    >
+                      {adminIndividualCount}
+                    </span>
                   </button>
                   <button
                     type="button"

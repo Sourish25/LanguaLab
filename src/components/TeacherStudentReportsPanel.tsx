@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEMO_TEACHER_ID,
+  getIndividualStudents,
   getStudentsForTeacher,
   normalizeAccessId,
 } from '../domain/accessIds';
@@ -66,6 +67,7 @@ import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
   session: UserSession;
+  scope?: 'teacher' | 'individual';
   avatarsByAccessId?: Record<string, string>;
   searchQuery: string;
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
@@ -149,6 +151,7 @@ function scopeStrictlyForStudent(
 export function TeacherStudentReportsPanel({
   state,
   session,
+  scope = 'teacher',
   avatarsByAccessId,
   searchQuery,
   onSendTeacherMessage,
@@ -156,12 +159,16 @@ export function TeacherStudentReportsPanel({
   onRemoveTeacherMessage,
   onResetStudentPassword,
 }: TeacherStudentReportsPanelProps) {
+  const isIndividualScope = scope === 'individual';
   const teacherId = session.accessId ?? DEMO_TEACHER_ID;
   const normTeacherId = normalizeAccessId(teacherId);
 
   const assignedStudentList = useMemo(
-    () => getStudentsForTeacher(state.accessIds, teacherId),
-    [state.accessIds, teacherId],
+    () =>
+      isIndividualScope
+        ? getIndividualStudents(state.accessIds)
+        : getStudentsForTeacher(state.accessIds, teacherId),
+    [isIndividualScope, state.accessIds, teacherId],
   );
   const assignedIdSet = useMemo(
     () => new Set(assignedStudentList.map((s) => normalizeAccessId(s.id))),
@@ -636,14 +643,16 @@ export function TeacherStudentReportsPanel({
       <div
         id="t-panel-students"
         role="region"
-        aria-label="Assigned Students"
+        aria-label={isIndividualScope ? 'Individual Students' : 'Assigned Students'}
         style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
       >
         <div className="section-header-row" style={{ marginBottom: 0 }}>
           <div>
-            <h2>Assigned Students</h2>
+            <h2>{isIndividualScope ? 'Individual Students' : 'Assigned Students'}</h2>
             <p className="muted-copy">
-              Click a student to view their progress, performance, time taken, skill details, and assignments.
+              {isIndividualScope
+                ? 'Independent learners (STU-00000-0-N) with no teacher. All progress, timings, mistakes, writing, speaking audio, and live battle time are shared directly with CLSL Admin.'
+                : 'Click a student to view their progress, performance, time taken, skill details, and assignments.'}
             </p>
           </div>
 
@@ -657,7 +666,7 @@ export function TeacherStudentReportsPanel({
                 style={{ minInlineSize: '185px' }}
                 value={studentIdFilter}
                 onChange={(e) => setStudentIdFilter(e.target.value)}
-                placeholder="e.g., STU-00001-1-1"
+                placeholder={isIndividualScope ? 'e.g., STU-00000-0-1' : 'e.g., STU-00001-1-1'}
               />
             </label>
 
@@ -794,9 +803,11 @@ export function TeacherStudentReportsPanel({
               Student List ({filteredSummaries.length}
               {filteredSummaries.length !== studentRoster.length ? ` of ${studentRoster.length}` : ''})
             </h3>
-            <span className="status-tag status-tag-neutral">
-              CRs: {crIds.length}/{MAX_CRS_PER_TEACHER}
-            </span>
+            {!isIndividualScope && (
+              <span className="status-tag status-tag-neutral">
+                CRs: {crIds.length}/{MAX_CRS_PER_TEACHER}
+              </span>
+            )}
           </div>
           {crNotice && (
             <p role="status" className={crNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
@@ -868,7 +879,7 @@ export function TeacherStudentReportsPanel({
                         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}>
                           <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
                             <span className="assigned-student-name">{student.displayName}</span>
-                            {crIds.includes(normalizeAccessId(student.studentId)) && (
+                            {!isIndividualScope && crIds.includes(normalizeAccessId(student.studentId)) && (
                               <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
                                 CR
                               </span>
@@ -881,6 +892,7 @@ export function TeacherStudentReportsPanel({
                         View Progress
                       </span>
                     </button>
+                    {!isIndividualScope && (
                     <button
                       type="button"
                       className={`btn btn-sm ${crIds.includes(normalizeAccessId(student.studentId)) ? 'btn-primary' : 'btn-secondary'}`}
@@ -904,6 +916,7 @@ export function TeacherStudentReportsPanel({
                     >
                       {crIds.includes(normalizeAccessId(student.studentId)) ? 'Remove CR' : 'Make CR'}
                     </button>
+                    )}
                     {canResetPw && (
                       <button
                         type="button"
@@ -1228,7 +1241,7 @@ export function TeacherStudentReportsPanel({
           onClick={handleBackToRoster}
         >
           <ArrowLeftIcon size={16} />
-          <span>Back to Assigned Students</span>
+          <span>{isIndividualScope ? 'Back to Individual Students' : 'Back to Assigned Students'}</span>
         </button>
 
         <div className="row-wrap">

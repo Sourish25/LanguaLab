@@ -5,6 +5,8 @@ export const DEMO_ADMIN_ID = 'ADM-LANGUALAB-1';
 export const DEMO_ADMIN_PASSWORD =
   import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Admin#LanguaLab1';
 export const DEFAULT_INSTITUTE_ID = '00001';
+export const INDIVIDUAL_INSTITUTE_ID = '00000';
+export const INDIVIDUAL_TEACHER_CODE = '0';
 export const DEMO_TEACHER_ID = 'TCH-00001-1';
 export const DEMO_STUDENT_ID = 'STU-00001-1-1';
 export const DEMO_TEACHER_PASSWORD =
@@ -203,13 +205,15 @@ export function parseAccessId(rawId: string): ParsedAccessId | null {
   const studentMatch = /^STU-([A-Z0-9]{3,10})-([A-Z0-9]{1,8})-([A-Z0-9]{1,8})$/.exec(id);
   if (studentMatch) {
     const [, instituteId, teacherCode, studentCode] = studentMatch;
+    const isIndividual =
+      instituteId === INDIVIDUAL_INSTITUTE_ID && teacherCode === INDIVIDUAL_TEACHER_CODE;
     return {
       role: 'student',
       id,
       instituteId,
       teacherCode,
       studentCode,
-      assignedTeacherId: `TCH-${instituteId}-${teacherCode}`,
+      ...(isIndividual ? {} : { assignedTeacherId: `TCH-${instituteId}-${teacherCode}` }),
     };
   }
 
@@ -349,6 +353,43 @@ export function authenticateAccessCredential(
   return { ok: true, credential };
 }
 
+export function isIndividualStudentId(rawId?: string): boolean {
+  const parsed = parseAccessId(rawId ?? '');
+  return (
+    parsed?.role === 'student' &&
+    parsed.instituteId === INDIVIDUAL_INSTITUTE_ID &&
+    parsed.teacherCode === INDIVIDUAL_TEACHER_CODE
+  );
+}
+
+export function isIndividualStudentCredential(
+  cred: Pick<AccessCredential, 'role' | 'id' | 'instituteId' | 'teacherCode' | 'assignedTeacherId'>,
+): boolean {
+  if (cred.role !== 'student') return false;
+  if (isIndividualStudentId(cred.id)) return true;
+  return (
+    cred.instituteId === INDIVIDUAL_INSTITUTE_ID &&
+    cred.teacherCode === INDIVIDUAL_TEACHER_CODE
+  );
+}
+
+export function getIndividualStudents(
+  accessIds: readonly AccessCredential[],
+): AccessCredential[] {
+  return accessIds.filter((cred) => isIndividualStudentCredential(cred));
+}
+
+export function generateNextIndividualStudentId(
+  accessIds: readonly AccessCredential[],
+): string {
+  const existing = new Set(accessIds.map((c) => normalizeAccessId(c.id)));
+  let num = 1;
+  while (existing.has(`STU-${INDIVIDUAL_INSTITUTE_ID}-${INDIVIDUAL_TEACHER_CODE}-${num}`)) {
+    num += 1;
+  }
+  return `STU-${INDIVIDUAL_INSTITUTE_ID}-${INDIVIDUAL_TEACHER_CODE}-${num}`;
+}
+
 export function getStudentsForTeacher(
   accessIds: readonly AccessCredential[],
   teacherId: string,
@@ -358,6 +399,7 @@ export function getStudentsForTeacher(
 
   return accessIds.filter((cred) => {
     if (cred.role !== 'student') return false;
+    if (isIndividualStudentCredential(cred)) return false;
     if (cred.assignedTeacherId && normalizeAccessId(cred.assignedTeacherId) === parsedTeacher.id) {
       return true;
     }
@@ -843,6 +885,62 @@ export function allocateStudentsToTeacher(
   return {
     accessIds: workingAccessIds,
     institutes: nextInstitutes,
+    receipts,
+  };
+}
+
+export interface AllocateIndividualStudentsInput {
+  count: number;
+  studentPassword?: string;
+  labelPrefix?: string;
+}
+
+export function allocateIndividualStudents(
+  existingAccessIds: readonly AccessCredential[],
+  input: AllocateIndividualStudentsInput,
+): { accessIds: AccessCredential[]; receipts: ProvisionedAccountReceipt[] } | { error: string } {
+  if (!Number.isInteger(input.count) || input.count < 1 || input.count > 50) {
+    return { error: 'Number of individual student IDs must be between 1 and 50.' };
+  }
+  if (input.studentPassword) {
+    const pwErr = validatePasswordStrength(input.studentPassword);
+    if (pwErr) return { error: pwErr };
+  }
+
+  let workingAccessIds = [...existingAccessIds];
+  const receipts: ProvisionedAccountReceipt[] = [];
+  const prefix = input.labelPrefix?.trim();
+
+  for (let i = 0; i < input.count; i++) {
+    const nextId = generateNextIndividualStudentId(workingAccessIds);
+    const parsed = parseAccessId(nextId);
+    const studentNum = parsed?.studentCode ?? String(i + 1);
+    const label = prefix ? `${prefix} ${studentNum}` : `Individual Learner ${studentNum}`;
+    const plainPassword =
+      input.studentPassword && input.studentPassword.length > 0
+        ? input.studentPassword
+        : generateTemporaryPassword(10);
+    const credential: AccessCredential = {
+      id: nextId,
+      role: 'student',
+      instituteId: INDIVIDUAL_INSTITUTE_ID,
+      teacherCode: INDIVIDUAL_TEACHER_CODE,
+      studentCode: studentNum,
+      label,
+      passwordHash: hashPassword(plainPassword, nextId),
+      createdAt: new Date().toISOString(),
+    };
+    workingAccessIds = [...workingAccessIds, credential];
+    receipts.push({
+      id: credential.id,
+      role: 'student',
+      label: credential.label,
+      password: plainPassword,
+    });
+  }
+
+  return {
+    accessIds: workingAccessIds,
     receipts,
   };
 }
