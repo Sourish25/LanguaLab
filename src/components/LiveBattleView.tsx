@@ -1064,7 +1064,7 @@ export function LiveBattleView({
                   : skill === 'writing' || skill === 'speaking'
                     ? 6
                     : skill === 'life-skills'
-                      ? 24
+                      ? 36
                       : bank.filter((q) => q.skill === skill).length;
               return (
                 <button

@@ -66,6 +66,26 @@ function SectionGlyph({ id }: { id: LifeSkillSectionId }) {
           <path d="M12 20L5.2 13.4C3.6 11.8 3.6 9.1 5.2 7.5C6.8 5.9 9.4 5.9 11 7.5L12 8.5L13 7.5C14.6 5.9 17.2 5.9 18.8 7.5C20.4 9.1 20.4 11.8 18.8 13.4L12 20Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
         </svg>
       );
+    case 'compassion':
+      return (
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 14C6 12 8.5 11.5 11 12.5L14 13.5C15.5 14 17 13.5 19.5 11.5L21 13L17.5 17C15.5 18.8 13 19.3 10.5 18.5L4 16.5V14Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+          <path d="M12 9.5L9.6 7.3C8.8 6.5 8.8 5.2 9.6 4.4C10.4 3.6 11.5 3.8 12 4.5C12.5 3.8 13.6 3.6 14.4 4.4C15.2 5.2 15.2 6.5 14.4 7.3L12 9.5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="miter" />
+        </svg>
+      );
+    case 'resilience':
+      return (
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3L19 6V11.5C19 16 15.9 19.5 12 21C8.1 19.5 5 16 5 11.5V6L12 3Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+          <path d="M8.5 12L11 14.5L15.5 9.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+        </svg>
+      );
+    case 'ethics':
+      return (
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 4V20M7 20H17M5 8H19M7 8L4.5 13H9.5L7 8ZM17 8L14.5 13H19.5L17 8Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="miter" strokeLinecap="square" />
+        </svg>
+      );
   }
 }
 
@@ -465,11 +485,11 @@ export function LifeSkillsView({
           <div>
             <h2 id="life-skills-sections-heading">
               {selectedCategory === 'all'
-                ? '3 Categories · 6 Core Sections'
+                ? '3 Categories · 9 Core Sections'
                 : `${LIFE_SKILL_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''} Life Skills`}
             </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Thinking (Problem Solving, Decision Making, Critical Thinking), Feeling (Emotional Awareness), and Collaboration (Leadership Skills, Collaboration).
+              Thinking (Critical and Creative, Problem Solving, Decision Making), Feeling (Emotional Intelligence, Compassion, Resilience), and Collaborating (Leadership, Teamwork, Ethics).
             </p>
           </div>
           <span className="meta-label">
@@ -509,7 +529,7 @@ export function LifeSkillsView({
           <div className="empty-state-box">
             <h3>No Sections Match Search</h3>
             <p className="muted-copy">
-              Clear your search filter in the top bar to view all 6 Life Skills sections.
+              Clear your search filter in the top bar to view all 9 Life Skills sections.
             </p>
           </div>
         ) : (

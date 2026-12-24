@@ -1916,7 +1916,7 @@ export function TeacherStudio({
                       <div>
                         <h3 className="teacher-skill-card-title">Life Skills</h3>
                         <p className="muted-copy" style={{ fontSize: '0.8rem', margin: '2px 0 0' }}>
-                          6 sections: Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration &amp; Emotional Awareness.
+                          9 sections across Thinking, Feeling &amp; Collaborating.
                         </p>
                       </div>
                     </div>

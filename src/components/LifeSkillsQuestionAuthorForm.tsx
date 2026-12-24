@@ -102,7 +102,7 @@ export function LifeSkillsQuestionAuthorForm({
       <div>
         <h2>Add Life Skills Question</h2>
         <p className="muted-copy">
-          Create a scenario-based MCQ inside Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration, or Emotional Awareness.
+          Create a scenario-based MCQ inside Thinking, Feeling, or Collaborating (9 Life Skills sections).
         </p>
       </div>
 

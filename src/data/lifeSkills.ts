@@ -6,7 +6,10 @@ export type LifeSkillSectionId =
   | 'critical-thinking'
   | 'leadership-skills'
   | 'collaboration'
-  | 'emotional-awareness';
+  | 'emotional-awareness'
+  | 'compassion'
+  | 'resilience'
+  | 'ethics';
 
 export interface LifeSkillQuestion {
   id: string;
@@ -170,8 +173,8 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'critical-thinking',
-    label: 'Critical Thinking',
-    tagline: 'Question assumptions and verify claims before accepting them.',
+    label: 'Critical and Creative',
+    tagline: 'Question assumptions, verify claims, and generate fresh options.',
     description: 'Evaluate arguments logically, spot bias or missing evidence, and distinguish facts from opinions.',
     takeaways: [
       'Always ask what evidence supports a claim and what might disprove it.',
@@ -235,7 +238,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'leadership-skills',
-    label: 'Leadership Skills',
+    label: 'Leadership',
     tagline: 'Align people with clarity, ownership, and trust.',
     description: 'Set clear direction, delegate thoughtfully, give constructive feedback, and model accountability.',
     takeaways: [
@@ -300,7 +303,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'collaboration',
-    label: 'Collaboration',
+    label: 'Teamwork',
     tagline: 'Coordinate openly so the team achieves more together.',
     description: 'Communicate progress clearly, share context early, invite diverse perspectives, and honor commitments.',
     takeaways: [
@@ -365,7 +368,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'emotional-awareness',
-    label: 'Emotional Awareness',
+    label: 'Emotional Intelligence',
     tagline: 'Recognize feelings in yourself and others to respond thoughtfully.',
     description: 'Build self-regulation, empathy, and calm communication during stressful or high-stakes moments.',
     takeaways: [
@@ -425,6 +428,201 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
         ],
         correctIndex: 2,
         explanation: 'Owning your impact and listening openly rebuilds psychological safety and strengthens future teamwork.',
+      },
+    ],
+  },
+  {
+    id: 'compassion',
+    label: 'Compassion',
+    tagline: 'Respond to hardship with genuine care and practical kindness.',
+    description: 'Notice when others are struggling, listen without judgment, and offer respectful support that preserves dignity.',
+    takeaways: [
+      'Compassion combines understanding someone else’s struggle with taking a helpful, realistic action.',
+      'Ask what kind of help someone actually wants instead of assuming or rescuing them.',
+      'Keep caring boundaries sustainable so you can support others consistently without burning out.',
+    ],
+    questions: [
+      {
+        id: 'cp-1',
+        scenario: 'A classmate quietly misses two group meetings while dealing with a family emergency at home.',
+        prompt: 'Which response best demonstrates compassion and teamwork?',
+        options: [
+          'Report them immediately without checking whether they are safe.',
+          'Post a frustrated message in the group chat asking everyone to judge them.',
+          'Check in privately, ask what support they need right now, and coordinate a fair interim plan.',
+          'Ignore their absence completely and hope they finish everything alone.',
+        ],
+        correctIndex: 2,
+        explanation: 'A private, empathetic check-in honors dignity while still keeping the team project moving fairly.',
+      },
+      {
+        id: 'cp-2',
+        scenario: 'A junior student feels embarrassed after mispronouncing a technical word during a seminar.',
+        prompt: 'What is the most compassionate follow-up?',
+        options: [
+          'Joke about the mistake later so everyone laughs it off.',
+          'Interrupt publicly to repeat the word three times slowly.',
+          'Normalize learning by sharing a supportive word privately and reinforcing their strong main point.',
+          'Tell them never to volunteer for speaking roles again.',
+        ],
+        correctIndex: 2,
+        explanation: 'Kindness protects psychological safety and encourages continued growth rather than silence.',
+      },
+      {
+        id: 'cp-3',
+        scenario: 'You want to help a stressed friend prepare for finals, but you also have your own exam tomorrow.',
+        prompt: 'How do you practice compassion with healthy boundaries?',
+        options: [
+          'Stay up all night doing their notes and fail your own exam.',
+          'Promise to review one focused topic together for 30 minutes and share your clean summary.',
+          'Cut off all communication until next month without explanation.',
+          'Tell them their stress is exaggerated and walk away.',
+        ],
+        correctIndex: 1,
+        explanation: 'Realistic, specific support helps your friend meaningfully without sacrificing your own responsibilities.',
+      },
+      {
+        id: 'cp-4',
+        scenario: 'During a community drive, volunteers realize some visitors feel uncomfortable accepting help openly.',
+        prompt: 'What shows compassionate design?',
+        options: [
+          'Take photos of every recipient to post online for praise.',
+          'Arrange discreet pick-up stations and let participants choose items privately.',
+          'Announce each person’s needs loudly at the front gate.',
+          'Stop offering help to anyone who hesitates.',
+        ],
+        correctIndex: 1,
+        explanation: 'Compassion protects dignity and agency so support feels welcoming rather than exposing.',
+      },
+    ],
+  },
+  {
+    id: 'resilience',
+    label: 'Resilience',
+    tagline: 'Recover steadily from setbacks and adapt under pressure.',
+    description: 'Stay grounded during failures, separate identity from outcomes, and turn hard feedback into durable habits.',
+    takeaways: [
+      'A setback marks one moment in progress, never your permanent ability.',
+      'Focus energy on the next controllable step instead of replaying blame.',
+      'Build recovery routines (sleep, reflection, small wins) before high-stress weeks hit.',
+    ],
+    questions: [
+      {
+        id: 'rs-1',
+        scenario: 'Your carefully prepared pitch is rejected during a competition final.',
+        prompt: 'Which response reflects real resilience?',
+        options: [
+          'Decide you are bad at public speaking and never compete again.',
+          'Dismiss the judges as unfair without reading a single comment.',
+          'Take a brief break to reset, extract two specific lessons from the feedback, and iterate for the next round.',
+          'Delete the project files so you never have to see them again.',
+        ],
+        correctIndex: 2,
+        explanation: 'Resilient learners process disappointment honestly, then convert concrete feedback into smarter next attempts.',
+      },
+      {
+        id: 'rs-2',
+        scenario: 'Halfway through a busy exam week, you realize you cannot finish every optional reading.',
+        prompt: 'What shows adaptable composure?',
+        options: [
+          'Panic and switch randomly between five chapters without retaining anything.',
+          'Prioritize the highest-impact core concepts, complete them calmly, and protect at least basic sleep.',
+          'Give up on studying completely because the plan is no longer perfect.',
+          'Spend two hours complaining online about the syllabus.',
+        ],
+        correctIndex: 1,
+        explanation: 'Adapting plans under constraint prevents burnout and maximizes real performance on what matters most.',
+      },
+      {
+        id: 'rs-3',
+        scenario: 'A mentor gives blunt feedback on a draft report you spent ten hours writing.',
+        prompt: 'How do you respond resiliently?',
+        options: [
+          'Treat the critique as an attack on your worth as a student.',
+          'Separate your effort from the revision list and ask one clarifying question to improve the weakest section.',
+          'Submit the unedited draft anyway to prove a point.',
+          'Stop writing long assignments entirely.',
+        ],
+        correctIndex: 1,
+        explanation: 'Resilience keeps self-respect steady while using direct critique to raise craft quality.',
+      },
+      {
+        id: 'rs-4',
+        scenario: 'After losing a crucial match or debate, your teammates fall quiet and discouraged.',
+        prompt: 'What helps rebuild group resilience?',
+        options: [
+          'Publicly rank teammates from best to worst.',
+          'Acknowledge the disappointment honestly, recognize one effort that improved, and set one achievable goal for next week.',
+          'Pretend the loss never happened and ignore the emotions in the room.',
+          'Quit the team immediately to avoid feeling disappointed again.',
+        ],
+        correctIndex: 1,
+        explanation: 'Balanced reflection restores momentum and keeps teams learning together after tough losses.',
+      },
+    ],
+  },
+  {
+    id: 'ethics',
+    label: 'Ethics',
+    tagline: 'Act with integrity, fairness, and honesty when shortcuts tempt you.',
+    description: 'Honor commitments, credit others properly, protect privacy, and make principled choices even when nobody is watching.',
+    takeaways: [
+      'Integrity means keeping the same standard of honesty when unsupervised.',
+      'Always credit original sources, ideas, and teammate contributions transparently.',
+      'Speak up early and respectfully when a rule or choice could cause unfair harm.',
+    ],
+    questions: [
+      {
+        id: 'et-1',
+        scenario: 'A friend offers to send you leaked answers for tomorrow’s graded quiz.',
+        prompt: 'Which choice aligns with personal and academic ethics?',
+        options: [
+          'Use them secretly since nobody will likely notice.',
+          'Forward the file to the whole class so everyone stays equal.',
+          'Decline firmly, protect your own integrity, and focus on preparing honestly.',
+          'Keep the file just in case the first question feels hard.',
+        ],
+        correctIndex: 2,
+        explanation: 'Ethical integrity rests on earning results honestly even when shortcuts appear low-risk.',
+      },
+      {
+        id: 'et-2',
+        scenario: 'Your team report includes an idea originally proposed by a quieter teammate who could not attend the final presentation.',
+        prompt: 'What is the ethical action?',
+        options: [
+          'Present the idea as your own since you delivered the slide.',
+          'Credit the teammate clearly by name when presenting that contribution.',
+          'Remove the idea so you do not have to mention them.',
+          'Claim the idea came from an anonymous internet post.',
+        ],
+        correctIndex: 1,
+        explanation: 'Giving fair credit builds trust and upholds honesty in collaborative work.',
+      },
+      {
+        id: 'et-3',
+        scenario: 'You accidentally discover a classmate’s private draft grades left open on a shared lab computer.',
+        prompt: 'How should you handle the situation?',
+        options: [
+          'Take a photo to compare with friends later.',
+          'Close the tab immediately without reading further and remind the classmate or lab staff privately if needed.',
+          'Post the score in a study chat as motivation.',
+          'Browse the rest of their folders out of curiosity.',
+        ],
+        correctIndex: 1,
+        explanation: 'Respecting digital privacy protects trust and dignity even after an accidental exposure.',
+      },
+      {
+        id: 'et-4',
+        scenario: 'While summarizing research articles for an assignment, you are tempted to invent one missing statistic to make your argument sound stronger.',
+        prompt: 'Why should you refuse?',
+        options: [
+          'Fabricated data breaks honesty and misleads readers; state the real gap transparently instead.',
+          'Statistics are only checked in math classes.',
+          'Inventing numbers is fine if the conclusion sounds right.',
+          'Readers rarely care whether sources are accurate.',
+        ],
+        correctIndex: 0,
+        explanation: 'Ethical communication reports evidence faithfully and acknowledges limitations openly.',
       },
     ],
   },
@@ -496,20 +694,20 @@ export const LIFE_SKILL_CATEGORIES: readonly LifeSkillCategoryMeta[] = [
   {
     id: 'thinking',
     label: 'Thinking',
-    tagline: 'Analyze problems, weigh trade-offs, and evaluate evidence clearly.',
-    sectionIds: ['problem-solving', 'decision-making', 'critical-thinking'],
+    tagline: 'Think critically and creatively to solve problems and decide well.',
+    sectionIds: ['critical-thinking', 'problem-solving', 'decision-making'],
   },
   {
     id: 'feeling',
     label: 'Feeling',
-    tagline: 'Recognize emotions, build empathy, and respond with composure.',
-    sectionIds: ['emotional-awareness'],
+    tagline: 'Build emotional intelligence, compassion, and steady resilience.',
+    sectionIds: ['emotional-awareness', 'compassion', 'resilience'],
   },
   {
     id: 'collaboration',
-    label: 'Collaboration',
-    tagline: 'Lead initiatives, align teammates, and work toward shared goals.',
-    sectionIds: ['leadership-skills', 'collaboration'],
+    label: 'Collaborating',
+    tagline: 'Practice leadership, teamwork, and everyday ethics together.',
+    sectionIds: ['leadership-skills', 'collaboration', 'ethics'],
   },
 ];
 
@@ -525,7 +723,9 @@ export function getLifeSkillSectionsByCategory(
 ): readonly LifeSkillSection[] {
   const cat = LIFE_SKILL_CATEGORIES.find((c) => c.id === categoryId);
   if (!cat) return [];
-  return LIFE_SKILL_SECTIONS.filter((sec) => cat.sectionIds.includes(sec.id));
+  return cat.sectionIds
+    .map((id) => LIFE_SKILL_SECTIONS.find((sec) => sec.id === id))
+    .filter((sec): sec is LifeSkillSection => Boolean(sec));
 }
 
 export function computeLifeSkillCategorySummary(

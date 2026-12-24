@@ -26,38 +26,44 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     window.localStorage.clear();
   });
 
-  it('defines all 6 Life Skills sections with corrected spellings', () => {
+  it('defines all 9 Life Skills sections with exact requested labels', () => {
     expect(LIFE_SKILL_SECTIONS.map((s) => s.label)).toEqual([
       'Problem Solving',
       'Decision Making',
-      'Critical Thinking',
-      'Leadership Skills',
-      'Collaboration',
-      'Emotional Awareness',
+      'Critical and Creative',
+      'Leadership',
+      'Teamwork',
+      'Emotional Intelligence',
+      'Compassion',
+      'Resilience',
+      'Ethics',
     ]);
   });
 
-  it('groups all 6 Life Skills into Thinking, Feeling, and Collaboration with no overlap', () => {
+  it('groups all 9 Life Skills into Thinking, Feeling, and Collaborating (3 each) with no overlap', () => {
     expect(LIFE_SKILL_CATEGORIES.map((c) => c.label)).toEqual([
       'Thinking',
       'Feeling',
-      'Collaboration',
+      'Collaborating',
     ]);
     expect(getLifeSkillSectionsByCategory('thinking').map((s) => s.label)).toEqual([
+      'Critical and Creative',
       'Problem Solving',
       'Decision Making',
-      'Critical Thinking',
     ]);
     expect(getLifeSkillSectionsByCategory('feeling').map((s) => s.label)).toEqual([
-      'Emotional Awareness',
+      'Emotional Intelligence',
+      'Compassion',
+      'Resilience',
     ]);
     expect(getLifeSkillSectionsByCategory('collaboration').map((s) => s.label)).toEqual([
-      'Leadership Skills',
-      'Collaboration',
+      'Leadership',
+      'Teamwork',
+      'Ethics',
     ]);
   });
 
-  it('shows English Communication Skills (6) above a separate Life Skills section with Thinking, Feeling, and Collaboration cards', async () => {
+  it('shows English Communication Skills (6) next to Life Skills with Thinking, Feeling, and Collaborating cards', async () => {
     const user = userEvent.setup();
     let opened = false;
     let pickedCategory: string | null = null;
@@ -82,7 +88,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Thinking' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Feeling' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Collaboration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Collaborating' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Open Thinking/i }));
     expect(pickedCategory).toBe('thinking');
@@ -102,18 +108,21 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       />,
     );
 
+    expect(screen.getByRole('heading', { name: 'Critical and Creative' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Problem Solving' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Decision Making' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Emotional Awareness' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Emotional Intelligence' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Feeling \(1\)/i }));
-    expect(screen.getByRole('heading', { name: 'Emotional Awareness' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Feeling \(3\)/i }));
+    expect(screen.getByRole('heading', { name: 'Emotional Intelligence' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Compassion' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Resilience' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Problem Solving' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Collaboration \(2\)/i }));
-    expect(screen.getByRole('heading', { name: 'Leadership Skills' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Collaboration' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Collaborating \(3\)/i }));
+    expect(screen.getByRole('heading', { name: 'Leadership' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Teamwork' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Ethics' })).toBeInTheDocument();
   });
 
   it('completes a Life Skills scenario quiz and shows review only after finishing', async () => {
@@ -127,12 +136,15 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     );
 
     for (const label of [
+      'Critical and Creative',
       'Problem Solving',
       'Decision Making',
-      'Critical Thinking',
-      'Leadership Skills',
-      'Collaboration',
-      'Emotional Awareness',
+      'Emotional Intelligence',
+      'Compassion',
+      'Resilience',
+      'Leadership',
+      'Teamwork',
+      'Ethics',
     ]) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }

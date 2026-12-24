@@ -471,11 +471,11 @@ export function HomeDashboard({
             <div>
               <h2 id="life-skills-heading">Life Skills</h2>
               <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                {lifeSkillsSummary.percent}% complete ({lifeSkillsSummary.completedSections}/{lifeSkillsSummary.totalSections} sections) across Thinking, Feeling, and Collaboration.
+                {lifeSkillsSummary.percent}% complete ({lifeSkillsSummary.completedSections}/{lifeSkillsSummary.totalSections} sections) across Thinking, Feeling, and Collaborating.
               </p>
             </div>
             <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
-              <span className="meta-label">3 Categories · 6 Sections</span>
+              <span className="meta-label">3 Categories · 9 Sections</span>
               {onOpenLifeSkills && (
                 <button
                   type="button"
@@ -495,7 +495,7 @@ export function HomeDashboard({
             <div className="empty-state-box">
               <h3>No Life Skills Categories Match Search</h3>
               <p className="muted-copy">
-                Clear your search filter in the top bar to view Thinking, Feeling, and Collaboration.
+                Clear your search filter in the top bar to view Thinking, Feeling, and Collaborating.
               </p>
             </div>
           ) : (
