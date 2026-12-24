@@ -16,7 +16,11 @@ import type {
   TopicMaterial,
   WritingSubmission,
 } from '../types/domain';
-import { SkillIcon } from './Icons';
+import {
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
+} from '../data/lifeSkills';
+import { LifeSkillCategoryIcon, SkillIcon } from './Icons';
 
 interface MistakesViewProps {
   mistakes: MistakeRecord[];
@@ -229,70 +233,126 @@ export function MistakesView({
         </div>
       </div>
 
-      <section className="panel-card scroll-reveal" aria-label="All 6 skills in Mistakes">
-        <div className="section-header-row" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2>All 6 Skills</h2>
-            <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-              Select any skill to inspect its mistakes, current level, and level completion progress.
-            </p>
+      <div className="home-skills-split" aria-label="All 6 English skills and 3 Life Skills categories in Mistakes">
+        <section className="panel-card stack-md scroll-reveal" aria-label="All 6 skills in Mistakes">
+          <div className="section-header-row" style={{ marginBottom: '4px' }}>
+            <div>
+              <h2>English Communication Skills</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Select any skill to inspect its pending and cleared mistakes.
+              </p>
+            </div>
+            <span className="meta-label">6 Skills</span>
           </div>
-        </div>
-        <div className="student-skill-cards-grid">
-          {sixSkillCards.map((card) => {
-            const skillIssueCount =
-              card.skill === 'writing'
-                ? writingIssues.length
-                : card.skill === 'speaking'
-                  ? speakingIssues.length
-                  : mistakes.filter((m) => m.skill === card.skill && m.status === 'unresolved').length;
-            const isSelected = skillFilter === card.skill;
-            return (
-              <button
-                key={card.skill}
-                type="button"
-                className={`student-skill-mini-card ${isSelected ? 'is-active' : ''}`}
-                aria-pressed={isSelected}
-                style={{
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  border: isSelected ? '2px solid var(--accent-lime)' : '1px solid var(--border-subtle)',
-                  background: isSelected ? 'var(--accent-lime-soft)' : 'var(--bg-card-hover)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-                onClick={() => {
-                  playSound('click');
-                  setSkillFilter((prev) => (prev === card.skill ? 'all' : card.skill));
-                }}
-              >
-                <div className="row-between" style={{ gap: '6px' }}>
-                  <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
-                    <SkillIcon skill={card.skill} size={15} />
-                    <strong style={{ fontSize: '0.92rem' }}>{card.label}</strong>
-                  </span>
-                  <span className="status-tag status-tag-neutral">
-                    Level {card.level}/{card.maxLevel}
-                  </span>
-                </div>
-                <div className="row-between" style={{ fontSize: '0.8rem' }}>
-                  <span className="muted-copy">Level {card.level}: {card.levelCompletionPercent}%</span>
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontWeight: 700,
-                      color: skillIssueCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)',
-                    }}
-                  >
-                    {skillIssueCount} {skillIssueCount === 1 ? 'issue' : 'issues'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+          <div className="skills-grid skills-grid-pairs">
+            {sixSkillCards.map((card) => {
+              const pendingCount =
+                card.skill === 'writing'
+                  ? writingIssues.length
+                  : card.skill === 'speaking'
+                    ? speakingIssues.length
+                    : mistakes.filter((m) => m.skill === card.skill && m.status === 'unresolved').length;
+              const skillClearedCount =
+                card.skill === 'writing' || card.skill === 'speaking'
+                  ? 0
+                  : mistakes.filter((m) => m.skill === card.skill && m.status === 'cleared').length;
+              const isSelected = skillFilter === card.skill;
+              return (
+                <button
+                  key={card.skill}
+                  type="button"
+                  className={`skill-card ${isSelected ? 'is-selected' : ''}`}
+                  aria-pressed={isSelected}
+                  style={{
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    border: isSelected ? '2px solid var(--accent-lime)' : '1px solid var(--border-subtle)',
+                    background: isSelected ? 'var(--accent-lime-soft)' : 'var(--bg-card-hover)',
+                  }}
+                  onClick={() => {
+                    playSound('click');
+                    setSkillFilter((prev) => (prev === card.skill ? 'all' : card.skill));
+                  }}
+                >
+                  <div className="skill-card-head">
+                    <div className="skill-identity">
+                      <div className="skill-icon-box">
+                        <SkillIcon skill={card.skill} size={18} />
+                      </div>
+                      <div>
+                        <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                          <strong style={{ fontSize: '1.02rem' }}>{card.label}</strong>
+                          <span className="status-tag status-tag-neutral">
+                            Level {card.level}/{card.maxLevel}
+                          </span>
+                        </div>
+                        <span className="skill-format-tag">Level {card.level}: {card.levelCompletionPercent}%</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="row-wrap" style={{ gap: '8px', marginTop: 'auto' }}>
+                    <span
+                      className={`status-tag ${pendingCount > 0 ? 'status-tag-blocked' : 'status-tag-neutral'}`}
+                    >
+                      Pending: {pendingCount}
+                    </span>
+                    <span
+                      className={`status-tag ${skillClearedCount > 0 ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                    >
+                      Cleared: {skillClearedCount}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="panel-card stack-md scroll-reveal" aria-label="Life Skills categories in Mistakes">
+          <div className="section-header-row" style={{ marginBottom: '4px' }}>
+            <div>
+              <h2>Life Skills</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Pending and cleared status across Thinking, Feeling, and Collaborating.
+              </p>
+            </div>
+          </div>
+          <div className="home-life-skills-stack">
+            {LIFE_SKILL_CATEGORIES.map((cat) => {
+              const catSections = getLifeSkillSectionsByCategory(cat.id);
+              const catPending = 0;
+              const catCleared = 0;
+              return (
+                <article key={cat.id} className="skill-card">
+                  <div className="skill-card-head">
+                    <div className="skill-identity">
+                      <div className="skill-icon-box">
+                        <LifeSkillCategoryIcon category={cat.id} size={18} />
+                      </div>
+                      <div>
+                        <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                          <strong style={{ fontSize: '1.02rem' }}>{cat.label}</strong>
+                          <span className="status-tag status-tag-neutral">
+                            {catSections.length} Sections
+                          </span>
+                        </div>
+                        <span className="skill-format-tag">Life Skills Category</span>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="muted-copy" style={{ fontSize: '0.82rem', margin: 0 }}>
+                    {catSections.map((s) => s.label).join(' · ')}
+                  </p>
+                  <div className="row-wrap" style={{ gap: '8px', marginTop: 'auto' }}>
+                    <span className="status-tag status-tag-neutral">Pending: {catPending}</span>
+                    <span className="status-tag status-tag-neutral">Cleared: {catCleared}</span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </div>
 
       <div role="search">
         <div className="filter-toolbar" aria-label="Filter mistakes">
