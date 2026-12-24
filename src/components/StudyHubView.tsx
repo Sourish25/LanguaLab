@@ -1,10 +1,21 @@
 import { useMemo, useState } from 'react';
-import { LIFE_SKILL_SECTIONS } from '../data/lifeSkills';
+import {
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
+  LIFE_SKILL_SECTIONS,
+  type LifeSkillCategoryId,
+} from '../data/lifeSkills';
 import { getSkillSections } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import type { AllSkill } from '../types/domain';
 import { GrammarStudyGuideView } from './GrammarStudyGuideView';
-import { ArrowLeftIcon, LifeSkillsIcon, SkillIcon, StudyIcon } from './Icons';
+import {
+  ArrowLeftIcon,
+  LifeSkillCategoryIcon,
+  LifeSkillsIcon,
+  SkillIcon,
+  StudyIcon,
+} from './Icons';
 
 type StudySkillId = AllSkill | 'life-skills';
 
@@ -22,21 +33,22 @@ export interface StudyHubViewProps {
 
 export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewProps) {
   const [selectedSkillId, setSelectedSkillId] = useState<StudySkillId | null>(null);
+  const [selectedLifeCategory, setSelectedLifeCategory] = useState<LifeSkillCategoryId | null>(null);
   const [selectedSection, setSelectedSection] = useState<string | null>(null);
 
   const skills: StudySkillMeta[] = useMemo(
     () => [
       {
-        id: 'grammar',
-        label: 'Grammar',
-        tagline: 'Sentence rules, tense precision, and syntax guides.',
-        sections: getSkillSections('grammar'),
-      },
-      {
         id: 'vocabulary',
         label: 'Vocabulary',
         tagline: 'Word roots, synonyms, antonyms, and technical lexis.',
         sections: getSkillSections('vocabulary'),
+      },
+      {
+        id: 'grammar',
+        label: 'Grammar',
+        tagline: 'Sentence rules, tense precision, and syntax guides.',
+        sections: getSkillSections('grammar'),
       },
       {
         id: 'listening',
@@ -52,6 +64,12 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
         ],
       },
       {
+        id: 'speaking',
+        label: 'Speaking',
+        tagline: 'Pronunciation, fluency, dialogues, debates, and group discussions.',
+        sections: getSkillSections('speaking'),
+      },
+      {
         id: 'reading',
         label: 'Reading',
         tagline: 'Passage analysis, case studies, essays, and news reading.',
@@ -64,29 +82,40 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
         sections: getSkillSections('writing'),
       },
       {
-        id: 'speaking',
-        label: 'Speaking',
-        tagline: 'Pronunciation, fluency, dialogues, debates, and group discussions.',
-        sections: getSkillSections('speaking'),
-      },
-      {
         id: 'life-skills',
         label: 'Life Skills',
-        tagline: 'Frameworks for problem solving, decisions, leadership, and empathy.',
-        sections: LIFE_SKILL_SECTIONS.map((s) => s.label),
+        tagline: 'Frameworks across Thinking, Feeling, and Collaborating.',
+        sections: selectedLifeCategory
+          ? getLifeSkillSectionsByCategory(selectedLifeCategory).map((s) => s.label)
+          : LIFE_SKILL_SECTIONS.map((s) => s.label),
       },
     ],
-    [],
+    [selectedLifeCategory],
+  );
+
+  const englishSkills = useMemo(
+    () => skills.filter((sk) => sk.id !== 'life-skills'),
+    [skills],
   );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleSkills = useMemo(() => {
-    if (!normalizedQuery) return skills;
-    return skills.filter((sk) => {
+  const visibleEnglishSkills = useMemo(() => {
+    if (!normalizedQuery) return englishSkills;
+    return englishSkills.filter((sk) => {
       const hay = `${sk.label} ${sk.tagline} ${sk.sections.join(' ')}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
-  }, [skills, normalizedQuery]);
+  }, [englishSkills, normalizedQuery]);
+
+  const visibleLifeCategories = useMemo(() => {
+    if (!normalizedQuery) return LIFE_SKILL_CATEGORIES;
+    return LIFE_SKILL_CATEGORIES.filter((cat) => {
+      const secs = getLifeSkillSectionsByCategory(cat.id)
+        .map((s) => `${s.label} ${s.description}`)
+        .join(' ');
+      return `life skills ${cat.label} ${cat.tagline} ${secs}`.toLowerCase().includes(normalizedQuery);
+    });
+  }, [normalizedQuery]);
 
   const activeSkill = selectedSkillId
     ? skills.find((s) => s.id === selectedSkillId) ?? null
@@ -288,67 +317,134 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
         </button>
       </div>
 
-      <section className="panel-card stack-md" aria-labelledby="study-skills-heading">
-        <div className="section-header-row" style={{ marginBottom: '4px' }}>
-          <div>
-            <h2 id="study-skills-heading">All 7 Skills</h2>
-            <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Select any skill below to view its upcoming theory and resource sections.
-            </p>
+      <div className="home-skills-split">
+        <section className="panel-card stack-md" aria-labelledby="study-english-heading">
+          <div className="section-header-row" style={{ marginBottom: '4px' }}>
+            <div>
+              <h2 id="study-english-heading">English Communication Skills</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Select any skill below to view theory guides and resource sections.
+              </p>
+            </div>
+            <span className="meta-label">
+              {visibleEnglishSkills.length} {visibleEnglishSkills.length === 1 ? 'Skill' : 'Skills'}
+            </span>
           </div>
-          <span className="meta-label">
-            {visibleSkills.length} {visibleSkills.length === 1 ? 'Skill' : 'Skills'}
-          </span>
-        </div>
 
-        {visibleSkills.length === 0 ? (
-          <div className="empty-state-box">
-            <h3>No Skills Match Search</h3>
-            <p className="muted-copy">Clear your search filter to view all 7 skills.</p>
-          </div>
-        ) : (
-          <div className="skills-grid">
-            {visibleSkills.map((sk) => (
-              <article key={sk.id} className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">{renderIcon(sk.id)}</div>
-                    <div>
-                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>{sk.label}</h3>
-                      <span className="skill-format-tag">
-                        {sk.sections.length} Sections
-                      </span>
+          {visibleEnglishSkills.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No English Skills Match Search</h3>
+              <p className="muted-copy">Clear your search filter to view all 6 English communication skills.</p>
+            </div>
+          ) : (
+            <div className="skills-grid skills-grid-pairs">
+              {visibleEnglishSkills.map((sk) => (
+                <article key={sk.id} className="skill-card">
+                  <div className="skill-card-head">
+                    <div className="skill-identity">
+                      <div className="skill-icon-box">{renderIcon(sk.id)}</div>
+                      <div>
+                        <h3 style={{ fontSize: '1.06rem', margin: 0 }}>{sk.label}</h3>
+                        <span className="skill-format-tag">
+                          {sk.sections.length} Sections
+                        </span>
+                      </div>
                     </div>
+                    <span
+                      className={`status-tag ${sk.id === 'grammar' ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                    >
+                      {sk.id === 'grammar' ? '6 Guides Ready' : 'Coming Soon'}
+                    </span>
                   </div>
-                  <span
-                    className={`status-tag ${sk.id === 'grammar' ? 'status-tag-passed' : 'status-tag-neutral'}`}
-                  >
-                    {sk.id === 'grammar' ? '6 Guides Ready' : 'Coming Soon'}
-                  </span>
-                </div>
 
-                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0, lineHeight: 1.5 }}>
-                  {sk.tagline}
-                </p>
+                  <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0, lineHeight: 1.5 }}>
+                    {sk.tagline}
+                  </p>
 
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      setSelectedSection(null);
-                      setSelectedSkillId(sk.id);
-                    }}
-                  >
-                    Open {sk.label} Resources
-                  </button>
-                </div>
-              </article>
-            ))}
+                  <div style={{ marginTop: 'auto' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        playSound('click');
+                        setSelectedLifeCategory(null);
+                        setSelectedSection(null);
+                        setSelectedSkillId(sk.id);
+                      }}
+                    >
+                      Open {sk.label} Resources
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="panel-card stack-md" aria-labelledby="study-life-heading">
+          <div className="section-header-row" style={{ marginBottom: '4px' }}>
+            <div>
+              <h2 id="study-life-heading">Life Skills</h2>
+              <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                Theory and notes across Thinking, Feeling, and Collaborating.
+              </p>
+            </div>
           </div>
-        )}
-      </section>
+
+          {visibleLifeCategories.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>No Life Skills Match Search</h3>
+              <p className="muted-copy">Clear your search filter to view Thinking, Feeling, and Collaborating.</p>
+            </div>
+          ) : (
+            <div className="home-life-skills-stack">
+              {visibleLifeCategories.map((cat) => {
+                const catSections = getLifeSkillSectionsByCategory(cat.id);
+                return (
+                  <article key={cat.id} className="skill-card">
+                    <div className="skill-card-head">
+                      <div className="skill-identity">
+                        <div className="skill-icon-box">
+                          <LifeSkillCategoryIcon category={cat.id} size={18} />
+                        </div>
+                        <div>
+                          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                            <h3 style={{ fontSize: '1.06rem', margin: 0 }}>{cat.label}</h3>
+                            <span className="status-tag status-tag-neutral">
+                              {catSections.length} Sections
+                            </span>
+                          </div>
+                          <span className="skill-format-tag">Life Skills Category</span>
+                        </div>
+                      </div>
+                      <span className="status-tag status-tag-neutral">Coming Soon</span>
+                    </div>
+
+                    <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                      {catSections.map((s) => s.label).join(' · ')}
+                    </p>
+
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          playSound('click');
+                          setSelectedSection(null);
+                          setSelectedLifeCategory(cat.id);
+                          setSelectedSkillId('life-skills');
+                        }}
+                      >
+                        Open {cat.label} Resources
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
