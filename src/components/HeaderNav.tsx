@@ -23,9 +23,11 @@ export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
   teacherTab?: TeacherTab;
+  adminTab?: 'provisioning' | 'author' | 'bank';
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
+  adminBankCount?: number;
   teacherStudentCount?: number;
   adminInstituteCount?: number;
   studentLeaderboardRank?: 1 | 2 | 3 | null;
@@ -36,6 +38,7 @@ export interface HeaderNavProps {
   onSearchChange: (query: string) => void;
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
+  onSelectAdminTab?: (tab: 'provisioning' | 'author' | 'bank') => void;
   onOpenReminders: () => void;
   onOpenProfile?: () => void;
   onExitTest: () => void;
@@ -53,9 +56,11 @@ export function HeaderNav({
   session,
   studentTab,
   teacherTab = 'home',
+  adminTab = 'provisioning',
   unresolvedMistakeCount,
   reminderCount,
   teacherBankCount,
+  adminBankCount = 0,
   teacherStudentCount,
   studentLeaderboardRank = null,
   isTesting,
@@ -65,6 +70,7 @@ export function HeaderNav({
   onSearchChange,
   onSelectStudentTab,
   onSelectTeacherTab,
+  onSelectAdminTab,
   onOpenReminders,
   onOpenProfile,
   onExitTest,
@@ -313,10 +319,50 @@ export function HeaderNav({
                   </button>
                 </nav>
               ) : (
-                <div className="testing-session-pill" aria-label="Active workspace">
-                  <ClassroomIcon size={16} />
-                  <span>Startup Admin</span>
-                </div>
+                <nav className="nav-tabs" aria-label="Admin workspace">
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={adminTab === 'provisioning' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectAdminTab?.('provisioning');
+                    }}
+                  >
+                    <ClassroomIcon size={16} />
+                    <span>Provisioning</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={adminTab === 'author' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectAdminTab?.('author');
+                    }}
+                  >
+                    <EditIcon size={16} />
+                    <span>Set Questions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={adminTab === 'bank' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectAdminTab?.('bank');
+                    }}
+                  >
+                    <BankIcon size={16} />
+                    <span>Question Bank</span>
+                    <span
+                      className="count-chip count-chip-neutral"
+                      aria-label={`${adminBankCount} default CLSL questions in bank`}
+                    >
+                      {adminBankCount}
+                    </span>
+                  </button>
+                </nav>
               )}
 
               <div className={`search-pill-wrap ${searchOpen ? 'is-open' : ''}`}>

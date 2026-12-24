@@ -9,6 +9,8 @@ export interface WordOfTheDayEntry {
   syllables: string;
   syllableCount: number;
   example: string;
+  sentences?: string[];
+  application?: string;
 }
 
 export const WORD_OF_THE_DAY_PART_1: readonly WordOfTheDayEntry[] = [

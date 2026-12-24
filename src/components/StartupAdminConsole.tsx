@@ -25,6 +25,8 @@ import { TeacherStudio } from './TeacherStudio';
 export interface StartupAdminConsoleProps {
   state: LanguaLabState;
   session: UserSession;
+  activeTab?: 'provisioning' | 'author' | 'bank';
+  onChangeTab?: (tab: 'provisioning' | 'author' | 'bank') => void;
   searchQuery?: string;
   onAddQuestions?: (questions: Question[]) => void;
   onUpdateQuestion?: (question: Question) => void;
@@ -67,6 +69,8 @@ export interface StartupAdminConsoleProps {
 export function StartupAdminConsole({
   state,
   session,
+  activeTab,
+  onChangeTab,
   searchQuery = '',
   onAddQuestions,
   onUpdateQuestion,
@@ -127,7 +131,12 @@ export function StartupAdminConsole({
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [adminTab, setAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
+  const [localAdminTab, setLocalAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
+  const adminTab = activeTab ?? localAdminTab;
+  const setAdminTab = (next: 'provisioning' | 'author' | 'bank') => {
+    setLocalAdminTab(next);
+    onChangeTab?.(next);
+  };
   const [directoryNotice, setDirectoryNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const normalizedSessionId = normalizeAccessId(session.accessId ?? '');

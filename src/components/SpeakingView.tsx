@@ -1235,14 +1235,20 @@ export function SpeakingView({
     'speechSynthesis' in window &&
     typeof SpeechSynthesisUtterance !== 'undefined';
 
-  const speakingAnalytics = useMemo(
-    () =>
-      computeSpeakingAnalytics({
-        speakingParagraphs: paragraphs,
-        speakingAttempts: attempts,
-      } as Parameters<typeof computeSpeakingAnalytics>[0]),
-    [paragraphs, attempts],
-  );
+  const speakingAnalytics = useMemo(() => {
+    const scopedParagraphs =
+      selectedSection && selectedSection !== 'All'
+        ? paragraphs.filter((p) => getSpeakingSection(p) === selectedSection)
+        : paragraphs;
+    const scopedAttempts =
+      selectedSection && selectedSection !== 'All'
+        ? attempts.filter((a) => getSpeakingSection(a) === selectedSection)
+        : attempts;
+    return computeSpeakingAnalytics({
+      speakingParagraphs: scopedParagraphs,
+      speakingAttempts: scopedAttempts,
+    } as Parameters<typeof computeSpeakingAnalytics>[0]);
+  }, [paragraphs, attempts, selectedSection]);
 
   const overviewStats = useMemo(() => {
     const pronVals = attempts
@@ -1389,42 +1395,6 @@ export function SpeakingView({
 
       {!isPracticing ? (
         <>
-          <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
-            <div className="section-header-row" style={{ marginBottom: '12px' }}>
-              <div>
-                <h2 id="speaking-progress-heading">Skill Progression</h2>
-                <p className="muted-copy">
-                  {speakingAnalytics.completedParagraphs} of {speakingAnalytics.totalParagraphs} read-aloud
-                  passage{speakingAnalytics.totalParagraphs === 1 ? '' : 's'} practiced ·{' '}
-                  {speakingAnalytics.reviewedSessions} teacher reviewed
-                </p>
-              </div>
-              <div className="row-wrap">
-                {deadlineDueDate && speakingAnalytics.completionPercent < 100 && (() => {
-                  const label = formatDueDateLabel(deadlineDueDate);
-                  if (!label) return null;
-                  const overdue = isDueDateOverdue(deadlineDueDate);
-                  return (
-                    <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
-                      Due: {label}
-                      {overdue ? ' (Overdue)' : ''}
-                    </span>
-                  );
-                })()}
-                <span className="bento-total-readout">
-                  <strong>Level {speakingAnalytics.level}/{speakingAnalytics.maxLevel}: {speakingAnalytics.levelCompletedCount}/{speakingAnalytics.levelTotalCount}</strong> ({speakingAnalytics.levelCompletionPercent}%) · Overall {speakingAnalytics.completedParagraphs}/{speakingAnalytics.totalParagraphs}
-                </span>
-              </div>
-            </div>
-
-            <progress
-              className="skill-progress-bar skill-progress-bar-lg"
-              value={speakingAnalytics.levelCompletionPercent}
-              max={100}
-              aria-label={`Speaking Level ${speakingAnalytics.level} completion ${speakingAnalytics.levelCompletionPercent}%`}
-            />
-          </section>
-
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-sections-heading">
             <div className="section-header-row" style={{ marginBottom: '12px' }}>
               <div>
@@ -1434,7 +1404,7 @@ export function SpeakingView({
                     : 'Choose a Speaking Section'}
                 </h2>
                 <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                  Select one of the 5 speaking sections. Recorded audio sent to teachers is saved for 3 months.
+                  Select one of the 5 speaking sections to practice and view its analytics below. Recorded audio sent to teachers is saved for 3 months.
                 </p>
               </div>
               {selectedSection && selectedSection !== 'All' && (
@@ -1446,7 +1416,7 @@ export function SpeakingView({
                     setSelectedSection(null);
                   }}
                 >
-                  Change Section
+                  All Sections
                 </button>
               )}
             </div>
@@ -1506,6 +1476,46 @@ export function SpeakingView({
                 );
               })}
             </div>
+          </section>
+
+          <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">
+            <div className="section-header-row" style={{ marginBottom: '12px' }}>
+              <div>
+                <h2 id="speaking-progress-heading">
+                  {selectedSection && selectedSection !== 'All'
+                    ? `${selectedSection} Analytics & Progression`
+                    : 'Skill Progression'}
+                </h2>
+                <p className="muted-copy">
+                  {speakingAnalytics.completedParagraphs} of {speakingAnalytics.totalParagraphs} read-aloud
+                  passage{speakingAnalytics.totalParagraphs === 1 ? '' : 's'} practiced ·{' '}
+                  {speakingAnalytics.reviewedSessions} teacher reviewed
+                </p>
+              </div>
+              <div className="row-wrap">
+                {deadlineDueDate && speakingAnalytics.completionPercent < 100 && (() => {
+                  const label = formatDueDateLabel(deadlineDueDate);
+                  if (!label) return null;
+                  const overdue = isDueDateOverdue(deadlineDueDate);
+                  return (
+                    <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                      Due: {label}
+                      {overdue ? ' (Overdue)' : ''}
+                    </span>
+                  );
+                })()}
+                <span className="bento-total-readout">
+                  <strong>Level {speakingAnalytics.level}/{speakingAnalytics.maxLevel}: {speakingAnalytics.levelCompletedCount}/{speakingAnalytics.levelTotalCount}</strong> ({speakingAnalytics.levelCompletionPercent}%) · Overall {speakingAnalytics.completedParagraphs}/{speakingAnalytics.totalParagraphs}
+                </span>
+              </div>
+            </div>
+
+            <progress
+              className="skill-progress-bar skill-progress-bar-lg"
+              value={speakingAnalytics.levelCompletionPercent}
+              max={100}
+              aria-label={`Speaking Level ${speakingAnalytics.level} completion ${speakingAnalytics.levelCompletionPercent}%`}
+            />
           </section>
 
           <section className="bento-charts-grid" aria-label="Speaking analytics">

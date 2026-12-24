@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { getWordOfTheDay } from '../data/wordOfTheDay';
+import { getWordOfTheDayUsage } from '../data/wordOfTheDayUsage';
 import { playSound } from '../domain/soundFx';
 import { SoundOnIcon } from './Icons';
 import { SyllableDisplay } from './SyllableDisplay';
@@ -15,6 +16,8 @@ export function WordOfTheDayCard({ date }: WordOfTheDayCardProps) {
     () => getWordOfTheDay(date),
     [date],
   );
+
+  const usage = useMemo(() => getWordOfTheDayUsage(entry), [entry]);
 
   const handlePronounce = () => {
     playSound('click');
@@ -88,7 +91,41 @@ export function WordOfTheDayCard({ date }: WordOfTheDayCardProps) {
       <div className="wotd-meaning-block">
         <span className="wotd-section-label">Meaning</span>
         <p className="wotd-meaning">{entry.meaning}</p>
-        <p className="wotd-example">“{entry.example}”</p>
+      </div>
+
+      <div className="wotd-meaning-block" data-testid="wotd-sentences-section">
+        <span className="wotd-section-label">Sentences</span>
+        <ul
+          style={{
+            margin: '4px 0 0',
+            paddingLeft: '18px',
+            display: 'grid',
+            gap: '6px',
+          }}
+        >
+          {usage.sentences.map((sentence) => (
+            <li
+              key={sentence}
+              className="wotd-example"
+              style={{ margin: 0, lineHeight: 1.5 }}
+            >
+              “{sentence}”
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="wotd-meaning-block" data-testid="wotd-application-section">
+        <span className="wotd-section-label">Application</span>
+        <p className="wotd-meaning" style={{ fontSize: '0.92rem', lineHeight: 1.5 }}>
+          {usage.application}
+        </p>
+        <p
+          className="muted-copy"
+          style={{ fontSize: '0.84rem', margin: '4px 0 0', lineHeight: 1.45 }}
+        >
+          <strong>Try it:</strong> {usage.promptToTry}
+        </p>
       </div>
 
       <div className="wotd-rel-grid">

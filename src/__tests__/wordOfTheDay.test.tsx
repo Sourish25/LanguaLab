@@ -66,6 +66,13 @@ describe('Vocabulary Word of the Day', () => {
     expect(card.textContent).toContain(entry.syllables);
     expect(card.textContent).toContain(entry.synonyms[0]);
     expect(card.textContent).toContain(entry.antonyms[0]);
+    const sentencesSection = screen.getByTestId('wotd-sentences-section');
+    expect(sentencesSection.textContent).toContain('Sentences');
+    expect(sentencesSection.textContent).toContain(entry.example);
+    expect(sentencesSection.querySelectorAll('li').length).toBeGreaterThanOrEqual(3);
+    const applicationSection = screen.getByTestId('wotd-application-section');
+    expect(applicationSection.textContent).toContain('Application');
+    expect(applicationSection.textContent).toContain('Try it:');
     expect(screen.getByRole('button', { name: new RegExp(`Pronounce ${entry.word}`, 'i') })).toBeInTheDocument();
 
     // Does not render on Grammar tab

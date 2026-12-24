@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
 import { getQuestionAuthorLabel, isDefaultClslQuestion } from '../domain/actions';
 import { computeSkillDetailAnalytics } from '../domain/levels';
@@ -39,7 +39,61 @@ export function SkillDetailView({
   onPracticeTopic,
   onPracticeTeacherQuestions,
 }: SkillDetailViewProps) {
-  const detail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
+  const [analyticsSection, setAnalyticsSection] = useState<string>('all');
+  const isStructured = hasStructuredSections(skill);
+  const canonicalSections = useMemo(() => getSkillSections(skill), [skill]);
+
+  // Scope analytics (Skill Progression, Accuracy, Pace & Focus, Practice Summary) to the selected section or full skill
+  const scopedState = useMemo(() => {
+    if (!isStructured || analyticsSection === 'all') return state;
+    const targetKey = topicKey(analyticsSection);
+    const filteredBank = state.bank.filter(
+      (q) => q.skill !== skill || topicKey(getQuestionTopic(q)) === targetKey,
+    );
+    const allowedIds = new Set(filteredBank.filter((q) => q.skill === skill).map((q) => q.id));
+    const filteredMistakes = state.mistakes.filter(
+      (m) => m.skill !== skill || allowedIds.has(m.questionId),
+    );
+    const filteredAttempts = state.attempts
+      .map((a) => {
+        const matchingDetails = (a.questionDetails ?? []).filter(
+          (d) => d.skill !== skill || allowedIds.has(d.questionId),
+        );
+        const matchingSkillDetails = matchingDetails.filter((d) => d.skill === skill);
+        if (matchingSkillDetails.length === 0) return null;
+        return {
+          ...a,
+          questionDetails: matchingDetails,
+          questionIds: a.questionIds.filter((id) => allowedIds.has(id)),
+          wrongQuestionIds: a.wrongQuestionIds.filter((id) => allowedIds.has(id)),
+        };
+      })
+      .filter((a): a is NonNullable<typeof a> => a !== null);
+    const filteredSeen = state.seenQuestionIds.filter(
+      (id) => !state.bank.some((q) => q.id === id && q.skill === skill) || allowedIds.has(id),
+    );
+    const prevStats = state.skillStats[skill];
+    const answeredIds = (prevStats?.answeredIds ?? []).filter((id) => allowedIds.has(id));
+    const correctIds = (prevStats?.correctIds ?? []).filter((id) => allowedIds.has(id));
+    return {
+      ...state,
+      bank: filteredBank,
+      mistakes: filteredMistakes,
+      attempts: filteredAttempts,
+      seenQuestionIds: filteredSeen,
+      skillStats: {
+        ...state.skillStats,
+        [skill]: {
+          ...prevStats,
+          answeredIds,
+          correctIds,
+        },
+      },
+    };
+  }, [isStructured, analyticsSection, state, skill]);
+
+  const detail = useMemo(() => computeSkillDetailAnalytics(scopedState, skill), [scopedState, skill]);
+  const fullDetail = useMemo(() => computeSkillDetailAnalytics(state, skill), [state, skill]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const skillDeadlines = useMemo(() => {
@@ -64,17 +118,6 @@ export function SkillDetailView({
     return map;
   }, [skillDeadlines]);
 
-  const isStructured = hasStructuredSections(skill);
-  const canonicalSections = useMemo(() => getSkillSections(skill), [skill]);
-
-  const teacherOnlyQuestions = useMemo(
-    () => state.bank.filter((q) => q.skill === skill && !isDefaultClslQuestion(q)),
-    [state.bank, skill],
-  );
-  const teacherAuthorName = teacherOnlyQuestions[0]
-    ? getQuestionAuthorLabel(teacherOnlyQuestions[0])
-    : 'Your Teacher';
-
   const sectionCards = useMemo(() => {
     if (!isStructured) return [];
     const skillQuestions = state.bank.filter((q) => q.skill === skill);
@@ -83,7 +126,7 @@ export function SkillDetailView({
       state.mistakes.filter((m) => m.skill === skill && !m.clearedAt).map((m) => m.questionId),
     );
     const breakdownMap = new Map(
-      detail.topicBreakdowns.map((tb) => [topicKey(tb.topic), tb]),
+      fullDetail.topicBreakdowns.map((tb) => [topicKey(tb.topic), tb]),
     );
     return canonicalSections.map((sectionName) => {
       const key = topicKey(sectionName);
@@ -127,6 +170,14 @@ export function SkillDetailView({
     if (!normalizedQuery) return sectionCards;
     return sectionCards.filter((s) => s.sectionName.toLowerCase().includes(normalizedQuery));
   }, [sectionCards, normalizedQuery]);
+
+  const teacherOnlyQuestions = useMemo(
+    () => state.bank.filter((q) => q.skill === skill && !isDefaultClslQuestion(q)),
+    [state.bank, skill],
+  );
+  const teacherAuthorName = teacherOnlyQuestions[0]
+    ? getQuestionAuthorLabel(teacherOnlyQuestions[0])
+    : 'Your Teacher';
 
   const unlockedTopics = useMemo(
     () => detail.topicBreakdowns.filter((t) => t.unlockedTotal > 0),
@@ -213,12 +264,12 @@ export function SkillDetailView({
             <h1>{detail.label}</h1>
           </div>
           <p className="page-subtitle skill-meta-line">
-            Level {detail.level}/{detail.maxLevel} · {detail.levelCompletionPercent}% of Level {detail.level} Complete
+            Level {fullDetail.level}/{fullDetail.maxLevel} · {fullDetail.levelCompletionPercent}% of Level {fullDetail.level} Complete
           </p>
         </div>
 
         <div className="row-wrap">
-          {detail.unresolvedMistakes > 0 && (
+          {fullDetail.unresolvedMistakes > 0 && (
             <button
               type="button"
               className="btn btn-mistake"
@@ -228,7 +279,7 @@ export function SkillDetailView({
               }}
             >
               <MistakeIcon size={16} />
-              <span>Clear {detail.unresolvedMistakes} Mistake{detail.unresolvedMistakes === 1 ? '' : 's'}</span>
+              <span>Clear {fullDetail.unresolvedMistakes} Mistake{fullDetail.unresolvedMistakes === 1 ? '' : 's'}</span>
             </button>
           )}
           {!isStructured && (
@@ -367,7 +418,7 @@ export function SkillDetailView({
                       {sec.unresolvedMistakes > 0 ? ` · ${sec.unresolvedMistakes} pending` : ''}
                     </p>
 
-                    <div style={{ marginTop: 'auto' }}>
+                    <div className="row-wrap" style={{ marginTop: 'auto', gap: '8px' }}>
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
@@ -383,6 +434,16 @@ export function SkillDetailView({
                             ? `Practice ${sec.sectionName}`
                             : 'Locked (Clear Lower Level)'}
                       </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${analyticsSection === sec.sectionName ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          playSound('click');
+                          setAnalyticsSection((prev) => (prev === sec.sectionName ? 'all' : sec.sectionName));
+                        }}
+                      >
+                        {analyticsSection === sec.sectionName ? 'Viewing Analytics' : 'View Analytics'}
+                      </button>
                     </div>
                   </article>
                 );
@@ -392,10 +453,52 @@ export function SkillDetailView({
         </section>
       )}
 
+      {isStructured && (
+        <div
+          className="row-between"
+          style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}
+          aria-label="Section analytics selector"
+        >
+          <span className="muted-copy" style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+            Showing analytics for:{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>
+              {analyticsSection === 'all' ? `All ${fullDetail.label} Sections` : analyticsSection}
+            </strong>
+          </span>
+          <div className="row-wrap" style={{ gap: '6px' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${analyticsSection === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                playSound('click');
+                setAnalyticsSection('all');
+              }}
+            >
+              All Sections
+            </button>
+            {canonicalSections.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className={`btn btn-sm ${analyticsSection === sec ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  playSound('click');
+                  setAnalyticsSection(sec);
+                }}
+              >
+                {sec}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
-            <h2 id="skill-progress-heading">Skill Progression</h2>
+            <h2 id="skill-progress-heading">
+              {analyticsSection === 'all' ? 'Skill Progression' : `${analyticsSection} Progression`}
+            </h2>
             <p className="muted-copy">
               {detail.activeTier
                 ? detail.activeTier.stageNumber < 3

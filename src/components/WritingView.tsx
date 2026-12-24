@@ -377,14 +377,20 @@ export function WritingView({
     return map;
   }, [submissions]);
 
-  const writingAnalytics = useMemo(
-    () =>
-      computeWritingAnalytics({
-        writingPrompts: prompts,
-        writingSubmissions: submissions,
-      } as Parameters<typeof computeWritingAnalytics>[0]),
-    [prompts, submissions],
-  );
+  const writingAnalytics = useMemo(() => {
+    const scopedPrompts =
+      selectedSection && selectedSection !== 'All'
+        ? prompts.filter((p) => getWritingSection(p) === selectedSection)
+        : prompts;
+    const scopedSubs =
+      selectedSection && selectedSection !== 'All'
+        ? submissions.filter((s) => getWritingSection(s) === selectedSection)
+        : submissions;
+    return computeWritingAnalytics({
+      writingPrompts: scopedPrompts,
+      writingSubmissions: scopedSubs,
+    } as Parameters<typeof computeWritingAnalytics>[0]);
+  }, [prompts, submissions, selectedSection]);
 
   const promptBuckets = useMemo(() => {
     if (prompts.length === 0) {
@@ -549,43 +555,7 @@ export function WritingView({
 
       {!isPracticing ? (
         <>
-          <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
-        <div className="section-header-row" style={{ marginBottom: '12px' }}>
-          <div>
-            <h2 id="writing-progress-heading">Skill Progression</h2>
-            <p className="muted-copy">
-              {writingAnalytics.completedTopics} of {writingAnalytics.totalTopics} writing topic
-              {writingAnalytics.totalTopics === 1 ? '' : 's'} submitted · {writingAnalytics.reviewedSubmissions}{' '}
-              teacher reviewed
-            </p>
-          </div>
-          <div className="row-wrap">
-            {deadlineDueDate && writingAnalytics.completionPercent < 100 && (() => {
-              const label = formatDueDateLabel(deadlineDueDate);
-              if (!label) return null;
-              const overdue = isDueDateOverdue(deadlineDueDate);
-              return (
-                <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
-                  Due: {label}
-                  {overdue ? ' (Overdue)' : ''}
-                </span>
-              );
-            })()}
-            <span className="bento-total-readout">
-              <strong>Level {writingAnalytics.level}/{writingAnalytics.maxLevel}: {writingAnalytics.levelCompletedCount}/{writingAnalytics.levelTotalCount}</strong> ({writingAnalytics.levelCompletionPercent}%) · Overall {writingAnalytics.completedTopics}/{writingAnalytics.totalTopics}
-            </span>
-          </div>
-        </div>
-
-        <progress
-          className="skill-progress-bar skill-progress-bar-lg"
-          value={writingAnalytics.levelCompletionPercent}
-          max={100}
-          aria-label={`Writing Level ${writingAnalytics.level} completion ${writingAnalytics.levelCompletionPercent}%`}
-        />
-      </section>
-
-      <section className="panel-card scroll-reveal" aria-labelledby="writing-sections-heading">
+          <section className="panel-card scroll-reveal" aria-labelledby="writing-sections-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
             <h2 id="writing-sections-heading">
@@ -594,7 +564,7 @@ export function WritingView({
                 : 'Choose a Writing Section'}
             </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Select one of the 6 writing sections to browse Easy, Medium, and Hard prompts.
+              Select one of the 6 writing sections to browse Easy, Medium, and Hard prompts and inspect its analytics below.
             </p>
           </div>
           {selectedSection && selectedSection !== 'All' && (
@@ -606,7 +576,7 @@ export function WritingView({
                 setSelectedSection(null);
               }}
             >
-              Change Section
+              All Sections
             </button>
           )}
         </div>
@@ -666,6 +636,46 @@ export function WritingView({
             );
           })}
         </div>
+      </section>
+
+      <section className="panel-card scroll-reveal" aria-labelledby="writing-progress-heading">
+        <div className="section-header-row" style={{ marginBottom: '12px' }}>
+          <div>
+            <h2 id="writing-progress-heading">
+              {selectedSection && selectedSection !== 'All'
+                ? `${selectedSection} Analytics & Progression`
+                : 'Skill Progression'}
+            </h2>
+            <p className="muted-copy">
+              {writingAnalytics.completedTopics} of {writingAnalytics.totalTopics} writing topic
+              {writingAnalytics.totalTopics === 1 ? '' : 's'} submitted · {writingAnalytics.reviewedSubmissions}{' '}
+              teacher reviewed
+            </p>
+          </div>
+          <div className="row-wrap">
+            {deadlineDueDate && writingAnalytics.completionPercent < 100 && (() => {
+              const label = formatDueDateLabel(deadlineDueDate);
+              if (!label) return null;
+              const overdue = isDueDateOverdue(deadlineDueDate);
+              return (
+                <span className={`status-tag ${overdue ? 'status-tag-blocked' : 'status-tag-neutral'}`}>
+                  Due: {label}
+                  {overdue ? ' (Overdue)' : ''}
+                </span>
+              );
+            })()}
+            <span className="bento-total-readout">
+              <strong>Level {writingAnalytics.level}/{writingAnalytics.maxLevel}: {writingAnalytics.levelCompletedCount}/{writingAnalytics.levelTotalCount}</strong> ({writingAnalytics.levelCompletionPercent}%) · Overall {writingAnalytics.completedTopics}/{writingAnalytics.totalTopics}
+            </span>
+          </div>
+        </div>
+
+        <progress
+          className="skill-progress-bar skill-progress-bar-lg"
+          value={writingAnalytics.levelCompletionPercent}
+          max={100}
+          aria-label={`Writing Level ${writingAnalytics.level} completion ${writingAnalytics.levelCompletionPercent}%`}
+        />
       </section>
 
       <section className="bento-charts-grid" aria-label="Writing analytics">

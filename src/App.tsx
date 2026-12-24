@@ -34,6 +34,7 @@ import {
   addWritingPrompt,
   allocateStudentsInState,
   issueTeacherInState,
+  isDefaultClslPrompt,
   isDefaultClslQuestion,
   markAllTeacherMessagesRead,
   markTeacherMessageRead,
@@ -339,6 +340,7 @@ export function App() {
   const [selectedSkill, setSelectedSkill] = useState<ActiveSkill>('grammar');
   const [isSkillPracticing, setIsSkillPracticing] = useState(false);
   const [teacherTab, setTeacherTab] = useState<TeacherTab>('home');
+  const [adminTab, setAdminTab] = useState<'provisioning' | 'author' | 'bank'>('provisioning');
   const [searchQuery, setSearchQuery] = useState('');
   const [runner, setRunner] = useState<ActiveRunner>(null);
   const [activeLiveSkillAssignment, setActiveLiveSkillAssignment] = useState<{
@@ -415,6 +417,7 @@ export function App() {
       setStudentTab('home');
       setIsSkillPracticing(false);
       setTeacherTab('home');
+      setAdminTab('provisioning');
       setNotificationsOpen(false);
       setPasswordModalOpen(false);
       setQuickAnnounceOpen(false);
@@ -1945,6 +1948,29 @@ export function App() {
     }, { immediate: true });
   }, [updateState]);
 
+  const teacherOwnedBankCount = useMemo(() => {
+    if (session?.role !== 'teacher') return 0;
+    const normTeacher = normalizeAccessId(session.accessId ?? '');
+    const mcq = state.bank.filter(
+      (q) => q.source === 'teacher' && (!q.teacherId || normalizeAccessId(q.teacherId) === normTeacher),
+    ).length;
+    const wr = (state.writingPrompts ?? []).filter(
+      (p) => p.createdBy === 'teacher' && (!p.teacherId || normalizeAccessId(p.teacherId) === normTeacher),
+    ).length;
+    const sp = (state.speakingParagraphs ?? []).filter(
+      (p) => p.createdBy === 'teacher' && (!p.teacherId || normalizeAccessId(p.teacherId) === normTeacher),
+    ).length;
+    return mcq + wr + sp;
+  }, [session?.role, session?.accessId, state.bank, state.writingPrompts, state.speakingParagraphs]);
+
+  const adminDefaultBankCount = useMemo(() => {
+    if (session?.role !== 'admin') return 0;
+    const mcq = state.bank.filter((q) => isDefaultClslQuestion(q)).length;
+    const wr = (state.writingPrompts ?? []).filter((p) => isDefaultClslPrompt(p)).length;
+    const sp = (state.speakingParagraphs ?? []).filter((p) => isDefaultClslPrompt(p)).length;
+    return mcq + wr + sp;
+  }, [session?.role, state.bank, state.writingPrompts, state.speakingParagraphs]);
+
   const handlePracticeTeacherQuestions = (skill: ActiveSkill) => {
     if (session?.role !== 'student') return;
     const scoped = scopeStateForStudent(stateRef.current, session.accessId);
@@ -2117,13 +2143,11 @@ export function App() {
         session={session}
         studentTab={studentTab}
         teacherTab={teacherTab}
+        adminTab={adminTab}
         unresolvedMistakeCount={unresolvedMistakes.length}
         reminderCount={unreadStudentMessages.length}
-        teacherBankCount={
-          state.bank.length +
-          (state.writingPrompts ?? []).length +
-          (state.speakingParagraphs ?? []).length
-        }
+        teacherBankCount={teacherOwnedBankCount}
+        adminBankCount={adminDefaultBankCount}
         teacherStudentCount={teacherAssignedStudentCount}
         adminInstituteCount={(state.institutes ?? []).length}
         studentLeaderboardRank={studentLeaderboardRank}
@@ -2134,6 +2158,10 @@ export function App() {
         onSearchChange={setSearchQuery}
         onSelectStudentTab={handleSelectStudentTab}
         onSelectTeacherTab={handleSelectTeacherTab}
+        onSelectAdminTab={(tab) => {
+          setAdminTab(tab);
+          setSearchQuery('');
+        }}
         onOpenReminders={() => setNotificationsOpen(true)}
         onOpenProfile={() => setPasswordModalOpen(true)}
         onExitTest={handleRequestExitTest}
@@ -2236,6 +2264,8 @@ export function App() {
             <StartupAdminConsole
               state={state}
               session={session}
+              activeTab={adminTab}
+              onChangeTab={setAdminTab}
               searchQuery={searchQuery}
               onAddQuestions={handleAddQuestions}
               onUpdateQuestion={handleUpdateQuestion}
