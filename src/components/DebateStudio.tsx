@@ -12,6 +12,7 @@ import {
   subscribeArenaCloudRooms,
   type ArenaParticipant,
 } from '../domain/arenaCloudSync';
+import { difficultyDisplayLabel } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { isSupabaseConfigured } from '../lib/supabase';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
@@ -870,7 +871,7 @@ export function DebateStudio({
                   <div className="battle-skill-card-top">
                     <span className="battle-format-badge">{item.category}</span>
                     <span className={`teacher-diff-chip is-${item.difficulty}`}>
-                      {item.difficulty.toUpperCase()}
+                      {difficultyDisplayLabel(item.difficulty).toUpperCase()}
                     </span>
                   </div>
                   <strong>“{item.motion}”</strong>

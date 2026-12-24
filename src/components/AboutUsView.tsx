@@ -17,7 +17,7 @@ const HOW_IT_WORKS_STEPS = [
   {
     step: '02',
     title: 'Master 7 Skills Including Life Skills',
-    body: 'Practice Grammar (plus 6 editorial Study guides), Vocabulary, Listening (CLSL Echo Studio dictation, Echo Gap, Shadow Read, and inline YouTube lessons), Reading (The CLSL Chronicle digest with Margin Lens and MCQ passages), Writing (word-range prompts), Speaking (read-aloud evaluation), and Life Skills (Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration, and Emotional Awareness). Start at Level 1 (Easy), unlock Level 2 (Medium) once Easy is cleared, and reach Level 3 (Hard) after Medium.',
+    body: 'Practice Grammar (plus 6 editorial Study guides), Vocabulary, Listening (CLSL Echo Studio dictation, Echo Gap, Shadow Read, and inline YouTube lessons), Reading (The CLSL Chronicle digest with Margin Lens and MCQ passages), Writing (word-range prompts), Speaking (read-aloud evaluation), and Life Skills (Problem Solving, Decision Making, Critical Thinking, Leadership Skills, Collaboration, and Emotional Awareness). Start at Level 1 (Foundational), unlock Level 2 (Independent) once Foundational is cleared, and reach Level 3 (Proficient) after Independent.',
   },
   {
     step: '03',

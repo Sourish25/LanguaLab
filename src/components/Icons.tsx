@@ -170,6 +170,51 @@ export function LifeSkillsIcon({ size = 18 }: IconProps) {
   );
 }
 
+export function LifeSkillCategoryIcon({
+  category,
+  size = 18,
+}: {
+  category: 'thinking' | 'feeling' | 'collaboration';
+  size?: number;
+}) {
+  if (category === 'thinking') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M9 18H15M10 21H14M12 3C8.7 3 6 5.7 6 9C6 11.4 7.4 13.4 9.4 14.4V16H14.6V14.4C16.6 13.4 18 11.4 18 9C18 5.7 15.3 3 12 3Z"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="square"
+        />
+      </svg>
+    );
+  }
+  if (category === 'feeling') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M12 20L5.2 13.4C3.6 11.8 3.6 9.1 5.2 7.5C6.8 5.9 9.4 5.9 11 7.5L12 8.5L13 7.5C14.6 5.9 17.2 5.9 18.8 7.5C20.4 9.1 20.4 11.8 18.8 13.4L12 20Z"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinejoin="miter"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8.5" r="2.8" stroke="currentColor" strokeWidth="1.9" />
+      <circle cx="16" cy="8.5" r="2.8" stroke="currentColor" strokeWidth="1.9" />
+      <path
+        d="M3.5 19C3.5 16 5.5 14 8 14C10.5 14 12 15.5 12 18.5C12 15.5 13.5 14 16 14C18.5 14 20.5 16 20.5 19"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}
+
 export function StudyIcon({ size = 18 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">

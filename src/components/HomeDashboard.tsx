@@ -19,7 +19,7 @@ import {
   loadLifeSkillsProgress,
   type LifeSkillCategoryId,
 } from '../data/lifeSkills';
-import { FlameIcon, LifeSkillsIcon, SkillIcon, TrophyIcon } from './Icons';
+import { FlameIcon, LifeSkillCategoryIcon, SkillIcon, TrophyIcon } from './Icons';
 
 export interface HomeDashboardProps {
   state: LanguaLabState;
@@ -371,6 +371,7 @@ export function HomeDashboard({
         </section>
       )}
 
+      <div className={hasLifeSkills ? 'home-skills-split' : undefined}>
       <section className="panel-card scroll-reveal" aria-labelledby="skills-heading">
         <div className="section-header-row">
           <div>
@@ -392,7 +393,7 @@ export function HomeDashboard({
             </p>
           </div>
         ) : (
-          <div className="skills-grid">
+          <div className="skills-grid skills-grid-pairs">
             {visibleSkillCards.map((item) => (
               <article key={item.skill} className="skill-card scroll-reveal">
                 <div className="skill-card-head">
@@ -498,7 +499,7 @@ export function HomeDashboard({
               </p>
             </div>
           ) : (
-            <div className="skills-grid">
+            <div className="home-life-skills-stack">
               {visibleLifeSkillCategories.map((cat) => {
                 const catSections = getLifeSkillSectionsByCategory(cat.id);
                 const catSummary = computeLifeSkillCategorySummary(lifeSkillsProgress, cat.id);
@@ -507,7 +508,7 @@ export function HomeDashboard({
                     <div className="skill-card-head">
                       <div className="skill-identity">
                         <div className="skill-icon-box">
-                          <LifeSkillsIcon size={18} />
+                          <LifeSkillCategoryIcon category={cat.id} size={18} />
                         </div>
                         <div>
                           <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
@@ -567,6 +568,7 @@ export function HomeDashboard({
           )}
         </section>
       )}
+      </div>
     </div>
   );
 }

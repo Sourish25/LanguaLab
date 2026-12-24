@@ -20,13 +20,22 @@ export const ACTIVE_SKILLS: readonly ActiveSkill[] = [
 ];
 
 export const ALL_SKILLS: readonly AllSkill[] = [
-  'grammar',
   'vocabulary',
+  'grammar',
   'listening',
+  'speaking',
   'reading',
   'writing',
-  'speaking',
 ];
+
+export function difficultyDisplayLabel(difficulty: Difficulty | 'mixed'): string {
+  switch (difficulty) {
+    case 'easy': return 'Foundational';
+    case 'medium': return 'Independent';
+    case 'hard': return 'Proficient';
+    case 'mixed': return 'Mixed';
+  }
+}
 
 export const SKILL_META: Record<
   ActiveSkill,
@@ -349,9 +358,9 @@ export interface SpeakingSkillAnalytics {
 }
 
 const STAGE_META: Record<Difficulty, { stageNumber: 1 | 2 | 3; stageLabel: string }> = {
-  easy: { stageNumber: 1, stageLabel: 'Foundation' },
-  medium: { stageNumber: 2, stageLabel: 'Core' },
-  hard: { stageNumber: 3, stageLabel: 'Mastery' },
+  easy: { stageNumber: 1, stageLabel: 'Foundational' },
+  medium: { stageNumber: 2, stageLabel: 'Independent' },
+  hard: { stageNumber: 3, stageLabel: 'Proficient' },
 };
 
 export function computeSkillDetailAnalytics(

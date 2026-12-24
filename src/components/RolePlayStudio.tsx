@@ -11,6 +11,7 @@ import {
   subscribeArenaCloudRooms,
   type ArenaParticipant,
 } from '../domain/arenaCloudSync';
+import { difficultyDisplayLabel } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
 import { isSupabaseConfigured } from '../lib/supabase';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
@@ -855,7 +856,7 @@ export function RolePlayStudio({
                   <div className="battle-skill-card-top">
                     <span className="battle-format-badge">{sc.category}</span>
                     <span className={`teacher-diff-chip is-${sc.difficulty}`}>
-                      {sc.difficulty.toUpperCase()}
+                      {difficultyDisplayLabel(sc.difficulty).toUpperCase()}
                     </span>
                   </div>
                   <strong>{sc.title}</strong>

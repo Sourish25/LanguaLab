@@ -115,9 +115,9 @@ export function LifeSkillsQuestionAuthorForm({
             value={difficulty}
             onChange={(e) => setDifficulty(e.target.value as Difficulty)}
           >
-            <option value="easy">Easy</option>
-            <option value="medium">Medium</option>
-            <option value="hard">Hard</option>
+            <option value="easy">Foundational</option>
+            <option value="medium">Independent</option>
+            <option value="hard">Proficient</option>
           </select>
         </div>
         <div className="field-group">

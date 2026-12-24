@@ -18,7 +18,7 @@ import {
   SAMPLE_CSV_TEMPLATE,
   type ImportParseResult,
 } from '../domain/importer';
-import { ACTIVE_SKILLS, ALL_SKILLS, getSkillLabel, SKILL_META } from '../domain/levels';
+import { ACTIVE_SKILLS, ALL_SKILLS, difficultyDisplayLabel, getSkillLabel, SKILL_META } from '../domain/levels';
 import { getSkillSections, hasStructuredSections, resolveCanonicalSection } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import {
@@ -148,19 +148,19 @@ function createEmptySetQuestion(): DraftSetQuestion {
 }
 
 const STAGE_LEVEL_LABELS: Record<Difficulty, string> = {
-  easy: 'Foundation (Easy)',
-  medium: 'Core (Medium)',
-  hard: 'Mastery (Hard)',
+  easy: 'Foundational',
+  medium: 'Independent',
+  hard: 'Proficient',
 };
 
 const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> = {
   grammar: {
     label: 'Grammar',
-    desc: 'Add MCQ grammar questions with Easy, Medium, or Hard difficulty.',
+    desc: 'Add MCQ grammar questions with Foundational, Independent, or Proficient level.',
   },
   vocabulary: {
     label: 'Vocabulary',
-    desc: 'Add MCQ vocabulary questions with Easy, Medium, or Hard difficulty.',
+    desc: 'Add MCQ vocabulary questions with Foundational, Independent, or Proficient level.',
   },
   listening: {
     label: 'Listening',
@@ -1464,7 +1464,7 @@ export function TeacherStudio({
                       <tr key={q.id}>
                         <td>{SKILL_META[q.skill].label}</td>
                         <td>{getQuestionTopic(q)}</td>
-                        <td>{q.difficulty}</td>
+                        <td>{difficultyDisplayLabel(q.difficulty)}</td>
                         <td>{q.prompt}</td>
                       </tr>
                     ))}
@@ -1756,9 +1756,9 @@ export function TeacherStudio({
                   onChange={(e) => setDifficultyFilter(e.target.value as 'all' | Difficulty)}
                 >
                   <option value="all">All</option>
-                  <option value="easy">Easy</option>
-                  <option value="medium">Medium</option>
-                  <option value="hard">Hard</option>
+                  <option value="easy">Foundational</option>
+                  <option value="medium">Independent</option>
+                  <option value="hard">Proficient</option>
                 </select>
               </label>
             </>
@@ -1847,7 +1847,7 @@ export function TeacherStudio({
                       Add Questions by Skill &amp; Difficulty
                     </h2>
                     <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
-                      Choose any of the 7 skills below to create questions and assign their difficulty category (Easy, Medium, or Hard).
+                      Choose any of the 7 skills below to create questions and assign their difficulty category (Foundational, Independent, or Proficient).
                     </p>
                   </div>
                   <div className="teacher-questions-quick-actions">
@@ -1892,9 +1892,9 @@ export function TeacherStudio({
                           {ALL_SKILL_DESCRIPTIONS[sk].desc}
                         </p>
                         <div className="teacher-skill-diff-row" aria-label={`${ALL_SKILL_DESCRIPTIONS[sk].label} difficulty counts`}>
-                          <span className="teacher-diff-chip is-easy">Easy: {entry.easy}</span>
-                          <span className="teacher-diff-chip is-medium">Med: {entry.medium}</span>
-                          <span className="teacher-diff-chip is-hard">Hard: {entry.hard}</span>
+                          <span className="teacher-diff-chip is-easy">Foundational: {entry.easy}</span>
+                          <span className="teacher-diff-chip is-medium">Independent: {entry.medium}</span>
+                          <span className="teacher-diff-chip is-hard">Proficient: {entry.hard}</span>
                         </div>
                         <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
                           <button
@@ -1947,9 +1947,9 @@ export function TeacherStudio({
                     </p>
                   </div>
                   <div className="teacher-balance-legend">
-                    <span className="teacher-diff-chip is-easy">Easy · {totalEasy}</span>
-                    <span className="teacher-diff-chip is-medium">Medium · {totalMedium}</span>
-                    <span className="teacher-diff-chip is-hard">Hard · {totalHard}</span>
+                    <span className="teacher-diff-chip is-easy">Foundational · {totalEasy}</span>
+                    <span className="teacher-diff-chip is-medium">Independent · {totalMedium}</span>
+                    <span className="teacher-diff-chip is-hard">Proficient · {totalHard}</span>
                   </div>
                 </div>
                 <div className="teacher-balance-bar" role="presentation">
@@ -2185,9 +2185,9 @@ export function TeacherStudio({
                             value={amDifficulty}
                             onChange={(e) => setAmDifficulty(e.target.value as Difficulty)}
                           >
-                            <option value="easy">Easy</option>
-                            <option value="medium">Medium</option>
-                            <option value="hard">Hard</option>
+                            <option value="easy">Foundational</option>
+                            <option value="medium">Independent</option>
+                            <option value="hard">Proficient</option>
                           </select>
                         </div>
                         <div className="field-group">
@@ -2356,7 +2356,7 @@ export function TeacherStudio({
                                 Q{idx + 1}
                               </span>
                               <span className="status-tag status-tag-neutral">{SKILL_META[q.skill].label}</span>
-                              <span className="status-tag status-tag-neutral">{q.difficulty}</span>
+                              <span className="status-tag status-tag-neutral">{difficultyDisplayLabel(q.difficulty)}</span>
                             </div>
                             <span style={{ fontSize: '0.88rem' }}>{q.prompt}</span>
                           </div>
@@ -2719,7 +2719,7 @@ export function TeacherStudio({
                           if (isMultiSection) {
                             return (
                               <p className="muted-copy" style={{ fontSize: '0.86rem' }}>
-                                {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${s.difficulty}`).join(' | ')}
+                                {a.sections.map((s) => `Sec ${s.sectionNumber}: ${s.questionCount} ${difficultyDisplayLabel(s.difficulty)}`).join(' | ')}
                               </p>
                             );
                           }
@@ -2881,9 +2881,9 @@ export function TeacherStudio({
                     <option value="overall">Overall Skill</option>
                     {progSkill !== 'writing' && progSkill !== 'speaking' && (
                       <>
-                        <option value="easy">Foundation (Easy)</option>
-                        <option value="medium">Core (Medium)</option>
-                        <option value="hard">Mastery (Hard)</option>
+                        <option value="easy">Foundational</option>
+                        <option value="medium">Independent</option>
+                        <option value="hard">Proficient</option>
                       </>
                     )}
                   </select>
@@ -3112,9 +3112,9 @@ export function TeacherStudio({
                       value={writingDifficulty}
                       onChange={(e) => setWritingDifficulty(e.target.value as Difficulty)}
                     >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
+                      <option value="easy">Foundational</option>
+                      <option value="medium">Independent</option>
+                      <option value="hard">Proficient</option>
                     </select>
                   </div>
                 </div>
@@ -3224,9 +3224,9 @@ export function TeacherStudio({
                       value={speakingDifficulty}
                       onChange={(e) => setSpeakingDifficulty(e.target.value as Difficulty)}
                     >
-                      <option value="easy">Easy</option>
-                      <option value="medium">Medium</option>
-                      <option value="hard">Hard</option>
+                      <option value="easy">Foundational</option>
+                      <option value="medium">Independent</option>
+                      <option value="hard">Proficient</option>
                     </select>
                   </div>
                 </div>
@@ -3347,9 +3347,9 @@ export function TeacherStudio({
                       value={qDifficulty}
                       onChange={(e) => setQDifficulty(e.target.value as Difficulty)}
                     >
-                      <option value="easy">Easy (Section 1)</option>
-                      <option value="medium">Medium (Section 2)</option>
-                      <option value="hard">Hard (Section 3)</option>
+                      <option value="easy">Foundational (Section 1)</option>
+                      <option value="medium">Independent (Section 2)</option>
+                      <option value="hard">Proficient (Section 3)</option>
                     </select>
                   </div>
 
@@ -4008,9 +4008,9 @@ export function TeacherStudio({
                             );
                           }}
                         >
-                          <option value="easy">Easy</option>
-                          <option value="medium">Medium</option>
-                          <option value="hard">Hard</option>
+                          <option value="easy">Foundational</option>
+                          <option value="medium">Independent</option>
+                          <option value="hard">Proficient</option>
                         </select>
                       </div>
 

@@ -524,7 +524,11 @@ export function SpeedPronunciationGame({
                     setDifficulty(tier);
                   }}
                 >
-                  {tier === 'easy' ? 'Easy (100 pts)' : tier === 'medium' ? 'Medium (150 pts)' : 'Hard (200 pts)'}
+                  {tier === 'easy'
+                    ? 'Foundational (100 pts)'
+                    : tier === 'medium'
+                      ? 'Independent (150 pts)'
+                      : 'Proficient (200 pts)'}
                 </button>
               ))}
             </div>

@@ -589,9 +589,9 @@ export function WritingView({
                   </div>
                 </div>
                 <div className="row-wrap" style={{ gap: '6px', fontSize: '0.76rem' }}>
-                  <span className="status-tag status-tag-neutral">Easy {card.easy}</span>
-                  <span className="status-tag status-tag-neutral">Med {card.medium}</span>
-                  <span className="status-tag status-tag-neutral">Hard {card.hard}</span>
+                  <span className="status-tag status-tag-neutral">Foundational {card.easy}</span>
+                  <span className="status-tag status-tag-neutral">Independent {card.medium}</span>
+                  <span className="status-tag status-tag-neutral">Proficient {card.hard}</span>
                 </div>
                 <div style={{ marginTop: 'auto' }}>
                   <button

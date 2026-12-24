@@ -423,13 +423,13 @@ export function SkillDetailView({
 
                     <div className="row-wrap" style={{ gap: '6px', fontSize: '0.78rem' }}>
                       <span className="status-tag status-tag-neutral">
-                        Easy {sec.easy.done}/{sec.easy.total}
+                        Foundational {sec.easy.done}/{sec.easy.total}
                       </span>
                       <span className="status-tag status-tag-neutral">
-                        Med {sec.medium.done}/{sec.medium.total}
+                        Independent {sec.medium.done}/{sec.medium.total}
                       </span>
                       <span className="status-tag status-tag-neutral">
-                        Hard {sec.hard.done}/{sec.hard.total}
+                        Proficient {sec.hard.done}/{sec.hard.total}
                       </span>
                     </div>
 
@@ -469,7 +469,7 @@ export function SkillDetailView({
                 <h2 style={{ fontSize: '1.35rem', margin: 0 }}>{selectedSection}</h2>
                 <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
                   {openedCard
-                    ? `${openedCard.total} question${openedCard.total === 1 ? '' : 's'} · Easy ${openedCard.easy.done}/${openedCard.easy.total} · Med ${openedCard.medium.done}/${openedCard.medium.total} · Hard ${openedCard.hard.done}/${openedCard.hard.total}`
+                    ? `${openedCard.total} question${openedCard.total === 1 ? '' : 's'} · Foundational ${openedCard.easy.done}/${openedCard.easy.total} · Independent ${openedCard.medium.done}/${openedCard.medium.total} · Proficient ${openedCard.hard.done}/${openedCard.hard.total}`
                     : ''}
                 </p>
               </div>

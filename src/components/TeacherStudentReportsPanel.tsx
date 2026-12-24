@@ -22,6 +22,7 @@ import {
   computeSkillDetailAnalytics,
   computeSpeakingAnalytics,
   computeWritingAnalytics,
+  difficultyDisplayLabel,
   difficultyToLevelNumber,
   SKILL_META,
 } from '../domain/levels';
@@ -111,9 +112,9 @@ const SKILL_DISPLAY_LABELS: Record<AllSkill, string> = {
 };
 
 const DIFFICULTY_STAGE_LABELS = {
-  easy: 'Level 1 · Foundation (Easy)',
-  medium: 'Level 2 · Core (Medium)',
-  hard: 'Level 3 · Mastery (Hard)',
+  easy: 'Level 1 · Foundational',
+  medium: 'Level 2 · Independent',
+  hard: 'Level 3 · Proficient',
 } as const;
 
 function formatQuestionLevelLabel(difficulty: Difficulty): string {
@@ -1940,9 +1941,9 @@ export function TeacherStudentReportsPanel({
                     onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
                   >
                     <option value="all">All Levels ({allMcqQuestionEntries.length})</option>
-                    <option value="1">Level 1 · Easy ({mcqLevelCounts[1]})</option>
-                    <option value="2">Level 2 · Medium ({mcqLevelCounts[2]})</option>
-                    <option value="3">Level 3 · Hard ({mcqLevelCounts[3]})</option>
+                    <option value="1">Level 1 · Foundational ({mcqLevelCounts[1]})</option>
+                    <option value="2">Level 2 · Independent ({mcqLevelCounts[2]})</option>
+                    <option value="3">Level 3 · Proficient ({mcqLevelCounts[3]})</option>
                   </select>
                 </label>
               </div>
@@ -2070,7 +2071,7 @@ export function TeacherStudentReportsPanel({
                       </span>
                     </div>
                     <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
-                      Topic: {m.topic || mcqDetail.label} · Difficulty: {m.difficulty} · Attempts:{' '}
+                      Topic: {m.topic || mcqDetail.label} · Level: {difficultyDisplayLabel(m.difficulty)} · Attempts:{' '}
                       {m.attemptCount} · Correct: {OPTION_LETTERS[m.correctIndex]}.{' '}
                       {m.options[m.correctIndex]}
                     </div>
@@ -2160,7 +2161,7 @@ export function TeacherStudentReportsPanel({
                         <strong>{prompt.topic}</strong>
                         <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
                           {prompt.minWords}-{prompt.maxWords} words
-                          {prompt.difficulty ? ` · ${prompt.difficulty}` : ''}
+                          {prompt.difficulty ? ` · ${difficultyDisplayLabel(prompt.difficulty)}` : ''}
                         </div>
                       </div>
                       <span
@@ -2271,9 +2272,9 @@ export function TeacherStudentReportsPanel({
                     onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
                   >
                     <option value="all">All Levels</option>
-                    <option value="1">Level 1 · Easy</option>
-                    <option value="2">Level 2 · Medium</option>
-                    <option value="3">Level 3 · Hard</option>
+                    <option value="1">Level 1 · Foundational</option>
+                    <option value="2">Level 2 · Independent</option>
+                    <option value="3">Level 3 · Proficient</option>
                   </select>
                 </label>
               </div>
@@ -2440,7 +2441,7 @@ export function TeacherStudentReportsPanel({
                         <strong>{para.title}</strong>
                         <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
                           Topic: {para.topic}
-                          {para.difficulty ? ` · ${para.difficulty}` : ''}
+                          {para.difficulty ? ` · ${difficultyDisplayLabel(para.difficulty)}` : ''}
                         </div>
                       </div>
                       <span
@@ -2554,9 +2555,9 @@ export function TeacherStudentReportsPanel({
                     onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
                   >
                     <option value="all">All Levels</option>
-                    <option value="1">Level 1 · Easy</option>
-                    <option value="2">Level 2 · Medium</option>
-                    <option value="3">Level 3 · Hard</option>
+                    <option value="1">Level 1 · Foundational</option>
+                    <option value="2">Level 2 · Independent</option>
+                    <option value="3">Level 3 · Proficient</option>
                   </select>
                 </label>
               </div>
@@ -2958,7 +2959,7 @@ export function TeacherStudentReportsPanel({
                           return (
                             <li key={sec.sectionNumber} className="section-pill-row">
                               <span>
-                                Section {sec.sectionNumber} ({sec.difficulty}) · {sec.questionCount}{' '}
+                                Section {sec.sectionNumber} ({difficultyDisplayLabel(sec.difficulty)}) · {sec.questionCount}{' '}
                                 Qs
                               </span>
                               <span
@@ -3053,9 +3054,9 @@ export function TeacherStudentReportsPanel({
                     onChange={(e) => setQuestionLevelFilter(e.target.value as 'all' | '1' | '2' | '3')}
                   >
                     <option value="all">All Levels</option>
-                    <option value="1">Level 1 · Easy</option>
-                    <option value="2">Level 2 · Medium</option>
-                    <option value="3">Level 3 · Hard</option>
+                    <option value="1">Level 1 · Foundational</option>
+                    <option value="2">Level 2 · Independent</option>
+                    <option value="3">Level 3 · Proficient</option>
                   </select>
                 </label>
               </div>
