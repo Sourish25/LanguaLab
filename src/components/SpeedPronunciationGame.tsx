@@ -224,6 +224,8 @@ export function SpeedPronunciationGame({
   const [highScore, setHighScore] = useState(() => loadHighScore(studentKey));
   const [isNewBest, setIsNewBest] = useState(false);
   const [remainingMs, setRemainingMs] = useState(60_000);
+  const [tileLane, setTileLane] = useState<0 | 1 | 2 | 3>(1);
+  const [tileProgress, setTileProgress] = useState(0);
   const [lastFeedback, setLastFeedback] = useState<{ kind: 'hit' | 'skip'; text: string } | null>(null);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [typedDraft, setTypedDraft] = useState('');
@@ -239,7 +241,7 @@ export function SpeedPronunciationGame({
   const recRef = useRef<SpeechRecLike | null>(null);
   const recordedRef = useRef(false);
   const activeWordRef = useRef<BlitzWord>(deck[0]);
-  const advanceRef = useRef<((matched: boolean, sourceText?: string) => void)>(() => undefined);
+  const advanceRef = useRef<((matched: boolean, reason?: 'skip' | 'missed') => void)>(() => undefined);
 
   phaseRef.current = phase;
   const currentWord = deck[wordIdx % deck.length] ?? WORD_BANK.easy[0];
@@ -302,8 +304,22 @@ export function SpeedPronunciationGame({
   bestStreakRef.current = bestStreak;
   historyRef.current = history;
 
+  const pickNextLane = (prev: 0 | 1 | 2 | 3): 0 | 1 | 2 | 3 => {
+    const options = ([0, 1, 2, 3] as const).filter((lane) => lane !== prev);
+    return options[Math.floor(Math.random() * options.length)];
+  };
+
+  const getFallDurationMs = useCallback(
+    (currentStreak: number) => {
+      const base = difficulty === 'easy' ? 7000 : difficulty === 'medium' ? 5500 : 4500;
+      const speedup = Math.floor(currentStreak / 3) * 250;
+      return Math.max(2800, base - speedup);
+    },
+    [difficulty],
+  );
+
   const advanceWord = useCallback(
-    (matched: boolean) => {
+    (matched: boolean, reason: 'skip' | 'missed' = 'skip') => {
       if (wordLockedRef.current || phaseRef.current !== 'playing') return;
       wordLockedRef.current = true;
 
@@ -339,12 +355,17 @@ export function SpeedPronunciationGame({
         historyRef.current = nextHistory;
         setStreak(0);
         setHistory(nextHistory);
-        setLastFeedback({ kind: 'skip', text: `Skipped "${target.word}"` });
-        playSound('click');
+        setLastFeedback({
+          kind: 'skip',
+          text: reason === 'missed' ? `Missed "${target.word}"` : `Skipped "${target.word}"`,
+        });
+        playSound(reason === 'missed' ? 'error' : 'click');
       }
 
       setLiveTranscript('');
       setTypedDraft('');
+      setTileLane((prev) => pickNextLane(prev));
+      setTileProgress(0);
       setWordIdx((prev) => prev + 1);
       wordShownAtRef.current = Date.now();
       window.setTimeout(() => {
@@ -418,15 +439,24 @@ export function SpeedPronunciationGame({
   useEffect(() => {
     if (phase !== 'playing') return undefined;
     const id = window.setInterval(() => {
-      const left = Math.max(0, endTimeRef.current - Date.now());
+      const now = Date.now();
+      const left = Math.max(0, endTimeRef.current - now);
       setRemainingMs(left);
       if (left <= 0) {
         window.clearInterval(id);
         finishGame(scoreRef.current, historyRef.current, bestStreakRef.current);
+        return;
       }
-    }, 100);
+      const fallMs = getFallDurationMs(streakRef.current);
+      const elapsedOnWord = Math.max(0, now - wordShownAtRef.current);
+      const progress = Math.min(1, elapsedOnWord / fallMs);
+      setTileProgress(progress);
+      if (progress >= 1 && !wordLockedRef.current) {
+        advanceRef.current(false, 'missed');
+      }
+    }, 50);
     return () => window.clearInterval(id);
-  }, [finishGame, phase]);
+  }, [finishGame, getFallDurationMs, phase]);
 
   const handleStartGame = () => {
     playSound('start');
@@ -439,6 +469,8 @@ export function SpeedPronunciationGame({
     setIsNewBest(false);
     setHistory([]);
     setLastFeedback(null);
+    setTileLane(Math.floor(Math.random() * 4) as 0 | 1 | 2 | 3);
+    setTileProgress(0);
     setLiveTranscript('');
     setTypedDraft('');
     setMicNotice(null);
@@ -497,7 +529,7 @@ export function SpeedPronunciationGame({
             </span>
             <h2 style={{ fontSize: '1.35rem', margin: 0 }}>Speed Pronunciation Challenge</h2>
             <p className="muted-copy" style={{ fontSize: '0.86rem', marginTop: '4px' }}>
-              Words flash on screen one after another. Pronounce each word quickly to build streak multipliers and beat your high score.
+              Word tiles fall down 4 lanes like musical tiles. Pronounce each word before it reaches the bottom line to keep your streak and beat your high score.
             </p>
           </div>
           {onBack && (
@@ -584,44 +616,117 @@ export function SpeedPronunciationGame({
           </span>
         </div>
 
+        {/* 4-Lane Musical Tiles Stage */}
         <div
-          className="skill-card"
+          aria-label="Falling pronunciation tiles stage"
           style={{
-            alignItems: 'center',
-            textAlign: 'center',
-            padding: '32px 20px',
-            gap: '10px',
-            borderColor: lastFeedback?.kind === 'hit' ? 'var(--accent-lime)' : undefined,
+            position: 'relative',
+            height: '360px',
+            borderRadius: 'var(--radius-tile)',
+            border: `1px solid ${lastFeedback?.kind === 'hit' ? 'var(--accent-lime)' : 'var(--border-control)'}`,
+            background: 'var(--bg-card)',
+            overflow: 'hidden',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           }}
         >
-          <span className="meta-label">Say this word quickly</span>
+          {[0, 1, 2, 3].map((lane) => (
+            <div
+              key={lane}
+              style={{
+                borderRight: lane < 3 ? '1px solid var(--border-subtle)' : 'none',
+                position: 'relative',
+              }}
+            />
+          ))}
+
+          {/* Target Hit Zone Line */}
           <div
-            data-testid="blitz-target-word"
+            aria-hidden="true"
             style={{
-              fontSize: 'clamp(2rem, 5vw, 3.2rem)',
-              fontWeight: 800,
-              letterSpacing: '0.02em',
-              color: 'var(--text-primary)',
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: '28px',
+              height: '3px',
+              background: tileProgress >= 0.78 ? 'var(--accent-orange)' : 'var(--accent-lime)',
+            }}
+          />
+
+          {/* Falling Word Tile */}
+          <div
+            data-testid="falling-word-tile"
+            style={{
+              position: 'absolute',
+              left: `${tileLane * 25}%`,
+              width: '25%',
+              top: `calc(${Math.min(100, Math.round(tileProgress * 100))}% * 0.72 + 8px)`,
+              padding: '0 8px',
+              boxSizing: 'border-box',
+              transition: 'top 50ms linear',
+              zIndex: 2,
             }}
           >
-            {currentWord.word}
+            <div
+              style={{
+                background: tileProgress >= 0.78 ? 'var(--accent-orange)' : 'var(--accent-lime)',
+                color: 'var(--text-on-accent)',
+                borderRadius: 'var(--radius-control)',
+                padding: '14px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                textAlign: 'center',
+                gap: '4px',
+              }}
+            >
+              <strong
+                data-testid="blitz-target-word"
+                style={{
+                  fontSize: 'clamp(1rem, 2.2vw, 1.45rem)',
+                  fontWeight: 800,
+                  lineHeight: 1.15,
+                  wordBreak: 'break-word',
+                }}
+              >
+                {currentWord.word}
+              </strong>
+              <span style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', opacity: 0.85 }}>
+                {currentWord.syllables}
+              </span>
+            </div>
           </div>
-          <div className="row-wrap" style={{ justifyContent: 'center', gap: '10px' }}>
-            <span className="status-tag status-tag-neutral">{currentWord.syllables}</span>
-            <span className="muted-copy" style={{ fontSize: '0.9rem' }}>{currentWord.ipa}</span>
+
+          {/* Feedback chip centered near bottom */}
+          {lastFeedback && (
+            <span
+              role="status"
+              className={`status-tag ${lastFeedback.kind === 'hit' ? 'status-tag-passed' : 'status-tag-blocked'}`}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: '40px',
+                transform: 'translateX(-50%)',
+                zIndex: 3,
+              }}
+            >
+              {lastFeedback.text}
+            </span>
+          )}
+        </div>
+
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+            <span className="status-tag status-tag-neutral">{currentWord.ipa}</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={handleHearWord}>
               <SoundOnIcon size={14} />
               <span>Hear Word</span>
             </button>
           </div>
-          {lastFeedback && (
-            <span
-              role="status"
-              className={`status-tag ${lastFeedback.kind === 'hit' ? 'status-tag-passed' : 'status-tag-neutral'}`}
-            >
-              {lastFeedback.text}
-            </span>
-          )}
+          <span className="meta-label">
+            Tile timer: {Math.max(0, Math.round((1 - tileProgress) * (getFallDurationMs(streak) / 1000) * 10) / 10)}s
+          </span>
         </div>
 
         <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
