@@ -3,6 +3,7 @@ import { LIFE_SKILL_SECTIONS } from '../data/lifeSkills';
 import { getSkillSections } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import type { AllSkill } from '../types/domain';
+import { GrammarStudyGuideView } from './GrammarStudyGuideView';
 import { ArrowLeftIcon, LifeSkillsIcon, SkillIcon, StudyIcon } from './Icons';
 
 type StudySkillId = AllSkill | 'life-skills';
@@ -93,6 +94,20 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
 
   const renderIcon = (id: StudySkillId) =>
     id === 'life-skills' ? <LifeSkillsIcon size={18} /> : <SkillIcon skill={id} size={18} />;
+
+  if (activeSkill?.id === 'grammar') {
+    return (
+      <GrammarStudyGuideView
+        selectedSection={selectedSection}
+        onSelectSection={(sec) => setSelectedSection(sec)}
+        onBackToAllSkills={() => {
+          setSelectedSection(null);
+          setSelectedSkillId(null);
+        }}
+        onBackToHome={onBackToHome}
+      />
+    );
+  }
 
   if (activeSkill && selectedSection) {
     return (
@@ -305,7 +320,11 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                       </span>
                     </div>
                   </div>
-                  <span className="status-tag status-tag-neutral">Coming Soon</span>
+                  <span
+                    className={`status-tag ${sk.id === 'grammar' ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                  >
+                    {sk.id === 'grammar' ? '6 Guides Ready' : 'Coming Soon'}
+                  </span>
                 </div>
 
                 <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0, lineHeight: 1.5 }}>

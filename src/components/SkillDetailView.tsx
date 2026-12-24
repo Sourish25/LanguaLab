@@ -9,6 +9,7 @@ import { getQuestionTopic, topicKey } from '../domain/topics';
 import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
 import { ListeningDictationStudio } from './ListeningDictationStudio';
+import { ReadingBroadsheetHub } from './ReadingBroadsheetHub';
 import { WordOfTheDayCard } from './WordOfTheDayCard';
 
 function formatPaceSeconds(ms: number): string {
@@ -322,6 +323,14 @@ export function SkillDetailView({
           videoQuestionCount={detail.totalCount}
           searchQuery={searchQuery}
           onStartVideoMcq={() => onStartProgressivePractice('listening')}
+        />
+      )}
+
+      {skill === 'reading' && !selectedSection && (
+        <ReadingBroadsheetHub
+          studentKey={studentKey}
+          searchQuery={searchQuery}
+          onPracticeSection={(sec) => onPracticeTopic(sec)}
         />
       )}
 

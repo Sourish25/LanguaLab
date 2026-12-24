@@ -49,8 +49,8 @@ export const SKILL_META: Record<
   },
   reading: {
     label: 'Reading',
-    formatLabel: 'Paragraphs + MCQ',
-    shortDescription: 'Multi-paragraph passage analysis, inference, and main idea.',
+    formatLabel: 'Chronicle Digest + MCQ',
+    shortDescription: 'Curated essays, articles, case studies, Margin Lens, and MCQs.',
   },
 };
 
