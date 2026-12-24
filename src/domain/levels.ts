@@ -805,7 +805,9 @@ export function computeAllSkillCards(state: LanguaLabState): UnifiedSkillCardRep
     metaSummary: `Level ${speakingAnalytics.level}/3 · ${speakingAnalytics.levelCompletionPercent}%`,
   };
 
-  return [...mcqCards, writingCard, speakingCard];
+  return [...mcqCards, writingCard, speakingCard].sort(
+    (a, b) => ALL_SKILLS.indexOf(a.skill) - ALL_SKILLS.indexOf(b.skill),
+  );
 }
 
 export function computeAssignmentStatuses(

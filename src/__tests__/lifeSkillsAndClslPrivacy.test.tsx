@@ -85,6 +85,17 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(screen.getByText(/across 7 skills/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'English Communication Skills' })).toBeInTheDocument();
     expect(screen.getByText('6 Skills')).toBeInTheDocument();
+    const skillHeadings = screen
+      .getByRole('region', { name: /English Communication Skills/i })
+      .querySelectorAll('article h3');
+    expect(Array.from(skillHeadings).map((el) => el.textContent?.trim())).toEqual([
+      'Vocabulary',
+      'Grammar',
+      'Listening',
+      'Speaking',
+      'Reading',
+      'Writing',
+    ]);
     expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Thinking' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Feeling' })).toBeInTheDocument();
