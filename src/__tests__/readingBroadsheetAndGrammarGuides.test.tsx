@@ -60,7 +60,7 @@ describe('The CLSL Chronicle (Reading Broadsheet) and 6 Grammar Editorial Guides
     expect(onPractice).toHaveBeenCalledWith('News-Based Paragraphs');
   });
 
-  it('embeds The CLSL Chronicle inside SkillDetailView Reading while preserving all 4 canonical MCQ sections', () => {
+  it('renders reading dispatches inside the 4 preexisting Reading sections instead of a separate Chronicle block', () => {
     const state = createInitialState();
     render(
       <SkillDetailView
@@ -74,10 +74,23 @@ describe('The CLSL Chronicle (Reading Broadsheet) and 6 Grammar Editorial Guides
       />,
     );
 
-    expect(screen.getByRole('heading', { name: /The CLSL Chronicle/i })).toBeInTheDocument();
+    // No separate top-level Chronicle block on Reading overview
+    expect(screen.queryByRole('heading', { name: /The CLSL Chronicle/i })).not.toBeInTheDocument();
     for (const sec of SKILL_SECTIONS.reading) {
       expect(screen.getByRole('button', { name: new RegExp(`Open ${sec}`, 'i') })).toBeInTheDocument();
     }
+
+    // Opening Case Study reveals ONLY Case Study dispatches inside that section
+    fireEvent.click(screen.getByRole('button', { name: /Open Case Study/i }));
+    expect(screen.getByRole('heading', { name: /Case Study Dispatches/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        name: /Case Study: Why Error Logs Outperformed Re-reading in Exam Cohorts/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /In Defense of Answering Slightly Later/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('renders the 6 editorial Grammar guides in StudyHubView with Precision/Pitfall, Nota Bene, self-check, and read tracking', () => {

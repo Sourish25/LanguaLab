@@ -51,12 +51,14 @@ function saveUserState(studentKey: string, state: BroadsheetState): void {
 
 export interface ReadingBroadsheetHubProps {
   studentKey: string;
+  sectionFilter?: ReadingSectionName;
   searchQuery?: string;
   onPracticeSection: (section: ReadingSectionName) => void;
 }
 
 export function ReadingBroadsheetHub({
   studentKey,
+  sectionFilter,
   searchQuery = '',
   onPracticeSection,
 }: ReadingBroadsheetHubProps) {
@@ -105,7 +107,27 @@ export function ReadingBroadsheetHub({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const scopedDispatches = useMemo(
+    () =>
+      sectionFilter
+        ? BROADSHEET_DISPATCHES.filter((d) => d.linkedSection === sectionFilter)
+        : BROADSHEET_DISPATCHES,
+    [sectionFilter],
+  );
+
+  const scopedNotaBene = useMemo(
+    () =>
+      sectionFilter
+        ? NOTA_BENE_ITEMS.filter((nb) => nb.linkedSection === sectionFilter)
+        : NOTA_BENE_ITEMS,
+    [sectionFilter],
+  );
+
+  const scopedReadCount = scopedDispatches.filter((d) => readSet.has(d.id)).length;
+  const scopedSavedCount = scopedDispatches.filter((d) => savedSet.has(d.id)).length;
+
   const matchesFilter = (dispatch: BroadsheetDispatch) => {
+    if (sectionFilter && dispatch.linkedSection !== sectionFilter) return false;
     if (filter === 'saved' && !savedSet.has(dispatch.id)) return false;
     if (filter === 'unread' && readSet.has(dispatch.id)) return false;
     if (!normalizedQuery) return true;
@@ -145,7 +167,7 @@ export function ReadingBroadsheetHub({
             }}
           >
             <ArrowLeftIcon size={16} />
-            <span>Back to Chronicle</span>
+            <span>{sectionFilter ? `Back to ${sectionFilter}` : 'Back to Chronicle'}</span>
           </button>
         </div>
 
@@ -354,22 +376,26 @@ export function ReadingBroadsheetHub({
               marginBottom: '4px',
             }}
           >
-            CLSL Reading Digest · Essays, Articles &amp; Case Dispatches
+            {sectionFilter
+              ? `CLSL Reading Digest · ${sectionFilter}`
+              : 'CLSL Reading Digest · Essays, Articles & Case Dispatches'}
           </span>
-          <h2 id="clsl-chronicle-heading" style={{ fontSize: '1.65rem', margin: 0, letterSpacing: '0.02em' }}>
-            The CLSL Chronicle
+          <h2 id="clsl-chronicle-heading" style={{ fontSize: sectionFilter ? '1.35rem' : '1.65rem', margin: 0, letterSpacing: '0.02em' }}>
+            {sectionFilter ? `${sectionFilter} Dispatches` : 'The CLSL Chronicle'}
           </h2>
           <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
-            Browse concise features, essays, and case studies with an interactive Margin Lens.
+            {sectionFilter
+              ? `Curated ${sectionFilter.toLowerCase()} pieces with an interactive Margin Lens.`
+              : 'Browse concise features, essays, and case studies with an interactive Margin Lens.'}
           </p>
         </div>
 
         <div className="row-wrap" style={{ gap: '6px' }}>
           <span className="status-tag status-tag-neutral">
-            Read: {userState.readIds.length}/{BROADSHEET_DISPATCHES.length}
+            Read: {scopedReadCount}/{scopedDispatches.length}
           </span>
           <span className="status-tag status-tag-neutral">
-            Saved: {userState.savedIds.length}
+            Saved: {scopedSavedCount}
           </span>
         </div>
       </div>
@@ -387,12 +413,88 @@ export function ReadingBroadsheetHub({
               setFilter(mode);
             }}
           >
-            {mode === 'all' ? 'All Dispatches' : mode === 'unread' ? 'Unread' : `Saved (${userState.savedIds.length})`}
+            {mode === 'all' ? 'All Dispatches' : mode === 'unread' ? 'Unread' : `Saved (${scopedSavedCount})`}
           </button>
         ))}
       </div>
 
-      {/* 3-column broadsheet layout */}
+      {/* Single-section grid OR 3-column broadsheet layout */}
+      {sectionFilter ? (
+        (() => {
+          const items = scopedDispatches.filter(matchesFilter);
+          return items.length === 0 ? (
+            <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+              No {sectionFilter.toLowerCase()} dispatches match this filter.
+            </p>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
+                gap: '16px',
+              }}
+            >
+              {items.map((item) => {
+                const isRead = readSet.has(item.id);
+                const isSaved = savedSet.has(item.id);
+                return (
+                  <article
+                    key={item.id}
+                    style={{
+                      borderTop: '2px solid var(--accent-lime)',
+                      paddingTop: '12px',
+                      paddingBottom: '12px',
+                      borderBottom: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div className="row-between" style={{ gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.72rem',
+                          color: 'var(--accent-orange-text)',
+                        }}
+                      >
+                        {item.sourceDesk} · {item.readTime}
+                      </span>
+                      <span className="meta-label">
+                        {isRead ? 'Read' : isSaved ? 'Saved' : item.level}
+                      </span>
+                    </div>
+                    <h4 style={{ fontSize: '1rem', margin: 0, lineHeight: 1.32 }}>
+                      {item.headline}
+                    </h4>
+                    <p className="muted-copy" style={{ fontSize: '0.83rem', margin: 0, lineHeight: 1.5 }}>
+                      {item.teaser}
+                    </p>
+                    <div className="row-wrap" style={{ gap: '8px', alignItems: 'center', marginTop: 'auto', paddingTop: '4px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                        onClick={() => openDispatch(item)}
+                      >
+                        Read more...
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '4px 9px', fontSize: '0.76rem' }}
+                        onClick={() => toggleSaved(item.id)}
+                      >
+                        {isSaved ? 'Saved' : 'Save'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          );
+        })()
+      ) : (
       <div
         style={{
           display: 'grid',
@@ -491,6 +593,7 @@ export function ReadingBroadsheetHub({
           );
         })}
       </div>
+      )}
 
       {/* Signature Nota Bene strip */}
       <div
@@ -516,7 +619,7 @@ export function ReadingBroadsheetHub({
             gap: '10px',
           }}
         >
-          {NOTA_BENE_ITEMS.map((nb) => (
+          {scopedNotaBene.map((nb) => (
             <div
               key={nb.id}
               style={{

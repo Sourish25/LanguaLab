@@ -8,6 +8,7 @@ import { formatDueDateLabel, isDueDateOverdue } from '../domain/time';
 import { getQuestionTopic, topicKey } from '../domain/topics';
 import type { ActiveSkill, Difficulty, LanguaLabState, ProgressionDeadline } from '../types/domain';
 import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
+import { BROADSHEET_DISPATCHES, type ReadingSectionName } from '../data/readingBroadsheet';
 import { ListeningDictationStudio } from './ListeningDictationStudio';
 import { ReadingBroadsheetHub } from './ReadingBroadsheetHub';
 import { WordOfTheDayCard } from './WordOfTheDayCard';
@@ -326,14 +327,6 @@ export function SkillDetailView({
         />
       )}
 
-      {skill === 'reading' && !selectedSection && (
-        <ReadingBroadsheetHub
-          studentKey={studentKey}
-          searchQuery={searchQuery}
-          onPracticeSection={(sec) => onPracticeTopic(sec)}
-        />
-      )}
-
       {teacherOnlyQuestions.length > 0 && onPracticeTeacherQuestions && (
         <section
           className="panel-card panel-card-emphasis scroll-reveal"
@@ -401,6 +394,9 @@ export function SkillDetailView({
                           <h3 style={{ fontSize: '1.04rem', margin: 0 }}>{sec.sectionName}</h3>
                           <span className="skill-format-tag">
                             {sec.total} Question{sec.total === 1 ? '' : 's'}
+                            {skill === 'reading'
+                              ? ` · ${BROADSHEET_DISPATCHES.filter((d) => d.linkedSection === sec.sectionName).length} Reads`
+                              : ''}
                           </span>
                         </div>
                       </div>
@@ -508,6 +504,14 @@ export function SkillDetailView({
 
       {(!isStructured || selectedSection !== null) && (
         <>
+      {skill === 'reading' && selectedSection && (
+        <ReadingBroadsheetHub
+          studentKey={studentKey}
+          sectionFilter={selectedSection as ReadingSectionName}
+          searchQuery={searchQuery}
+          onPracticeSection={(sec) => onPracticeTopic(sec)}
+        />
+      )}
       <section className="panel-card scroll-reveal" aria-labelledby="skill-progress-heading">
         <div className="section-header-row" style={{ marginBottom: '12px' }}>
           <div>
