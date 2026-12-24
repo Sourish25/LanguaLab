@@ -453,7 +453,7 @@ export function HomeDashboard({
               <span className="streak-bento-icon is-daily" aria-hidden="true">
                 <FlameIcon size={15} />
               </span>
-              <span className="bento-card-title">Daily Practice Streak</span>
+              <span className="bento-card-title">DAILY DRILLING</span>
             </span>
             {(streaks.practicedToday || streaks.dailyStreakDays > 0) && (
               <span className={`streak-status-caption ${streaks.practicedToday ? 'is-active' : ''}`}>

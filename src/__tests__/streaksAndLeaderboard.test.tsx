@@ -162,7 +162,7 @@ describe('Daily Practice Streak, Correctness Streak & Leaderboard', () => {
 
     // Home streak strip visible for Demo Student
     const streakRegion = screen.getByLabelText(/Your practice and correctness streaks/i);
-    expect(within(streakRegion).getByText(/Daily Practice Streak/i)).toBeInTheDocument();
+    expect(within(streakRegion).getByText(/DAILY DRILLING/i)).toBeInTheDocument();
     expect(within(streakRegion).getByText(/Correctness Streak/i)).toBeInTheDocument();
 
     // Jump to Leaderboard via button -> STU-00001-1-2 ranks #1 with 1 day daily & 3 correct
