@@ -189,12 +189,9 @@ export function MistakesView({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="panel-card scroll-reveal">
-        <div className="section-header-row">
+        <div className="section-header-row" style={{ marginBottom: 0 }}>
           <div>
             <h1>Mistake Vault &amp; Concept Review</h1>
-            <p className="muted-copy">
-              Review the questions you did wrong above, then study the topic materials at the bottom to improve across all 6 skills.
-            </p>
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
             {unresolvedCount > 0 && (
@@ -209,26 +206,6 @@ export function MistakesView({
                 Practice Again ({unresolvedCount})
               </button>
             )}
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
-            gap: '0.85rem',
-            marginTop: '0.5rem',
-          }}
-        >
-          <div className="section-pill-row">
-            <span>Pending Practice</span>
-            <strong style={{ color: unresolvedCount > 0 ? 'var(--accent-orange-text)' : 'var(--accent-lime-text)' }}>
-              {unresolvedCount}
-            </strong>
-          </div>
-          <div className="section-pill-row">
-            <span>Cleared History</span>
-            <strong style={{ color: 'var(--accent-lime-text)' }}>{clearedCount}</strong>
           </div>
         </div>
       </div>
