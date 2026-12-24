@@ -90,11 +90,12 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(screen.getByRole('heading', { name: 'Feeling' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Collaborating' })).toBeInTheDocument();
 
+    expect(screen.queryByText(/3 Categories · 9 Sections/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open Life Skills/i })).not.toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: /Open Thinking/i }));
     expect(pickedCategory).toBe('thinking');
-
-    await user.click(screen.getByRole('button', { name: /Open Life Skills/i }));
-    expect(opened).toBe(true);
+    expect(opened).toBe(false);
   });
 
   it('filters LifeSkillsView by initialCategory and category filter buttons', async () => {
