@@ -13,13 +13,18 @@ export function BrandSealIcon({ size = 44 }: BrandSealProps) {
     <svg
       width={size}
       height={size}
-      viewBox="9 9 29.5 29.5"
+      viewBox="2 2 44 44"
       fill="none"
       aria-hidden="true"
     >
-      <path d="M10.5 15.5H15.5V32H26.5V37H10.5Z" fill="var(--logo-ink, #FFFFFF)" />
-      <path d="M19.5 10.5H24.5V23.5H37V28.5H19.5Z" fill="var(--logo-lime, #B8F25A)" />
-      <circle cx="33" cy="14.5" r="3.6" fill="var(--logo-orange, #FF8A1E)" />
+      <path d="M4.5 4H21V7.6H8.1V17.4H21V21H4.5V4Z" fill="var(--logo-ink, #FFFFFF)" />
+      <path d="M27 4H30.6V17.4H43.5V21H27V4Z" fill="var(--logo-lime, #B8F25A)" />
+      <circle cx="39.8" cy="7.8" r="3.6" fill="var(--logo-orange, #FF8A1E)" />
+      <path
+        d="M4.5 27H21V30.5H8.1V33.75H21V44H4.5V40.5H17.4V37.25H4.5V27Z"
+        fill="var(--logo-lime, #B8F25A)"
+      />
+      <path d="M27 27H30.6V40.4H43.5V44H27V27Z" fill="var(--logo-ink, #FFFFFF)" />
     </svg>
   );
 }
