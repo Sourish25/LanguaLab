@@ -36,9 +36,14 @@ import type {
   UserSession,
 } from '../types/domain';
 import {
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
+  type LifeSkillCategoryId,
+} from '../data/lifeSkills';
+import {
   BattleIcon,
   CopyIcon,
-  LifeSkillsIcon,
+  LifeSkillCategoryIcon,
   SkillIcon,
   SpeakingIcon,
   TimerIcon,
@@ -99,6 +104,7 @@ export function LiveBattleView({
   const [speakingMode, setSpeakingMode] = useState<'menu' | 'speed-game' | 'roleplay' | 'debates' | 'gd'>('menu');
   const [arenaInSession, setArenaInSession] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
+  const [selectedLifeCategory, setSelectedLifeCategory] = useState<LifeSkillCategoryId>('thinking');
   const [rematchSkill, setRematchSkill] = useState<BattleSkill>('vocabulary');
   const [phase, setPhase] = useState<BattlePhase>('lobby');
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -1049,67 +1055,111 @@ export function LiveBattleView({
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {renderHubHeader()}
 
-        {/* All 7 skills supported in Live Battle */}
+        {/* All 7 skills divided side-by-side like Home: English Communication Skills + Life Skills */}
         <div className="panel-card battle-skill-panel">
           <div className="battle-step-header">
             <span className="battle-step-pill">1</span>
             <h2>Select Battle Skill</h2>
           </div>
-          <div className="battle-skill-grid" role="radiogroup" aria-label="Battle skill selection">
-            {BATTLE_SKILLS.map((skill) => {
-              const active = selectedSkill === skill;
-              const eligibleCount =
-                skill === 'reading'
-                  ? 5
-                  : skill === 'writing' || skill === 'speaking'
-                    ? 6
-                    : skill === 'life-skills'
-                      ? 36
-                      : bank.filter((q) => q.skill === skill).length;
-              return (
-                <button
-                  key={skill}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={`battle-skill-card${active ? ' is-selected' : ''}`}
-                  onClick={() => {
-                    playSound('select');
-                    setSelectedSkill(skill);
-                    setSpeakingMode('menu');
-                    setArenaInSession(false);
-                    setLobbyError(null);
-                  }}
-                >
-                  <div className="battle-skill-card-top">
-                    <span className="battle-skill-icon">
-                      {skill === 'life-skills' ? (
-                        <LifeSkillsIcon size={20} />
-                      ) : (
-                        <SkillIcon skill={skill} size={20} />
+          <div className="home-skills-split" role="radiogroup" aria-label="Battle skill selection">
+            <div className="stack-sm">
+              <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.96rem' }}>English Communication Skills</strong>
+                <span className="meta-label">6 Skills</span>
+              </div>
+              <div className="skills-grid skills-grid-pairs">
+                {(['vocabulary', 'grammar', 'listening', 'speaking', 'reading', 'writing'] as const).map((skill) => {
+                  const active = selectedSkill === skill;
+                  const eligibleCount =
+                    skill === 'reading'
+                      ? 5
+                      : skill === 'writing' || skill === 'speaking'
+                        ? 6
+                        : bank.filter((q) => q.skill === skill).length;
+                  return (
+                    <button
+                      key={skill}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`battle-skill-card${active ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        playSound('select');
+                        setSelectedSkill(skill);
+                        setSpeakingMode('menu');
+                        setArenaInSession(false);
+                        setLobbyError(null);
+                      }}
+                    >
+                      <div className="battle-skill-card-top">
+                        <span className="battle-skill-icon">
+                          <SkillIcon skill={skill} size={20} />
+                        </span>
+                        <span className="battle-format-badge">
+                          {skill === 'reading'
+                            ? '1 Para · 5 MCQs'
+                            : skill === 'speaking'
+                              ? '4 Modes'
+                              : '5 MCQs'}
+                        </span>
+                      </div>
+                      <strong>{battleSkillLabel(skill)}</strong>
+                      <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                        {battleSkillBlurb(skill)}
+                      </span>
+                      {skill !== 'reading' && skill !== 'speaking' && (
+                        <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
                       )}
-                    </span>
-                    <span className="battle-format-badge">
-                      {skill === 'reading'
-                        ? '1 Para · 5 MCQs'
-                        : skill === 'speaking'
-                          ? '4 Modes'
-                          : '5 MCQs'}
-                    </span>
-                  </div>
-                  <strong>{battleSkillLabel(skill)}</strong>
-                  <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                    {battleSkillBlurb(skill)}
-                  </span>
-                  {skill !== 'reading' && skill !== 'speaking' && (
-                    <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
-                  )}
-                  {skill === 'speaking' && (
-                    <span className="battle-pool-meta">Game · Role Play · Debates · GD</span>
-                  )}
-                </button>
-              );
-            })}
+                      {skill === 'speaking' && (
+                        <span className="battle-pool-meta">Game · Role Play · Debates · GD</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="stack-sm">
+              <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.96rem' }}>Life Skills</strong>
+                <span className="meta-label">3 Categories · 9 Sections</span>
+              </div>
+              <div className="home-life-skills-stack">
+                {LIFE_SKILL_CATEGORIES.map((cat) => {
+                  const active = selectedSkill === 'life-skills' && selectedLifeCategory === cat.id;
+                  const catSections = getLifeSkillSectionsByCategory(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={`Life Skills: ${cat.label}`}
+                      className={`battle-skill-card${active ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        playSound('select');
+                        setSelectedLifeCategory(cat.id);
+                        setSelectedSkill('life-skills');
+                        setSpeakingMode('menu');
+                        setArenaInSession(false);
+                        setLobbyError(null);
+                      }}
+                    >
+                      <div className="battle-skill-card-top">
+                        <span className="battle-skill-icon">
+                          <LifeSkillCategoryIcon category={cat.id} size={20} />
+                        </span>
+                        <span className="battle-format-badge">5 MCQs</span>
+                      </div>
+                      <strong>{cat.label}</strong>
+                      <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                        {catSections.map((s) => s.label).join(' · ')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 
