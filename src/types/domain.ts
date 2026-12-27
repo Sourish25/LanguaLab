@@ -116,6 +116,7 @@ export interface AccessCredential {
   assignedTeacherId?: string;
   studentSeatLimit?: number;
   label: string;
+  className?: string;
   passwordHash: string;
   defaultHandle?: string;
   isCr?: boolean;
@@ -186,6 +187,9 @@ export interface Question {
   source: 'seed' | 'teacher';
   teacherId?: string;
   teacherName?: string;
+  targetAudience?: 'all' | 'individual' | 'institute' | 'class';
+  targetInstituteId?: string;
+  targetTeacherId?: string;
   createdAt: string;
   youtube?: YouTubeListeningSource;
   passageId?: string;
@@ -218,6 +222,9 @@ export interface Assignment {
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
   teacherName?: string;
+  targetAudience?: 'all' | 'individual' | 'institute' | 'class';
+  targetInstituteId?: string;
+  targetTeacherId?: string;
   createdAt: string;
   preventRepeat: boolean;
 }
@@ -328,6 +335,9 @@ export interface WritingPrompt {
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
   teacherName?: string;
+  targetAudience?: 'all' | 'individual' | 'institute' | 'class';
+  targetInstituteId?: string;
+  targetTeacherId?: string;
   createdAt: string;
 }
 
@@ -389,6 +399,9 @@ export interface SpeakingParagraph {
   createdBy: 'curriculum' | 'teacher';
   teacherId?: string;
   teacherName?: string;
+  targetAudience?: 'all' | 'individual' | 'institute' | 'class';
+  targetInstituteId?: string;
+  targetTeacherId?: string;
   createdAt: string;
 }
 

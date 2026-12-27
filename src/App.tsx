@@ -57,6 +57,7 @@ import {
   removeSpeakingParagraph,
   removeTeacherMessage,
   removeWritingPrompt,
+  renameInstituteInState,
   resetSeenHistory,
   reviewSpeakingAttempt,
   reviewWritingSubmission,
@@ -69,6 +70,7 @@ import {
   updateCredentialLabel,
   updateCredentialPassword,
   updateQuestionInBank,
+  updateTeacherClassName,
   upsertProgressionDeadline,
   upsertTopicMaterial,
 } from './domain/actions';
@@ -1667,6 +1669,14 @@ export function App() {
     updateState((prev) => removeQuestionFromBank(prev, questionId), { immediate: true });
   };
 
+  const handleRenameInstitute = (instituteId: string, newName: string) => {
+    updateState((prev) => renameInstituteInState(prev, instituteId, newName), { immediate: true });
+  };
+
+  const handleUpdateTeacherClassName = (teacherId: string, className: string) => {
+    updateState((prev) => updateTeacherClassName(prev, teacherId, className), { immediate: true });
+  };
+
   const handlePublishAssignment = (assignment: Assignment) => {
     updateState(
       (prev) => {
@@ -2557,6 +2567,7 @@ export function App() {
               onResetPassword={handleResetCredentialPassword}
               onUpdateLabel={handleUpdateCredentialLabel}
               onRevokeCredential={handleRemoveAccessId}
+              onRenameInstitute={handleRenameInstitute}
             />
           ) : session.role === 'teacher' ? (
             <TeacherStudio
@@ -2587,6 +2598,7 @@ export function App() {
               onSendTeacherAnnouncement={handleSendTeacherAnnouncement}
               onRemoveTeacherMessage={handleRemoveTeacherMessage}
               onResetStudentPassword={handleResetCredentialPassword}
+              onUpdateClassName={handleUpdateTeacherClassName}
             />
           ) : runner ? (
             runner.kind === 'assessment' ? (
@@ -2786,6 +2798,8 @@ export function App() {
               state={studentScopedState}
               assignmentStatuses={assignmentStatuses}
               studentTeacherId={activeCredential?.assignedTeacherId}
+              studentInstituteId={activeCredential?.instituteId}
+              isIndividualStudent={isIndividualStudent}
               searchQuery={searchQuery}
               onStartAssignment={handleStartAssignment}
               onOpenSkill={handleOpenSkill}

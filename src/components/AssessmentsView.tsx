@@ -26,6 +26,8 @@ export interface AssessmentsViewProps {
   state: LanguaLabState;
   assignmentStatuses: Map<string, AssignmentStatusReport>;
   studentTeacherId?: string;
+  studentInstituteId?: string;
+  isIndividualStudent?: boolean;
   searchQuery?: string;
   onStartAssignment: (assignment: Assignment) => void;
   onOpenSkill?: (skill: AllSkill, assignment?: Assignment) => void;
@@ -43,6 +45,8 @@ export function AssessmentsView({
   state,
   assignmentStatuses,
   studentTeacherId,
+  studentInstituteId,
+  isIndividualStudent = false,
   searchQuery = '',
   onStartAssignment,
   onOpenSkill,
@@ -51,15 +55,35 @@ export function AssessmentsView({
 }: AssessmentsViewProps) {
   const teacherAssignments = useMemo(() => {
     const normStudentTeacher = studentTeacherId ? normalizeAccessId(studentTeacherId) : '';
+    const normStudentInst = (studentInstituteId ?? '').trim().toUpperCase();
+    const treatAsIndividual = isIndividualStudent || !normStudentTeacher;
     return state.assignments.filter((a) => {
       if (a.createdBy !== 'teacher') return false;
       if (a.teacherId) {
-        if (/^ADM-/i.test(normalizeAccessId(a.teacherId))) return true;
+        if (/^ADM-/i.test(normalizeAccessId(a.teacherId))) {
+          const audience = a.targetAudience ?? 'all';
+          if (audience === 'all') return true;
+          if (audience === 'individual') return treatAsIndividual;
+          if (audience === 'institute') {
+            return (
+              !treatAsIndividual &&
+              Boolean(a.targetInstituteId) &&
+              normStudentInst === a.targetInstituteId!.trim().toUpperCase()
+            );
+          }
+          if (audience === 'class') {
+            return (
+              Boolean(a.targetTeacherId) &&
+              normStudentTeacher === normalizeAccessId(a.targetTeacherId!)
+            );
+          }
+          return true;
+        }
         return Boolean(normStudentTeacher) && normalizeAccessId(a.teacherId) === normStudentTeacher;
       }
       return true;
     });
-  }, [state.assignments, studentTeacherId]);
+  }, [state.assignments, studentTeacherId, studentInstituteId, isIndividualStudent]);
 
   const teacherAssignmentIds = useMemo(
     () => new Set(teacherAssignments.map((a) => a.id)),

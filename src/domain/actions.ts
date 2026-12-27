@@ -550,6 +550,46 @@ export function addAssignment(state: LanguaLabState, assignment: Assignment): La
   };
 }
 
+export function renameInstituteInState(
+  state: LanguaLabState,
+  instituteId: string,
+  newName: string,
+): LanguaLabState {
+  const cleanName = newName.trim();
+  if (!cleanName) return state;
+  const targetId = instituteId.trim().toUpperCase();
+  const list = state.institutes ?? [];
+  if (!list.some((inst) => inst.id.toUpperCase() === targetId)) return state;
+  return {
+    ...state,
+    institutes: list.map((inst) =>
+      inst.id.toUpperCase() === targetId ? { ...inst, name: cleanName } : inst,
+    ),
+  };
+}
+
+export function updateTeacherClassName(
+  state: LanguaLabState,
+  teacherId: string,
+  className: string,
+): LanguaLabState {
+  const normId = normalizeAccessId(teacherId);
+  const cleanClass = className.trim();
+  return {
+    ...state,
+    accessIds: state.accessIds.map((cred) => {
+      if (normalizeAccessId(cred.id) !== normId) return cred;
+      const copy = { ...cred };
+      if (cleanClass) {
+        copy.className = cleanClass;
+      } else {
+        delete copy.className;
+      }
+      return copy;
+    }),
+  };
+}
+
 export function removeAssignment(state: LanguaLabState, assignmentId: string): LanguaLabState {
   return {
     ...state,

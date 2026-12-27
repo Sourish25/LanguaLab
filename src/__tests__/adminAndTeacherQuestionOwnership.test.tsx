@@ -438,23 +438,17 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     await user.click(screen.getByRole('checkbox', { name: /^Reading$/i }));
     await user.click(screen.getByRole('checkbox', { name: /^Thinking$/i }));
 
-    // Mandatory sub-sections are required so publishing without them is blocked
-    expect(screen.getByLabelText(/Grammar Sub-Section/i)).toBeRequired();
-    expect(screen.getByLabelText(/Thinking Sub-Section/i)).toBeRequired();
-    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
-    expect(published).toHaveLength(0);
+    // Sub-section dropdowns are NOT under Skills Included; they appear when adding a question manually
+    expect(screen.queryByLabelText(/Grammar Sub-Section/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Thinking Sub-Section/i)).not.toBeInTheDocument();
 
-    // Choose mandatory sub-sections for Grammar and Thinking
-    await user.selectOptions(screen.getByLabelText(/Grammar Sub-Section/i), 'Tenses');
-    await user.selectOptions(screen.getByLabelText(/Thinking Sub-Section/i), 'Critical Thinking');
+    // Publish works directly
     await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
 
     expect(published).toHaveLength(1);
     expect(published[0].title).toBe('National Grammar Challenge');
     expect(published[0].teacherId).toBe(DEMO_ADMIN_ID);
     expect(published[0].teacherName).toBe('CLSL Admin');
-    expect(published[0].topic).toContain('Grammar: Tenses');
-    expect(published[0].topic).toContain('Thinking: Critical Thinking');
 
     // Verify both a classroom student (has teacher) and an individual student (no teacher) see it
     const stateWithAdminAssignment = {

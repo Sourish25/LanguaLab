@@ -110,6 +110,7 @@ export interface StartupAdminConsoleProps {
   onRevokeCredential: (
     credentialId: string,
   ) => void | { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onRenameInstitute?: (instituteId: string, newName: string) => void;
 }
 
 type ProvisionSubView = 'directory' | 'create';
@@ -164,6 +165,7 @@ export function StartupAdminConsole({
   onResetPassword,
   onUpdateLabel,
   onRevokeCredential,
+  onRenameInstitute,
 }: StartupAdminConsoleProps) {
   const institutes = useMemo(
     () => (state.institutes ?? []).filter((inst) => inst.id !== INDIVIDUAL_INSTITUTE_ID),
@@ -243,6 +245,8 @@ export function StartupAdminConsole({
   const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [renamingInstId, setRenamingInstId] = useState<string | null>(null);
+  const [instRenameDraft, setInstRenameDraft] = useState('');
   const [localAdminTab, setLocalAdminTab] = useState<AdminTabId>('provisioning');
   const adminTab = activeTab ?? localAdminTab;
   const setAdminTab = (next: AdminTabId) => {
@@ -1588,12 +1592,66 @@ export function StartupAdminConsole({
                           style={{ cursor: 'default' }}
                         >
                           <div>
-                            <h3 style={{ fontSize: '1.08rem', margin: 0 }}>
-                              {inst.name}{' '}
-                              <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-lime-text)' }}>
-                                ({inst.id})
-                              </span>
-                            </h3>
+                            {renamingInstId === inst.id ? (
+                              <form
+                                className="row-wrap"
+                                style={{ gap: '6px', alignItems: 'center' }}
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const clean = instRenameDraft.trim();
+                                  if (!clean) return;
+                                  onRenameInstitute?.(inst.id, clean);
+                                  setRenamingInstId(null);
+                                  setInstRenameDraft('');
+                                  playSound('success');
+                                }}
+                              >
+                                <input
+                                  type="text"
+                                  className="field-control"
+                                  aria-label={`Rename institute ${inst.id}`}
+                                  value={instRenameDraft}
+                                  onChange={(e) => setInstRenameDraft(e.target.value)}
+                                  style={{ minBlockSize: '34px', maxWidth: '280px' }}
+                                  autoFocus
+                                />
+                                <button type="submit" className="btn btn-primary btn-sm">
+                                  Save Name
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => {
+                                    setRenamingInstId(null);
+                                    setInstRenameDraft('');
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : (
+                              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                                <h3 style={{ fontSize: '1.08rem', margin: 0 }}>
+                                  {inst.name}{' '}
+                                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-lime-text)' }}>
+                                    ({inst.id})
+                                  </span>
+                                </h3>
+                                {onRenameInstitute && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                      playSound('click');
+                                      setRenamingInstId(inst.id);
+                                      setInstRenameDraft(inst.name);
+                                    }}
+                                  >
+                                    Edit Name
+                                  </button>
+                                )}
+                              </div>
+                            )}
                             <p className="muted-copy" style={{ fontSize: '0.82rem', margin: '2px 0 0' }}>
                               Teachers: {totalInstTeachers}/{inst.purchasedTeacherSeats} · Students: {instStudents.length}/{inst.purchasedStudentSeats}
                             </p>

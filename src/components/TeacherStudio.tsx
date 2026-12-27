@@ -118,6 +118,7 @@ export interface TeacherStudioProps {
     studentId: string,
     newPassword: string,
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onUpdateClassName?: (teacherId: string, className: string) => void;
 }
 
 interface DraftSetQuestion {
@@ -214,6 +215,7 @@ export function TeacherStudio({
   onSendTeacherAnnouncement,
   onRemoveTeacherMessage,
   onResetStudentPassword,
+  onUpdateClassName,
 }: TeacherStudioProps) {
   const isAdminMode = mode === 'admin';
   const [authoringLifeSkills, setAuthoringLifeSkills] = useState(false);
@@ -231,6 +233,11 @@ export function TeacherStudio({
   const [assignSkills, setAssignSkills] = useState<AllSkill[]>([...ACTIVE_SKILLS]);
   const [assignLifeCategories, setAssignLifeCategories] = useState<LifeSkillCategoryId[]>([]);
   const [assignSkillSections, setAssignSkillSections] = useState<Record<string, string>>({});
+  const [assignTargetAudience, setAssignTargetAudience] = useState<'all' | 'individual' | 'institute' | 'class'>('all');
+  const [assignTargetInstituteId, setAssignTargetInstituteId] = useState('');
+  const [assignTargetTeacherId, setAssignTargetTeacherId] = useState('');
+  const [editingClassName, setEditingClassName] = useState(false);
+  const [classNameDraft, setClassNameDraft] = useState('');
   const [assignIsLive, setAssignIsLive] = useState(false);
   const [assignLiveStart, setAssignLiveStart] = useState('');
   const [assignLiveDuration, setAssignLiveDuration] = useState('30');
@@ -627,25 +634,13 @@ export function TeacherStudio({
       return;
     }
     if (isAdminMode) {
-      for (const sk of assignSkills) {
-        if (hasStructuredSections(sk) && !assignSkillSections[sk]?.trim()) {
-          setAssignFeedback({
-            ok: false,
-            text: `Select a sub-section for ${getSkillLabel(sk)} before publishing.`,
-          });
-          return;
-        }
+      if (assignTargetAudience === 'institute' && !assignTargetInstituteId.trim()) {
+        setAssignFeedback({ ok: false, text: 'Select an institute to receive this assignment.' });
+        return;
       }
-      for (const catId of assignLifeCategories) {
-        const key = `life:${catId}`;
-        if (!assignSkillSections[key]?.trim()) {
-          const catLabel = LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId;
-          setAssignFeedback({
-            ok: false,
-            text: `Select a sub-section for ${catLabel} before publishing.`,
-          });
-          return;
-        }
+      if (assignTargetAudience === 'class' && !assignTargetTeacherId.trim()) {
+        setAssignFeedback({ ok: false, text: 'Select a class/teacher to receive this assignment.' });
+        return;
       }
     }
     const hasMcq = selectedMcqSkills.length > 0;
@@ -722,6 +717,17 @@ export function TeacherStudio({
       createdBy: 'teacher',
       teacherId: currentTeacherId,
       teacherName: isAdminMode ? 'CLSL Admin' : session.displayName,
+      ...(isAdminMode
+        ? {
+            targetAudience: assignTargetAudience,
+            ...(assignTargetAudience === 'institute' && assignTargetInstituteId
+              ? { targetInstituteId: assignTargetInstituteId }
+              : {}),
+            ...(assignTargetAudience === 'class' && assignTargetTeacherId
+              ? { targetTeacherId: assignTargetTeacherId }
+              : {}),
+          }
+        : {}),
       createdAt: new Date().toISOString(),
       preventRepeat: true,
     };
@@ -738,6 +744,9 @@ export function TeacherStudio({
     setAssignmentCustomQuestions([]);
     setAssignLifeCategories([]);
     setAssignSkillSections({});
+    setAssignTargetAudience('all');
+    setAssignTargetInstituteId('');
+    setAssignTargetTeacherId('');
     setAssignManualOpen(false);
     setAssignBulkOpen(false);
     setAmFeedback(null);
@@ -1907,6 +1916,62 @@ export function TeacherStudio({
                   : 'Set Default CLSL Questions'
               : 'Teacher Studio'}
           </h1>
+          {!isAdminMode && onUpdateClassName && (() => {
+            const teacherCred = state.accessIds.find(
+              (c) => normalizeAccessId(c.id) === normalizeAccessId(currentTeacherId),
+            );
+            const currentClassName = teacherCred?.className?.trim() ?? '';
+            return editingClassName ? (
+              <form
+                className="row-wrap"
+                style={{ gap: '6px', marginTop: '6px', alignItems: 'center' }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  onUpdateClassName(currentTeacherId, classNameDraft.trim());
+                  setEditingClassName(false);
+                  playSound('success');
+                }}
+              >
+                <input
+                  type="text"
+                  className="field-control"
+                  aria-label="Class name"
+                  placeholder="e.g., Grade 10-A"
+                  value={classNameDraft}
+                  onChange={(e) => setClassNameDraft(e.target.value)}
+                  style={{ minBlockSize: '34px', maxWidth: '220px' }}
+                  autoFocus
+                />
+                <button type="submit" className="btn btn-primary btn-sm">
+                  Save Class
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setEditingClassName(false)}
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <div className="row-wrap" style={{ gap: '8px', marginTop: '6px', alignItems: 'center' }}>
+                <span className="status-tag status-tag-neutral">
+                  Class: {currentClassName || 'Not set'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setClassNameDraft(currentClassName);
+                    setEditingClassName(true);
+                  }}
+                >
+                  {currentClassName ? 'Edit Class Name' : 'Set Class Name'}
+                </button>
+              </div>
+            );
+          })()}
         </div>
 
         {(activeTab === 'bank' || activeTab === 'distribute') && (
@@ -2398,73 +2463,91 @@ export function TeacherStudio({
                       ))}
                     </div>
                   </div>
-                  {(assignSkills.some((sk) => hasStructuredSections(sk)) || assignLifeCategories.length > 0) && (
-                    <div
-                      className="responsive-two-col"
-                      style={{
-                        marginTop: '12px',
-                        paddingTop: '12px',
-                        borderTop: '1px solid var(--border-subtle)',
-                        gap: '10px',
-                      }}
-                    >
-                      {assignSkills
-                        .filter((sk) => hasStructuredSections(sk))
-                        .map((sk) => (
-                          <div key={sk} className="field-group">
-                            <label htmlFor={`assign-sub-${sk}`}>
-                              {getSkillLabel(sk)} Sub-Section{isAdminMode ? ' *' : ''}
-                            </label>
-                            <select
-                              id={`assign-sub-${sk}`}
-                              className="field-control"
-                              required={isAdminMode}
-                              value={assignSkillSections[sk] ?? ''}
-                              onChange={(e) => {
-                                setAssignFeedback(null);
-                                setAssignSkillSections((prev) => ({ ...prev, [sk]: e.target.value }));
-                              }}
-                            >
-                              <option value="">Select sub-section...</option>
-                              {getSkillSections(sk).map((sec) => (
-                                <option key={sec} value={sec}>
-                                  {sec}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
-                      {assignLifeCategories.map((catId) => {
-                        const catLabel = LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId;
-                        const key = `life:${catId}`;
-                        return (
-                          <div key={key} className="field-group">
-                            <label htmlFor={`assign-sub-${key}`}>
-                              {catLabel} Sub-Section{isAdminMode ? ' *' : ''}
-                            </label>
-                            <select
-                              id={`assign-sub-${key}`}
-                              className="field-control"
-                              required={isAdminMode}
-                              value={assignSkillSections[key] ?? ''}
-                              onChange={(e) => {
-                                setAssignFeedback(null);
-                                setAssignSkillSections((prev) => ({ ...prev, [key]: e.target.value }));
-                              }}
-                            >
-                              <option value="">Select sub-section...</option>
-                              {getLifeSkillSectionsByCategory(catId).map((sec) => (
-                                <option key={sec.id} value={sec.label}>
-                                  {sec.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
                 </fieldset>
+
+                {isAdminMode && (
+                  <fieldset
+                    style={{
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-control)',
+                      padding: '14px',
+                    }}
+                  >
+                    <legend style={{ fontWeight: 700, padding: '0 6px' }}>Target Audience</legend>
+                    <div className="responsive-two-col" style={{ gap: '12px' }}>
+                      <div className="field-group">
+                        <label htmlFor="admin-assign-audience">Who can see this assignment?</label>
+                        <select
+                          id="admin-assign-audience"
+                          className="field-control"
+                          value={assignTargetAudience}
+                          onChange={(e) => {
+                            setAssignFeedback(null);
+                            setAssignTargetAudience(
+                              e.target.value as 'all' | 'individual' | 'institute' | 'class',
+                            );
+                          }}
+                        >
+                          <option value="all">All Students</option>
+                          <option value="individual">Individual Students Only (STU-00000-0-N)</option>
+                          <option value="institute">Specific Institute</option>
+                          <option value="class">Specific Class / Teacher</option>
+                        </select>
+                      </div>
+
+                      {assignTargetAudience === 'institute' && (
+                        <div className="field-group">
+                          <label htmlFor="admin-assign-institute">Select Institute *</label>
+                          <select
+                            id="admin-assign-institute"
+                            className="field-control"
+                            required
+                            value={assignTargetInstituteId}
+                            onChange={(e) => {
+                              setAssignFeedback(null);
+                              setAssignTargetInstituteId(e.target.value);
+                            }}
+                          >
+                            <option value="">Choose institute...</option>
+                            {(state.institutes ?? [])
+                              .filter((inst) => inst.id !== '00000')
+                              .map((inst) => (
+                                <option key={inst.id} value={inst.id}>
+                                  {inst.name} ({inst.id})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {assignTargetAudience === 'class' && (
+                        <div className="field-group">
+                          <label htmlFor="admin-assign-class">Select Class / Teacher *</label>
+                          <select
+                            id="admin-assign-class"
+                            className="field-control"
+                            required
+                            value={assignTargetTeacherId}
+                            onChange={(e) => {
+                              setAssignFeedback(null);
+                              setAssignTargetTeacherId(e.target.value);
+                            }}
+                          >
+                            <option value="">Choose class / teacher...</option>
+                            {state.accessIds
+                              .filter((c) => c.role === 'teacher')
+                              .map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.className ? `${t.className} · ` : ''}
+                                  {t.label} ({t.id})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  </fieldset>
+                )}
 
                 <div
                   style={{
