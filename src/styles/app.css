@@ -627,6 +627,69 @@ select option {
   gap: 12px;
 }
 
+.rail-theme-btn {
+  transition: transform 160ms ease, background-color 220ms ease, border-color 220ms ease, color 220ms ease;
+}
+
+.rail-theme-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.theme-icon-stack {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.theme-icon-layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transform-origin: center;
+  transition:
+    transform 480ms cubic-bezier(0.34, 1.38, 0.64, 1),
+    opacity 260ms ease;
+  will-change: transform, opacity;
+}
+
+.rail-theme-btn:not(.is-light) .theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.rail-theme-btn:not(.is-light) .theme-icon-moon {
+  opacity: 0;
+  transform: rotate(110deg) scale(0.45);
+}
+
+.rail-theme-btn.is-light .theme-icon-sun {
+  opacity: 0;
+  transform: rotate(-110deg) scale(0.45);
+}
+
+.rail-theme-btn.is-light .theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.rail-theme-btn:not(.is-light):hover:not(:disabled) .theme-icon-sun {
+  transform: rotate(28deg) scale(1.06);
+}
+
+.rail-theme-btn.is-light:hover:not(:disabled) .theme-icon-moon {
+  transform: rotate(-18deg) scale(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-theme-btn,
+  .theme-icon-layer {
+    transition: none;
+  }
+}
+
 .rail-icon-btn,
 .rail-plus-btn {
   inline-size: 44px;

@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../App';
 import { DEMO_STUDENT_ID, DEMO_STUDENT_PASSWORD } from '../domain/accessIds';
 import {
@@ -85,5 +85,83 @@ describe('Theme helper and WorkspaceRail toggle', () => {
     const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
     const themeBtn = within(rail).getByRole('button', { name: 'Switch to dark mode' });
     expect(themeBtn).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('expands a circular view transition from the clicked theme button center when supported', async () => {
+    const user = userEvent.setup({ delay: null });
+    const animateSpy = vi.fn();
+    const origAnimate = document.documentElement.animate;
+    let resolveReady: () => void = () => {};
+    let resolveFinished: () => void = () => {};
+    const readyPromise = new Promise<void>((res) => {
+      resolveReady = res;
+    });
+    const finishedPromise = new Promise<void>((res) => {
+      resolveFinished = res;
+    });
+    const startVT = vi.fn((cb: () => void) => {
+      cb();
+      return { ready: readyPromise, finished: finishedPromise };
+    });
+
+    Object.defineProperty(document.documentElement, 'animate', {
+      configurable: true,
+      value: animateSpy,
+    });
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      value: startVT,
+    });
+
+    try {
+      render(<App />);
+      await signInAsStudent(user);
+
+      const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
+      const themeBtn = within(rail).getByRole('button', { name: 'Switch to light mode' });
+      vi.spyOn(themeBtn, 'getBoundingClientRect').mockReturnValue({
+        left: 20,
+        top: 120,
+        width: 40,
+        height: 40,
+        right: 60,
+        bottom: 160,
+        x: 20,
+        y: 120,
+        toJSON: () => ({}),
+      });
+
+      await user.click(themeBtn);
+      expect(startVT).toHaveBeenCalledTimes(1);
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(document.documentElement.classList.contains('is-theme-transitioning')).toBe(true);
+
+      resolveReady();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(animateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          clipPath: [
+            'circle(0px at 40px 140px)',
+            expect.stringMatching(/^circle\([\d.]+px at 40px 140px\)$/),
+          ],
+        }),
+        expect.objectContaining({
+          duration: 500,
+          pseudoElement: '::view-transition-new(root)',
+        }),
+      );
+
+      resolveFinished();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(document.documentElement.classList.contains('is-theme-transitioning')).toBe(false);
+    } finally {
+      Object.defineProperty(document.documentElement, 'animate', {
+        configurable: true,
+        value: origAnimate,
+      });
+      Reflect.deleteProperty(document, 'startViewTransition');
+    }
   });
 });

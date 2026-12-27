@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { LifeSkillCategoryId } from './data/lifeSkills';
 import { AboutUsPage } from './components/AboutUsPage';
 import { AssessmentsView } from './components/AssessmentsView';
@@ -1512,11 +1513,79 @@ export function App() {
     applyTheme(theme);
   }, [theme]);
 
-  const handleToggleTheme = () => {
+  const themeTransitionSeqRef = useRef(0);
+
+  const handleToggleTheme = (origin?: { x: number; y: number }) => {
     const next = toggleTheme(theme);
     saveTheme(next);
-    applyTheme(next);
-    setTheme(next);
+
+    const root = document.documentElement;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const startViewTransition = (
+      document as Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready: Promise<void>;
+          finished: Promise<void>;
+        };
+      }
+    ).startViewTransition;
+
+    if (!startViewTransition || prefersReduced || typeof window === 'undefined') {
+      applyTheme(next);
+      setTheme(next);
+      return;
+    }
+
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y),
+    );
+
+    const seq = (themeTransitionSeqRef.current += 1);
+    root.classList.add('is-theme-transitioning');
+
+    const transition = startViewTransition.call(document, () => {
+      flushSync(() => {
+        applyTheme(next);
+        setTheme(next);
+      });
+    });
+
+    transition.ready
+      .then(() => {
+        if (seq !== themeTransitionSeqRef.current) return;
+        root.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 500,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        );
+      })
+      .catch(() => {
+        // Ignore aborted transition when rapidly toggling theme.
+      });
+
+    transition.finished
+      .catch(() => {
+        // Ignore aborted transition rejection.
+      })
+      .finally(() => {
+        if (seq === themeTransitionSeqRef.current) {
+          root.classList.remove('is-theme-transitioning');
+        }
+      });
   };
 
   const handleToggleSound = () => {

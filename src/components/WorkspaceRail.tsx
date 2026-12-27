@@ -10,7 +10,7 @@ export interface WorkspaceRailProps {
   theme: ThemeMode;
   canScrollTop: boolean;
   onToggleSound: () => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (origin?: { x: number; y: number }) => void;
   onScrollTop: () => void;
   onQuickAction: () => void;
 }
@@ -48,12 +48,23 @@ export function WorkspaceRail({
           aria-pressed={isLight}
           aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
           title={isLight ? 'Theme: Light (switch to dark)' : 'Theme: Dark (switch to light)'}
-          onClick={() => {
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
             playSound('select');
-            onToggleTheme();
+            onToggleTheme({
+              x: rect.left + rect.width / 2,
+              y: rect.top + rect.height / 2,
+            });
           }}
         >
-          {isLight ? <MoonIcon size={18} /> : <SunIcon size={18} />}
+          <span className="theme-icon-stack" aria-hidden="true">
+            <span className="theme-icon-layer theme-icon-sun">
+              <SunIcon size={18} />
+            </span>
+            <span className="theme-icon-layer theme-icon-moon">
+              <MoonIcon size={18} />
+            </span>
+          </span>
         </button>
 
         <button

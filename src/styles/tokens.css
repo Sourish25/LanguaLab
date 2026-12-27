@@ -178,3 +178,17 @@
     --logo-orange: Highlight;
   }
 }
+
+:root.is-theme-transitioning::view-transition-old(root),
+:root.is-theme-transitioning::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root.is-theme-transitioning::view-transition-old(root) {
+  z-index: 1;
+}
+
+:root.is-theme-transitioning::view-transition-new(root) {
+  z-index: 2;
+}
