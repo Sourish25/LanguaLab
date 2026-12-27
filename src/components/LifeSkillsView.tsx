@@ -33,10 +33,10 @@ function SectionGlyph({ id }: { id: LifeSkillSectionId }) {
           <path d="M9 18H15M10 21H14M12 3C8.7 3 6 5.7 6 9C6 11.4 7.4 13.4 9.4 14.4V16H14.6V14.4C16.6 13.4 18 11.4 18 9C18 5.7 15.3 3 12 3Z" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
         </svg>
       );
-    case 'decision-making':
+    case 'innovation-creativity':
       return (
         <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M12 20V8M12 8L6 4M12 8L18 4M6 4V8M18 4V8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+          <path d="M12 3L14.2 9.2L20.5 11.5L14.2 13.8L12 20L9.8 13.8L3.5 11.5L9.8 9.2L12 3Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
         </svg>
       );
     case 'critical-thinking':
@@ -489,7 +489,7 @@ export function LifeSkillsView({
                 : `${LIFE_SKILL_CATEGORIES.find((c) => c.id === selectedCategory)?.label ?? ''} Life Skills`}
             </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Thinking (Critical and Creative, Problem Solving, Decision Making), Feeling (Emotional Intelligence, Compassion, Resilience), and Collaborating (Leadership, Teamwork, Ethicality).
+              Thinking (Critical Thinking, Problem Solving and Decision Making, Innovation and Creativity), Feeling (Emotional Intelligence, Compassion, Resilience), and Collaborating (Leadership, Teamwork, Ethicality).
             </p>
           </div>
           <span className="meta-label">

@@ -86,10 +86,10 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open Thinking Resources/i }));
     expect(screen.getByRole('heading', { name: /Life Skills Study Resources/i })).toBeInTheDocument();
     expect(screen.getByText(/Resources Coming Soon/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Problem Solving/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Problem Solving and Decision Making/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Open Problem Solving/i }));
-    expect(screen.getByRole('heading', { name: /^Problem Solving$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Open Problem Solving and Decision Making/i }));
+    expect(screen.getByRole('heading', { name: /^Problem Solving and Decision Making$/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^Coming Soon$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Back to Life Skills Sections/i }));
     expect(screen.getByRole('heading', { name: /Life Skills Study Resources/i })).toBeInTheDocument();

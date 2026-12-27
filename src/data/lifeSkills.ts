@@ -1,9 +1,9 @@
 import { normalizeAccessId } from '../domain/accessIds';
 
 export type LifeSkillSectionId =
-  | 'problem-solving'
-  | 'decision-making'
   | 'critical-thinking'
+  | 'problem-solving'
+  | 'innovation-creativity'
   | 'leadership-skills'
   | 'collaboration'
   | 'emotional-awareness'
@@ -42,139 +42,9 @@ export interface LifeSkillSection {
 
 export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   {
-    id: 'problem-solving',
-    label: 'Problem Solving',
-    tagline: 'Frame the root cause before choosing a fix.',
-    description: 'Break complex obstacles into clear parts, test practical solutions, and prevent repeat failures.',
-    takeaways: [
-      'Separate visible symptoms from the underlying root cause before acting.',
-      'Compare at least two viable options by effort, risk, and impact.',
-      'Review outcomes after applying a fix so the same issue does not return.',
-    ],
-    questions: [
-      {
-        id: 'ps-1',
-        scenario: 'Your team misses a weekly project deadline for the third week in a row. Everyone says they were busy with other tasks.',
-        prompt: 'What is the strongest first step to solve this problem?',
-        options: [
-          'Ask everyone to work longer hours every weekend immediately.',
-          'Map where time was lost across the workflow to identify the root bottleneck.',
-          'Drop the least visible feature without checking stakeholder impact.',
-          'Reassign all remaining tasks to the fastest teammate.',
-        ],
-        correctIndex: 1,
-        explanation: 'Mapping the workflow pinpoints the real bottleneck (unclear handoffs, shifting scope, or overloaded steps) instead of masking it with overtime.',
-      },
-      {
-        id: 'ps-2',
-        scenario: 'During a live lab presentation, the projector suddenly stops displaying your slides.',
-        prompt: 'Which action demonstrates effective real-time problem solving?',
-        options: [
-          'Pause the entire session indefinitely until someone replaces the cable.',
-          'Read silently from your laptop without addressing the audience.',
-          'Continue verbally using key notes while a teammate checks the backup copy or adapter.',
-          'Cancel the presentation and leave the room.',
-        ],
-        correctIndex: 2,
-        explanation: 'Keeping momentum while parallel-troubleshooting protects the goal of the presentation and reduces disruption.',
-      },
-      {
-        id: 'ps-3',
-        scenario: 'A study group keeps getting different answers to the same practice case study.',
-        prompt: 'How should the group resolve the mismatch?',
-        options: [
-          'Take a quick majority vote and move on without reviewing.',
-          'Pick the answer suggested by the loudest speaker.',
-          'Trace each answer step by step against the exact facts and criteria in the case.',
-          'Skip the question and hope it does not appear later.',
-        ],
-        correctIndex: 2,
-        explanation: 'Tracing the reasoning step by step exposes hidden assumptions and helps the entire group learn the correct method.',
-      },
-      {
-        id: 'ps-4',
-        scenario: 'You fixed a recurring scheduling clash by manually emailing everyone every morning, which now takes 40 minutes a day.',
-        prompt: 'Why should you revisit this solution?',
-        options: [
-          'A workaround that creates heavy recurring effort should be replaced with a simpler system.',
-          'Manual emails are never read by teammates.',
-          'You should never change a process once it works once.',
-          'Daily reminders are only useful on Mondays.',
-        ],
-        correctIndex: 0,
-        explanation: 'Sustainable problem solving looks for root fixes (such as a shared calendar) that eliminate repeated manual effort.',
-      },
-    ],
-  },
-  {
-    id: 'decision-making',
-    label: 'Decision Making',
-    tagline: 'Weigh evidence, trade-offs, and timing clearly.',
-    description: 'Choose well under uncertainty by balancing goals, constraints, risks, and reversibility.',
-    takeaways: [
-      'Define the exact criteria that matter before comparing alternatives.',
-      'Act faster on reversible decisions and take extra care on irreversible ones.',
-      'Set a clear check-in point to adjust course if new facts appear.',
-    ],
-    questions: [
-      {
-        id: 'dm-1',
-        scenario: 'You have two days before final exams and must choose between reviewing weak core topics or perfecting an already strong chapter.',
-        prompt: 'Which decision rule gives the best overall outcome?',
-        options: [
-          'Study only the strong chapter because it feels more comfortable.',
-          'Prioritize weak high-weight topics first, then do a quick sweep of strong areas.',
-          'Avoid studying both until the night before to keep ideas fresh.',
-          'Pick whichever topic has the shortest notes.',
-        ],
-        correctIndex: 1,
-        explanation: 'Allocating scarce time where expected gain is highest maximizes overall readiness without neglecting strengths.',
-      },
-      {
-        id: 'dm-2',
-        scenario: 'A student club must decide between two low-cost poster designs today so printing stays on schedule.',
-        prompt: 'What is the smartest approach here?',
-        options: [
-          'Delay printing for two weeks to survey every student on campus.',
-          'Cancel the event because the design is not perfect.',
-          'Choose the clearer, on-brand option now since the decision is low-risk and reversible later.',
-          'Print both versions at double the budget without approval.',
-        ],
-        correctIndex: 2,
-        explanation: 'Low-risk, easily adjustable choices benefit from timely action rather than analysis paralysis.',
-      },
-      {
-        id: 'dm-3',
-        scenario: 'Your team is split between two software tools. One is cheaper, while the other integrates smoothly with existing work.',
-        prompt: 'What should guide the final decision?',
-        options: [
-          'Whichever logo looks more modern.',
-          'A weighted comparison of total cost, setup time, reliability, and team workflow needs.',
-          'The first tool mentioned in the meeting.',
-          'Flipping a coin to save meeting time.',
-        ],
-        correctIndex: 1,
-        explanation: 'Scoring choices against shared criteria exposes total trade-offs instead of focusing on a single surface factor.',
-      },
-      {
-        id: 'dm-4',
-        scenario: 'After choosing a new study routine, your quiz scores drop for two consecutive weeks.',
-        prompt: 'What shows mature decision making?',
-        options: [
-          'Stick with the routine strictly to prove you were right.',
-          'Blame the quizzes for being harder than expected.',
-          'Review the outcome objectively, adjust the routine, and test the revision.',
-          'Stop tracking quiz scores altogether.',
-        ],
-        correctIndex: 2,
-        explanation: 'Good decision makers separate ego from results and update their choices when evidence shows they are not working.',
-      },
-    ],
-  },
-  {
     id: 'critical-thinking',
-    label: 'Critical and Creative',
-    tagline: 'Question assumptions, verify claims, and generate fresh options.',
+    label: 'Critical Thinking',
+    tagline: 'Question assumptions, verify evidence, and reason clearly.',
     description: 'Evaluate arguments logically, spot bias or missing evidence, and distinguish facts from opinions.',
     takeaways: [
       'Always ask what evidence supports a claim and what might disprove it.',
@@ -233,6 +103,136 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
         ],
         correctIndex: 1,
         explanation: 'Selective quoting can hide major risks; checking the underlying distribution ensures a balanced conclusion.',
+      },
+    ],
+  },
+  {
+    id: 'problem-solving',
+    label: 'Problem Solving and Decision Making',
+    tagline: 'Frame the root cause, weigh trade-offs, and choose well.',
+    description: 'Break complex obstacles into clear parts, compare viable options against clear criteria, and act decisively under uncertainty.',
+    takeaways: [
+      'Separate visible symptoms from the underlying root cause before acting.',
+      'Compare at least two viable options by effort, risk, impact, and reversibility.',
+      'Review outcomes after choosing so you can adjust course if new facts appear.',
+    ],
+    questions: [
+      {
+        id: 'ps-1',
+        scenario: 'Your team misses a weekly project deadline for the third week in a row. Everyone says they were busy with other tasks.',
+        prompt: 'What is the strongest first step to solve this problem?',
+        options: [
+          'Ask everyone to work longer hours every weekend immediately.',
+          'Map where time was lost across the workflow to identify the root bottleneck.',
+          'Drop the least visible feature without checking stakeholder impact.',
+          'Reassign all remaining tasks to the fastest teammate.',
+        ],
+        correctIndex: 1,
+        explanation: 'Mapping the workflow pinpoints the real bottleneck (unclear handoffs, shifting scope, or overloaded steps) instead of masking it with overtime.',
+      },
+      {
+        id: 'ps-2',
+        scenario: 'During a live lab presentation, the projector suddenly stops displaying your slides.',
+        prompt: 'Which action demonstrates effective real-time problem solving?',
+        options: [
+          'Pause the entire session indefinitely until someone replaces the cable.',
+          'Read silently from your laptop without addressing the audience.',
+          'Continue verbally using key notes while a teammate checks the backup copy or adapter.',
+          'Cancel the presentation and leave the room.',
+        ],
+        correctIndex: 2,
+        explanation: 'Keeping momentum while parallel-troubleshooting protects the goal of the presentation and reduces disruption.',
+      },
+      {
+        id: 'dm-1',
+        scenario: 'You have two days before final exams and must choose between reviewing weak core topics or perfecting an already strong chapter.',
+        prompt: 'Which decision rule gives the best overall outcome?',
+        options: [
+          'Study only the strong chapter because it feels more comfortable.',
+          'Prioritize weak high-weight topics first, then do a quick sweep of strong areas.',
+          'Avoid studying both until the night before to keep ideas fresh.',
+          'Pick whichever topic has the shortest notes.',
+        ],
+        correctIndex: 1,
+        explanation: 'Allocating scarce time where expected gain is highest maximizes overall readiness without neglecting strengths.',
+      },
+      {
+        id: 'dm-3',
+        scenario: 'Your team is split between two software tools. One is cheaper, while the other integrates smoothly with existing work.',
+        prompt: 'What should guide the final decision?',
+        options: [
+          'Whichever logo looks more modern.',
+          'A weighted comparison of total cost, setup time, reliability, and team workflow needs.',
+          'The first tool mentioned in the meeting.',
+          'Flipping a coin to save meeting time.',
+        ],
+        correctIndex: 1,
+        explanation: 'Scoring choices against shared criteria exposes total trade-offs instead of focusing on a single surface factor.',
+      },
+    ],
+  },
+  {
+    id: 'innovation-creativity',
+    label: 'Innovation and Creativity',
+    tagline: 'Reframe constraints, explore bold ideas, and prototype fast.',
+    description: 'Generate original solutions, combine perspectives across domains, and test small experiments to turn fresh ideas into value.',
+    takeaways: [
+      'Generate multiple divergent ideas before filtering or judging them.',
+      'Treat constraints like tight budgets or short timelines as creative prompts.',
+      'Test rough prototypes early so real feedback shapes the final solution.',
+    ],
+    questions: [
+      {
+        id: 'ic-1',
+        scenario: 'Your campus club wants to double attendance at a study workshop but has zero budget for ads or refreshments.',
+        prompt: 'Which response shows strong creative thinking?',
+        options: [
+          'Cancel the workshop because promotion always requires money.',
+          'Reframe the zero-budget limit by partnering with peer mentors, class groups, and quick 5-minute demo teasers.',
+          'Keep sending the exact same poster to the same chat every hour.',
+          'Wait until next semester hoping someone donates funds.',
+        ],
+        correctIndex: 1,
+        explanation: 'Treating constraints as design prompts opens practical, low-cost collaborations and fresh outreach formats.',
+      },
+      {
+        id: 'ic-2',
+        scenario: 'During a brainstorm for a new app feature, a teammate immediately criticizes every unusual suggestion as "unrealistic."',
+        prompt: 'How should you keep innovation flowing in the session?',
+        options: [
+          'End the brainstorm early and pick the oldest feature idea.',
+          'Only allow the team leader to suggest ideas from now on.',
+          'Separate idea generation from evaluation so wild ideas can spark practical combinations before judging them.',
+          'Delete all notes taken so far and start writing code blindly.',
+        ],
+        correctIndex: 2,
+        explanation: 'Deferring judgment during divergent thinking lets teams build on bold prompts before narrowing to feasible options.',
+      },
+      {
+        id: 'ic-3',
+        scenario: 'You have an original idea for a library booking board, and you are unsure if students will actually use it.',
+        prompt: 'What is the smartest next step to validate your innovation?',
+        options: [
+          'Spend four months building a polished system before showing it to anyone.',
+          'Build a simple paper or spreadsheet mock-up and test it with ten students for a week.',
+          'Assume everyone will love it because you find it convenient.',
+          'Discard the idea because it has never been tried on campus.',
+        ],
+        correctIndex: 1,
+        explanation: 'Fast, low-cost prototyping gathers real user feedback early so you can refine or pivot before heavy investment.',
+      },
+      {
+        id: 'ic-4',
+        scenario: 'A team trying to make science notes easier to remember keeps copying the same dense bullet-list format.',
+        prompt: 'Which approach encourages genuine innovation?',
+        options: [
+          'Make the bullet points slightly smaller so more fit on one page.',
+          'Change the font color while keeping the same structure.',
+          'Borrow techniques from storytelling, visual mapping, and quick teach-back challenges to test new formats.',
+          'Copy a textbook chapter verbatim into a shared document.',
+        ],
+        correctIndex: 2,
+        explanation: 'Cross-pollinating ideas from other fields breaks routine patterns and sparks genuinely better learning experiences.',
       },
     ],
   },
@@ -694,8 +694,8 @@ export const LIFE_SKILL_CATEGORIES: readonly LifeSkillCategoryMeta[] = [
   {
     id: 'thinking',
     label: 'Thinking',
-    tagline: 'Think critically and creatively to solve problems and decide well.',
-    sectionIds: ['critical-thinking', 'problem-solving', 'decision-making'],
+    tagline: 'Practice critical thinking, problem solving, decision making, and creative innovation.',
+    sectionIds: ['critical-thinking', 'problem-solving', 'innovation-creativity'],
   },
   {
     id: 'feeling',

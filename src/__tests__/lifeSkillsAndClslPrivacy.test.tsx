@@ -28,9 +28,9 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
 
   it('defines all 9 Life Skills sections with exact requested labels', () => {
     expect(LIFE_SKILL_SECTIONS.map((s) => s.label)).toEqual([
-      'Problem Solving',
-      'Decision Making',
-      'Critical and Creative',
+      'Critical Thinking',
+      'Problem Solving and Decision Making',
+      'Innovation and Creativity',
       'Leadership',
       'Teamwork',
       'Emotional Intelligence',
@@ -47,9 +47,9 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Collaborating',
     ]);
     expect(getLifeSkillSectionsByCategory('thinking').map((s) => s.label)).toEqual([
-      'Critical and Creative',
-      'Problem Solving',
-      'Decision Making',
+      'Critical Thinking',
+      'Problem Solving and Decision Making',
+      'Innovation and Creativity',
     ]);
     expect(getLifeSkillSectionsByCategory('feeling').map((s) => s.label)).toEqual([
       'Emotional Intelligence',
@@ -120,16 +120,16 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'Critical and Creative' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Problem Solving' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Decision Making' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Problem Solving and Decision Making' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Innovation and Creativity' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Emotional Intelligence' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Feeling \(3\)/i }));
     expect(screen.getByRole('heading', { name: 'Emotional Intelligence' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Compassion' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Resilience' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Problem Solving' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Problem Solving and Decision Making' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Collaborating \(3\)/i }));
     expect(screen.getByRole('heading', { name: 'Leadership' })).toBeInTheDocument();
@@ -148,9 +148,9 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     );
 
     for (const label of [
-      'Critical and Creative',
-      'Problem Solving',
-      'Decision Making',
+      'Critical Thinking',
+      'Problem Solving and Decision Making',
+      'Innovation and Creativity',
       'Emotional Intelligence',
       'Compassion',
       'Resilience',
@@ -177,7 +177,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     }
 
     expect(screen.getByText(/Session Complete/i)).toBeInTheDocument();
-    expect(screen.getByText(/Problem Solving: 4\/4 \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Critical Thinking: 4\/4 \(100%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Key Takeaways/i)).toBeInTheDocument();
   });
 
