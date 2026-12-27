@@ -196,4 +196,59 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     expect(onAllocInd).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Newly Issued Credentials \(1\)/i)).toBeInTheDocument();
   });
+
+  it('hides institute 00000 and nests All Institutes -> Teachers -> Students dropdowns cleanly', async () => {
+    const user = userEvent.setup();
+    const base = createInitialState();
+    const stateWith00000 = {
+      ...base,
+      institutes: [
+        ...(base.institutes ?? []),
+        {
+          id: '00000',
+          name: 'CLSL Individual Learners',
+          purchasedTeacherSeats: 0,
+          purchasedStudentSeats: 100,
+          createdAt: '2026-12-27T08:00:00.000Z',
+        },
+      ],
+    };
+
+    render(
+      <StartupAdminConsole
+        state={stateWith00000}
+        session={{
+          role: 'admin',
+          accessId: DEMO_ADMIN_ID,
+          displayName: 'CLSL Admin',
+          signedInAt: new Date().toISOString(),
+        }}
+        activeTab="provisioning"
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onAllocateIndividualStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
+
+    // Big outer dropdown lists ONLY real classroom institute (00000 hidden!)
+    const allInstBtn = screen.getByRole('button', { name: /All Institutes \(1\)/i });
+    expect(allInstBtn).toBeInTheDocument();
+    await user.click(allInstBtn);
+    expect(screen.queryByText(/CLSL Individual Learners/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /LanguaLab Flagship Institute/i })).toBeInTheDocument();
+
+    // 1st inner dropdown: Teachers (10)
+    await user.click(screen.getByRole('button', { name: /Teachers \(10\)/i }));
+    expect(screen.getByText('TCH-00001-1')).toBeInTheDocument();
+
+    // 2nd inner dropdown next to each teacher: Students (100)
+    const studentDropdowns = screen.getAllByRole('button', { name: /Students \(100\)/i });
+    expect(studentDropdowns).toHaveLength(10);
+    await user.click(studentDropdowns[0]);
+    expect(screen.getByText('STU-00001-1-1')).toBeInTheDocument();
+  });
 });

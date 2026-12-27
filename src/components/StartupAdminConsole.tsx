@@ -4,6 +4,7 @@ import {
   getIndividualStudents,
   getStudentsForTeacher,
   getTeacherSeatUsage,
+  INDIVIDUAL_INSTITUTE_ID,
   isIndividualStudentCredential,
   normalizeAccessId,
   normalizeInstituteCode,
@@ -143,7 +144,10 @@ export function StartupAdminConsole({
   onUpdateLabel,
   onRevokeCredential,
 }: StartupAdminConsoleProps) {
-  const institutes = state.institutes ?? [];
+  const institutes = useMemo(
+    () => (state.institutes ?? []).filter((inst) => inst.id !== INDIVIDUAL_INSTITUTE_ID),
+    [state.institutes],
+  );
   const teachers = useMemo(
     () => state.accessIds.filter((c) => c.role === 'teacher'),
     [state.accessIds],
@@ -166,6 +170,7 @@ export function StartupAdminConsole({
   const [createForm, setCreateForm] = useState<CreateFormKind>('teacher');
   const [expandedInstIds, setExpandedInstIds] = useState<Record<string, boolean>>({});
   const [expandedTeacherIds, setExpandedTeacherIds] = useState<Record<string, boolean>>({});
+  const [allInstitutesOpen, setAllInstitutesOpen] = useState<boolean | null>(null);
   const [indCreateOpen, setIndCreateOpen] = useState(false);
   const [directorySearch, setDirectorySearch] = useState('');
   const [directoryTeacherFilter, setDirectoryTeacherFilter] = useState<string>('all');
@@ -241,8 +246,11 @@ export function StartupAdminConsole({
     ? allocTeacherId
     : teachers[0]?.id ?? '';
 
+  const isAllInstitutesOpen =
+    allInstitutesOpen ?? (Boolean(normalizedQuery) || directoryInstFilter !== 'all' || directoryTeacherFilter !== 'all');
+
   const isInstExpanded = (instId: string) =>
-    expandedInstIds[instId] ?? (Boolean(normalizedQuery) || directoryTeacherFilter !== 'all' || institutes.length <= 2);
+    expandedInstIds[instId] ?? (Boolean(normalizedQuery) || directoryTeacherFilter !== 'all');
 
   const toggleInstExpanded = (instId: string) => {
     setExpandedInstIds((prev) => ({
@@ -1441,13 +1449,13 @@ export function StartupAdminConsole({
             </div>
           </section>
 
-          {/* Institutes & Teacher-to-Student Directory (teachers start collapsed to prevent 1000-row scrolling!) */}
+          {/* Institutes & Teacher-to-Student Directory (nested dropdowns: Institutes -> Teachers -> Students) */}
           <section className="panel-card stack-sm" aria-labelledby="directory-heading">
               <div className="section-header-row" style={{ marginBottom: '4px' }}>
                 <div>
                   <h2 id="directory-heading">Institutes &amp; Teacher Rosters</h2>
                   <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                    Teachers stay collapsed by default. Pick a teacher filter or click any row to view paginated students.
+                    Open All Institutes, expand Teachers inside an institute, then open Students next to any teacher.
                   </p>
                 </div>
                 {teacherOptions.length > 0 && (
@@ -1457,6 +1465,10 @@ export function StartupAdminConsole({
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
                         playSound('click');
+                        setAllInstitutesOpen(true);
+                        const nextInsts: Record<string, boolean> = {};
+                        for (const inst of visibleInstitutes) nextInsts[inst.id] = true;
+                        setExpandedInstIds(nextInsts);
                         setAllTeachersExpanded(true);
                       }}
                     >
@@ -1468,6 +1480,8 @@ export function StartupAdminConsole({
                       onClick={() => {
                         playSound('click');
                         setAllTeachersExpanded(false);
+                        setExpandedInstIds({});
+                        setAllInstitutesOpen(false);
                       }}
                     >
                       Collapse All
@@ -1476,7 +1490,46 @@ export function StartupAdminConsole({
                 )}
               </div>
 
-              {visibleInstitutes.length === 0 ? (
+              <button
+                type="button"
+                aria-expanded={isAllInstitutesOpen}
+                aria-label={`All Institutes (${visibleInstitutes.length})`}
+                onClick={() => {
+                  playSound('click');
+                  setAllInstitutesOpen(!isAllInstitutesOpen);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '14px 16px',
+                  borderRadius: 'var(--radius-tile)',
+                  border: `1px solid ${isAllInstitutesOpen ? 'var(--accent-lime)' : 'var(--border-control)'}`,
+                  background: 'var(--bg-card-hover)',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
+                  <span className={`admin-chevron ${isAllInstitutesOpen ? 'is-open' : ''}`} aria-hidden="true">
+                    <ChevronDownIcon size={16} />
+                  </span>
+                  <strong style={{ fontSize: '1.05rem' }}>
+                    All Institutes ({visibleInstitutes.length})
+                  </strong>
+                  <span className="status-tag status-tag-neutral">
+                    {teachers.length} Teachers · {classStudents.length} Students
+                  </span>
+                </div>
+                <span className="admin-collapse-btn">
+                  <span>{isAllInstitutesOpen ? 'Hide Institutes' : 'Show Institutes'}</span>
+                </span>
+              </button>
+
+              {isAllInstitutesOpen && (visibleInstitutes.length === 0 ? (
                 <div className="empty-state-box">
                   <h3>No Institutes Match Current Filter</h3>
                   <p className="muted-copy">Register an institute or clear your search query.</p>
@@ -1498,14 +1551,13 @@ export function StartupAdminConsole({
                       })
                       .sort((a, b) => compareByOption(a, b, directorySort));
                     const instStudents = classStudents.filter((s) => s.instituteId === inst.id);
+                    const totalInstTeachers = teachers.filter((t) => t.instituteId === inst.id).length;
                     const expanded = isInstExpanded(inst.id);
                     return (
                       <article key={inst.id} className="admin-inst-card">
-                        <button
-                          type="button"
-                          onClick={() => toggleInstExpanded(inst.id)}
-                          aria-expanded={expanded}
+                        <div
                           className="admin-inst-head"
+                          style={{ cursor: 'default' }}
                         >
                           <div>
                             <h3 style={{ fontSize: '1.08rem', margin: 0 }}>
@@ -1515,16 +1567,25 @@ export function StartupAdminConsole({
                               </span>
                             </h3>
                             <p className="muted-copy" style={{ fontSize: '0.82rem', margin: '2px 0 0' }}>
-                              Teachers: {teachers.filter((t) => t.instituteId === inst.id).length}/{inst.purchasedTeacherSeats} · Students: {instStudents.length}/{inst.purchasedStudentSeats}
+                              Teachers: {totalInstTeachers}/{inst.purchasedTeacherSeats} · Students: {instStudents.length}/{inst.purchasedStudentSeats}
                             </p>
                           </div>
-                          <span className="admin-collapse-btn">
-                            <span>{expanded ? 'Hide' : 'Show'}</span>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${expanded ? 'btn-primary' : 'btn-secondary'}`}
+                            aria-expanded={expanded}
+                            onClick={() => {
+                              playSound('click');
+                              toggleInstExpanded(inst.id);
+                            }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                          >
+                            <span>Teachers ({instTeachers.length})</span>
                             <span className={`admin-chevron ${expanded ? 'is-open' : ''}`} aria-hidden="true">
                               <ChevronDownIcon size={13} />
                             </span>
-                          </span>
-                        </button>
+                          </button>
+                        </div>
 
                         {expanded && (
                           instTeachers.length === 0 ? (
@@ -1557,18 +1618,7 @@ export function StartupAdminConsole({
                                 return (
                                   <div key={teacher.id} className="admin-teacher-card">
                                     <div className="admin-teacher-head">
-                                      <button
-                                        type="button"
-                                        className="admin-teacher-toggle"
-                                        aria-expanded={tExpanded}
-                                        onClick={() => {
-                                          playSound('click');
-                                          toggleTeacherExpanded(teacher.id);
-                                        }}
-                                      >
-                                        <span className={`admin-chevron ${tExpanded ? 'is-open' : ''}`} aria-hidden="true">
-                                          <ChevronDownIcon size={14} />
-                                        </span>
+                                      <div className="row-wrap" style={{ gap: '8px', alignItems: 'center', minWidth: 0 }}>
                                         <strong className="admin-dir-id">{teacher.id}</strong>
                                         <span className="status-tag status-tag-passed">Teacher</span>
                                         <span className="admin-teacher-label">{teacher.label}</span>
@@ -1577,8 +1627,23 @@ export function StartupAdminConsole({
                                             ? `Seats: ${usage.used}/${usage.limit}`
                                             : `${filteredAssigned.length} shown (${usage.used}/${usage.limit})`}
                                         </span>
-                                      </button>
+                                      </div>
                                       <div className="admin-dir-actions">
+                                        <button
+                                          type="button"
+                                          className={`btn btn-sm ${tExpanded ? 'btn-primary' : 'btn-secondary'}`}
+                                          aria-expanded={tExpanded}
+                                          onClick={() => {
+                                            playSound('click');
+                                            toggleTeacherExpanded(teacher.id);
+                                          }}
+                                          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                                        >
+                                          <span>Students ({filteredAssigned.length})</span>
+                                          <span className={`admin-chevron ${tExpanded ? 'is-open' : ''}`} aria-hidden="true">
+                                            <ChevronDownIcon size={13} />
+                                          </span>
+                                        </button>
                                         <button
                                           type="button"
                                           className="btn btn-secondary btn-sm"
@@ -1712,7 +1777,7 @@ export function StartupAdminConsole({
                     );
                   })}
                 </div>
-              )}
+              ))}
             </section>
         </div>
       )}
