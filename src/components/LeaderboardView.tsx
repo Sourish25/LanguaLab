@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
 import { playSound } from '../domain/soundFx';
 import {
@@ -18,6 +18,8 @@ export interface LeaderboardViewProps {
   searchQuery?: string;
   onBackToHome?: () => void;
 }
+
+const LEADERBOARD_PAGE_SIZE = 20;
 
 const SORT_OPTIONS: Array<{ key: LeaderboardSortKey; label: string }> = [
   { key: 'daily', label: 'Daily Streak' },
@@ -158,8 +160,13 @@ export function LeaderboardView({
 }: LeaderboardViewProps) {
   const [sortBy, setSortBy] = useState<LeaderboardSortKey>('daily');
   const [cycleMode, setCycleMode] = useState<'current' | 'previous'>('current');
+  const [page, setPage] = useState(1);
   const normCurrentId = currentStudentId ? normalizeAccessId(currentStudentId) : '';
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    setPage(1);
+  }, [sortBy, cycleMode, normalizedQuery]);
 
   const currentWeek = useMemo(() => getWeeklyLeaderboardWindow(), []);
   const previousWeek = useMemo(() => getPreviousWeeklyLeaderboardWindow(), []);
@@ -181,6 +188,14 @@ export function LeaderboardView({
       `${entry.studentId} ${entry.displayName}`.toLowerCase().includes(normalizedQuery),
     );
   }, [entries, normalizedQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleEntries.length / LEADERBOARD_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * LEADERBOARD_PAGE_SIZE;
+  const pagedEntries = useMemo(
+    () => visibleEntries.slice(pageStart, pageStart + LEADERBOARD_PAGE_SIZE),
+    [visibleEntries, pageStart],
+  );
 
   const topThree = entries.slice(0, 3);
   const currentEntry = normCurrentId
@@ -438,7 +453,7 @@ export function LeaderboardView({
                 </tr>
               </thead>
               <tbody>
-                {visibleEntries.map((entry) => {
+                {pagedEntries.map((entry) => {
                   const isSelf = normCurrentId && normalizeAccessId(entry.studentId) === normCurrentId;
                   return (
                     <tr
@@ -520,6 +535,53 @@ export function LeaderboardView({
                 })}
               </tbody>
             </table>
+            {totalPages > 1 && (
+              <div className="admin-pagination" role="navigation" aria-label="Leaderboard pagination">
+                <span className="admin-pagination-summary">
+                  Showing {pageStart + 1}-{Math.min(pageStart + LEADERBOARD_PAGE_SIZE, visibleEntries.length)} of{' '}
+                  {visibleEntries.length} · Page {safePage} of {totalPages}
+                </span>
+                <div className="admin-pagination-controls">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={safePage <= 1}
+                    onClick={() => {
+                      playSound('click');
+                      setPage((prev) => Math.max(1, prev - 1));
+                    }}
+                  >
+                    Prev
+                  </button>
+                  <select
+                    className="field-control admin-page-jump"
+                    aria-label="Jump to leaderboard page"
+                    value={safePage}
+                    onChange={(e) => {
+                      playSound('click');
+                      setPage(Number(e.target.value) || 1);
+                    }}
+                  >
+                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                      <option key={pageNum} value={pageNum}>
+                        Page {pageNum}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={safePage >= totalPages}
+                    onClick={() => {
+                      playSound('click');
+                      setPage((prev) => Math.min(totalPages, prev + 1));
+                    }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>

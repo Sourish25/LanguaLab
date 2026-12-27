@@ -349,8 +349,8 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     );
 
     expect(screen.getByRole('button', { name: /View Bank \(1\)/i })).toBeInTheDocument();
-    expect(screen.getByText(/Your Question Distribution/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 item you set for your students across 7 skills/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Your Question Distribution/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Default CLSL Bank Distribution/i)).not.toBeInTheDocument();
     expect(screen.getByText(/0 scenario questions across Thinking, Feeling, and Collaborating/i)).toBeInTheDocument();
   });
 

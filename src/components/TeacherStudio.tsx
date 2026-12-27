@@ -1974,14 +1974,6 @@ export function TeacherStudio({
             ? LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) +
               customLifeSkillsForRole.length
             : customLifeSkillsForRole.length;
-          const lifeEasy = customLifeSkillsForRole.filter((q) => q.difficulty === 'easy').length;
-          const lifeMedium = customLifeSkillsForRole.filter((q) => q.difficulty === 'medium').length;
-          const lifeHard = customLifeSkillsForRole.filter((q) => q.difficulty === 'hard').length;
-          const totalEasy = skillStats.reduce((sum, s) => sum + s.easy, 0) + lifeEasy;
-          const totalMedium = skillStats.reduce((sum, s) => sum + s.medium, 0) + lifeMedium;
-          const totalHard = skillStats.reduce((sum, s) => sum + s.hard, 0) + lifeHard;
-          const totalTagged = totalEasy + totalMedium + totalHard;
-          const totalItems = skillStats.reduce((sum, s) => sum + s.total, 0) + lifeSkillsTotalCount;
 
           return (
             <div
@@ -2145,44 +2137,6 @@ export function TeacherStudio({
                       })}
                     </div>
                   </section>
-                </div>
-              </section>
-
-              <section className="bento-card teacher-bank-balance-card" aria-label="Question bank difficulty balance">
-                <div className="teacher-bank-balance-head">
-                  <div>
-                    <h3 className="bento-card-title" style={{ fontSize: '1.05rem', margin: 0 }}>
-                      {isAdminMode ? 'Default CLSL Bank Distribution' : 'Your Question Distribution'}
-                    </h3>
-                    <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
-                      {isAdminMode
-                        ? `${totalItems} default CLSL ${totalItems === 1 ? 'item' : 'items'} across 7 skills`
-                        : `${totalItems} ${totalItems === 1 ? 'item' : 'items'} you set for your students across 7 skills`}
-                    </p>
-                  </div>
-                  <div className="teacher-balance-legend">
-                    <span className="teacher-diff-chip is-easy">Foundational · {totalEasy}</span>
-                    <span className="teacher-diff-chip is-medium">Independent · {totalMedium}</span>
-                    <span className="teacher-diff-chip is-hard">Proficient · {totalHard}</span>
-                  </div>
-                </div>
-                <div className="teacher-balance-bar" role="presentation">
-                  {totalTagged > 0 && (
-                    <>
-                      <div
-                        className="teacher-balance-seg is-easy"
-                        style={{ width: `${(totalEasy / totalTagged) * 100}%` }}
-                      />
-                      <div
-                        className="teacher-balance-seg is-medium"
-                        style={{ width: `${(totalMedium / totalTagged) * 100}%` }}
-                      />
-                      <div
-                        className="teacher-balance-seg is-hard"
-                        style={{ width: `${(totalHard / totalTagged) * 100}%` }}
-                      />
-                    </>
-                  )}
                 </div>
               </section>
             </div>

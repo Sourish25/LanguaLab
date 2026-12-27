@@ -3,7 +3,7 @@ import type { LifeSkillCategoryId } from './data/lifeSkills';
 import { AboutUsPage } from './components/AboutUsPage';
 import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { ContactSupportDialog } from './components/ContactSupportDialog';
+import { ContactUsPage } from './components/ContactUsPage';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
@@ -322,6 +322,11 @@ function isAboutRoute(pathname: string): boolean {
   return clean === '/about' || clean === '/about-us';
 }
 
+function isContactRoute(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/contact' || clean === '/contact-us';
+}
+
 export function App() {
   const localTombstonesRef = useRef<WorkspaceTombstones>(loadLocalTombstones());
   const [{ state, storageWarning }, setWorkspace] = useState(() => {
@@ -365,8 +370,12 @@ export function App() {
   const [aboutOpen, setAboutOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' && isAboutRoute(window.location.pathname),
   );
+  const [supportOpen, setSupportOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' && isContactRoute(window.location.pathname),
+  );
 
   const openAboutPage = useCallback(() => {
+    setSupportOpen(false);
     setAboutOpen(true);
     try {
       if (typeof window !== 'undefined' && !isAboutRoute(window.location.pathname)) {
@@ -380,11 +389,29 @@ export function App() {
     }
   }, []);
 
-  const closeAboutPage = useCallback(() => {
-    const wasAbout = typeof window !== 'undefined' && isAboutRoute(window.location.pathname);
+  const openContactPage = useCallback(() => {
     setAboutOpen(false);
+    setSupportOpen(true);
     try {
-      if (wasAbout) {
+      if (typeof window !== 'undefined' && !isContactRoute(window.location.pathname)) {
+        window.history.pushState({ page: 'contact' }, '', '/contact');
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0 });
+      }
+    } catch {
+      // Ignore history API restrictions.
+    }
+  }, []);
+
+  const closePublicPages = useCallback(() => {
+    const wasPublic =
+      typeof window !== 'undefined' &&
+      (isAboutRoute(window.location.pathname) || isContactRoute(window.location.pathname));
+    setAboutOpen(false);
+    setSupportOpen(false);
+    try {
+      if (wasPublic) {
         window.history.pushState({ page: 'app' }, '', '/');
         if (typeof window.scrollTo === 'function') {
           window.scrollTo({ top: 0 });
@@ -399,11 +426,11 @@ export function App() {
     if (typeof window === 'undefined') return undefined;
     const handlePopState = () => {
       setAboutOpen(isAboutRoute(window.location.pathname));
+      setSupportOpen(isContactRoute(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-  const [supportOpen, setSupportOpen] = useState(false);
   const [idlePlayground, setIdlePlayground] = useState<{ active: boolean; studentLabel?: string }>({
     active: false,
   });
@@ -1273,7 +1300,7 @@ export function App() {
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
-    closeAboutPage();
+    closePublicPages();
     sessionRef.current = normalizedSession;
     void hydrateFromCloud({ background: false, skipProfileCheck: true });
   };
@@ -2202,23 +2229,27 @@ export function App() {
     return match.rank as 1 | 2 | 3;
   }, [session?.role, session?.accessId, state, activeCredential?.assignedTeacherId]);
 
+  if (supportOpen) {
+    return (
+      <ContactUsPage
+        session={session}
+        onNavigateToLogin={closePublicPages}
+        onReturnToWorkspace={closePublicPages}
+        onOpenAbout={openAboutPage}
+      />
+    );
+  }
+
   if (aboutOpen) {
     return (
-      <>
-        <AboutUsPage
-          isSignedIn={session !== null}
-          activeDisplayName={session?.displayName}
-          activeAccessId={session?.accessId}
-          onNavigateToLogin={closeAboutPage}
-          onReturnToWorkspace={closeAboutPage}
-          onOpenSupport={() => setSupportOpen(true)}
-        />
-        <ContactSupportDialog
-          open={supportOpen}
-          session={session}
-          onClose={() => setSupportOpen(false)}
-        />
-      </>
+      <AboutUsPage
+        isSignedIn={session !== null}
+        activeDisplayName={session?.displayName}
+        activeAccessId={session?.accessId}
+        onNavigateToLogin={closePublicPages}
+        onReturnToWorkspace={closePublicPages}
+        onOpenSupport={openContactPage}
+      />
     );
   }
 
@@ -2265,12 +2296,7 @@ export function App() {
         )}
         <SiteCornerControls
           onOpenAbout={openAboutPage}
-          onOpenSupport={() => setSupportOpen(true)}
-        />
-        <ContactSupportDialog
-          open={supportOpen}
-          session={null}
-          onClose={() => setSupportOpen(false)}
+          onOpenSupport={openContactPage}
         />
       </>
     );
@@ -2974,13 +3000,7 @@ export function App() {
 
       <SiteCornerControls
         onOpenAbout={openAboutPage}
-        onOpenSupport={() => setSupportOpen(true)}
-      />
-
-      <ContactSupportDialog
-        open={supportOpen}
-        session={session}
-        onClose={() => setSupportOpen(false)}
+        onOpenSupport={openContactPage}
       />
     </div>
   );

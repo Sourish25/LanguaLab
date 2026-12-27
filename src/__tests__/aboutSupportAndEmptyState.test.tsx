@@ -32,10 +32,11 @@ describe('About Us Page, ID Ordering, Contact Us & Redesigned Empty Assignments 
     expect(screen.getByText(/Master 7 Skills Including Life Skills/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Buy IDs for Individuals or Institutes/i })).toBeInTheDocument();
 
-    // Open Contact Us directly from the About Us page header
+    // Open Contact Us dedicated page directly from the About Us page header
     const header = screen.getByRole('banner');
     await user.click(within(header).getByRole('button', { name: /^Contact Us$/i }));
-    expect(screen.getByRole('heading', { name: /^Contact Us$/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/contact');
+    expect(screen.getByRole('heading', { name: /Contact CLSL/i })).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Access ID or Email/i), 'student@school.edu');
     await user.type(screen.getByLabelText(/How can we help\?/i), 'Unable to play a listening video on my browser.');
     await user.click(screen.getByRole('button', { name: /Send Support Request/i }));
@@ -53,10 +54,8 @@ describe('About Us Page, ID Ordering, Contact Us & Redesigned Empty Assignments 
     expect(savedFeedback[0].rating).toBe(4);
     expect(savedFeedback[0].category).toBe('feature');
 
-    await user.click(screen.getByRole('button', { name: /Close Contact Us/i }));
-
     // Return to Login using Sign In button in header
-    await user.click(within(header).getByRole('button', { name: /^Sign In$/i }));
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: /^Sign In$/i }));
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
 

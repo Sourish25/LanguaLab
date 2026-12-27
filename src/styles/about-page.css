@@ -1088,3 +1088,45 @@
     transition: none;
   }
 }
+
+/* ===== Standalone Contact Us Page ===== */
+
+.contact-page-main {
+  gap: 36px;
+}
+
+.contact-page-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.35fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.contact-page-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.contact-channel-card {
+  gap: 12px;
+}
+
+.contact-email-mono {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.94rem;
+  color: var(--text-primary);
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.contact-form-card {
+  gap: 18px;
+}
+
+@media (max-width: 960px) {
+  .contact-page-grid {
+    grid-template-columns: 1fr;
+  }
+}
