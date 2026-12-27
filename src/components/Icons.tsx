@@ -14,6 +14,8 @@ export function BrandSealIcon({ size = 44 }: BrandSealProps) {
   const headMaskId = `clsl-head-mask-${uid}`;
   const brainMaskId = `clsl-brain-mask-${uid}`;
   const brainClipId = `clsl-brain-clip-${uid}`;
+  const skullCavity =
+    'M 13.1 16.4 C 13.1 11.2 17.2 7.5 22.8 7.5 C 27.6 7.5 31.2 10.6 31.4 15.2 C 31.5 19.0 29.1 22.3 25.5 23.6 C 23.6 24.3 21.5 24.5 19.6 24.1 C 15.6 23.3 13.1 20.3 13.1 16.4 Z';
   const brainOuter =
     'M 16.4 19.6 C 14.3 19.2 13.0 17.4 13.2 15.3 C 12.6 13.7 13.4 11.8 15.0 11.1 C 15.7 9.4 17.7 8.4 19.7 8.9 C 21.2 7.6 23.6 7.6 25.1 9.0 C 27.1 8.9 28.9 10.2 29.4 12.1 C 30.8 13.2 31.1 15.2 30.2 16.8 C 30.0 18.6 28.5 20.0 26.6 20.1 C 24.7 20.2 23.2 20.6 21.4 20.6 C 19.6 20.6 18.0 20.1 16.4 19.6 Z';
 
@@ -28,10 +30,7 @@ export function BrandSealIcon({ size = 44 }: BrandSealProps) {
       <defs>
         <mask id={headMaskId}>
           <rect width="48" height="48" fill="#FFFFFF" />
-          <path
-            fill="#000000"
-            d="M 13.1 16.4 C 13.1 11.2 17.2 7.5 22.8 7.5 C 27.6 7.5 31.2 10.6 31.4 15.2 C 31.5 19.0 29.1 22.3 25.5 23.6 C 23.6 24.3 21.5 24.5 19.6 24.1 C 15.6 23.3 13.1 20.3 13.1 16.4 Z"
-          />
+          <path fill="#000000" d={skullCavity} />
         </mask>
         <mask id={brainMaskId}>
           <rect width="48" height="48" fill="#FFFFFF" />
@@ -76,6 +75,7 @@ export function BrandSealIcon({ size = 44 }: BrandSealProps) {
         </clipPath>
       </defs>
       <g transform="translate(-0.7 0)">
+        <path fill="var(--logo-cutout, transparent)" d={skullCavity} />
         <path
           fill="var(--logo-ink, #FFFFFF)"
           mask={`url(#${headMaskId})`}

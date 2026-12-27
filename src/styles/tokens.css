@@ -38,6 +38,7 @@
   --logo-surface: transparent;
   --logo-border: transparent;
   --logo-ink: #FFFFFF;
+  --logo-cutout: transparent;
   --logo-lime: #B8F25A;
   --logo-orange: #FF8A1E;
 
@@ -124,6 +125,7 @@
   --logo-surface: transparent;
   --logo-border: transparent;
   --logo-ink: #11140E;
+  --logo-cutout: #FFFFFF;
   --logo-lime: #B8F25A;
   --logo-orange: #FF8A1E;
 
@@ -174,6 +176,7 @@
     --logo-surface: Canvas;
     --logo-border: ButtonText;
     --logo-ink: CanvasText;
+    --logo-cutout: Canvas;
     --logo-lime: Highlight;
     --logo-orange: Highlight;
   }

@@ -71,31 +71,12 @@ html[data-theme='light'],
 
 :root[data-theme='light'] .brand-disc,
 :root[data-theme='light'] .brand-mark {
-  background: #11140E;
-  border: 1px solid #11140E;
-  --logo-ink: #FFFFFF;
+  background: transparent;
+  border: 0;
+  --logo-ink: #11140E;
+  --logo-cutout: #FFFFFF;
   --logo-lime: #B8F25A;
   --logo-orange: #FF8A1E;
-}
-
-:root[data-theme='light'] .brand-disc {
-  border-radius: var(--radius-tile);
-}
-
-:root[data-theme='light'] .brand-mark {
-  border-radius: var(--radius-tile);
-}
-
-@media (min-width: 769px) {
-  :root[data-theme='light'] .brand-disc svg {
-    width: 46px;
-    height: 46px;
-  }
-
-  :root[data-theme='light'] .brand-mark svg {
-    width: 48px;
-    height: 48px;
-  }
 }
 
 :root[data-theme='light'] .brand-lockup:hover .brand-disc,

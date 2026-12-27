@@ -1006,9 +1006,9 @@
 }
 
 :root[data-theme='light'] .about-page-brand-mark {
-  background: #11140E;
-  border-radius: var(--radius-tile);
-  --logo-ink: #FFFFFF;
+  background: transparent;
+  --logo-ink: #11140E;
+  --logo-cutout: #FFFFFF;
   --logo-lime: #B8F25A;
   --logo-orange: #FF8A1E;
 }
