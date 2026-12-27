@@ -47,7 +47,7 @@ html[data-theme='light'],
 :root[data-theme='light'] .top-header.is-scrolled {
   background-color: var(--bg-card);
   border-bottom-color: var(--border-subtle);
-  box-shadow: 0 8px 20px rgba(17, 20, 14, 0.08);
+  box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -79,11 +79,23 @@ html[data-theme='light'],
 }
 
 :root[data-theme='light'] .brand-disc {
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-tile);
 }
 
 :root[data-theme='light'] .brand-mark {
   border-radius: var(--radius-tile);
+}
+
+@media (min-width: 769px) {
+  :root[data-theme='light'] .brand-disc svg {
+    width: 46px;
+    height: 46px;
+  }
+
+  :root[data-theme='light'] .brand-mark svg {
+    width: 48px;
+    height: 48px;
+  }
 }
 
 :root[data-theme='light'] .brand-lockup:hover .brand-disc,

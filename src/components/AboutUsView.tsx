@@ -87,7 +87,7 @@ export function AboutUsDialog({
         <div className="row-between" style={{ alignItems: 'flex-start', gap: '16px' }}>
           <div className="brand-lockup" style={{ pointerEvents: 'none' }}>
             <span className="brand-disc">
-              <BrandSealIcon size={28} variant="disc" />
+              <BrandSealIcon size={44} variant="disc" />
             </span>
             <span className="brand-text-group">
               <span className="status-tag status-tag-passed" style={{ width: 'fit-content', marginBottom: '4px' }}>

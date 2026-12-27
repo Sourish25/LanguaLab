@@ -21,7 +21,7 @@ export function BrandSealIcon({ size = 44 }: BrandSealProps) {
     <svg
       width={size}
       height={size}
-      viewBox="0 0 48 48"
+      viewBox="4.1 3.2 41.2 41.2"
       fill="none"
       aria-hidden="true"
     >

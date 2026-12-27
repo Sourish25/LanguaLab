@@ -177,24 +177,23 @@ select option {
 }
 
 .top-header {
-  width: 100%;
+  width: calc(100% + 56px);
+  margin: -20px -28px 0;
+  padding: 14px 28px 12px;
   flex-shrink: 0;
   position: relative;
   z-index: 30;
   background-color: transparent;
-  padding-bottom: 10px;
   border-bottom: 1px solid transparent;
   transition:
     border-color 180ms ease,
-    background-color 180ms ease,
-    box-shadow 180ms ease,
-    backdrop-filter 180ms ease;
+    background-color 180ms ease;
 }
 
 .top-header.is-scrolled {
-  background-color: rgba(12, 12, 12, 0.96);
-  border-bottom-color: rgba(184, 242, 90, 0.24);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  background-color: #0B0B0B;
+  border-bottom-color: var(--border-subtle);
+  box-shadow: none;
 }
 
 .scroll-progress-track {
@@ -202,7 +201,7 @@ select option {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
+  height: 2px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
   pointer-events: none;
@@ -220,21 +219,21 @@ select option {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .header-left-cluster {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
 
 .brand-disc {
-  inline-size: 44px;
-  block-size: 44px;
+  inline-size: 52px;
+  block-size: 52px;
   padding: 0;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -243,6 +242,11 @@ select option {
   place-items: center;
   flex-shrink: 0;
   transition: transform 140ms ease, filter 140ms ease;
+}
+
+.brand-disc svg {
+  width: 50px;
+  height: 50px;
 }
 
 .brand-lockup:hover .brand-disc,
@@ -259,18 +263,23 @@ select option {
   border: 0;
   padding: 0;
   text-align: left;
-  min-block-size: 44px;
+  min-block-size: 52px;
   max-width: 100%;
 }
 
 .brand-mark {
   display: grid;
   place-items: center;
-  inline-size: 48px;
-  block-size: 48px;
+  inline-size: 56px;
+  block-size: 56px;
   border-radius: var(--radius-tile);
   background: transparent;
   flex-shrink: 0;
+}
+
+.brand-mark svg {
+  width: 54px;
+  height: 54px;
 }
 
 .brand-text-group {
@@ -292,18 +301,19 @@ select option {
 }
 
 .brand-sub {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.2;
   letter-spacing: 0.015em;
   color: var(--text-muted);
   display: block;
+  white-space: nowrap;
 }
 
 .nav-tabs {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   max-width: 100%;
 }
@@ -311,18 +321,18 @@ select option {
 .nav-tab-btn,
 .nav-pill-btn {
   position: relative;
-  min-block-size: 44px;
-  padding: 0 18px;
+  min-block-size: 40px;
+  padding: 0 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   background: var(--bg-card);
   color: var(--text-muted);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.84rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   white-space: nowrap;
   flex: none;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
@@ -459,8 +469,9 @@ select option {
 .header-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .shield-note {
@@ -9334,81 +9345,10 @@ body.is-dragging-letter * {
     -webkit-backdrop-filter: none;
   }
 
-  /* Compact 2-row header on tablet & phone: Row 1 = brand + controls, Row 2 = scrollable nav tabs */
-  .header-inner {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 12px;
-  }
-
-  .header-left-cluster {
-    display: contents;
-  }
-
-  .brand-lockup {
-    order: 1;
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-
-  .header-controls {
-    order: 2;
-    width: auto;
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    padding-top: 6px;
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-  }
-
-  .nav-tabs,
-  .tablist-bar,
-  .testing-session-pill {
-    order: 3;
-    width: 100%;
-    max-width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    gap: 6px;
-    padding: 2px 2px 4px;
-  }
-
-  .nav-tabs::-webkit-scrollbar,
-  .tablist-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .nav-tab-btn,
-  .nav-pill-btn {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    min-block-size: 40px;
-    padding: 0 13px;
-    font-size: 0.84rem;
-  }
-
-  .search-pill-wrap {
-    order: 4;
-    max-width: 100%;
-  }
-
-  .search-pill-wrap.is-open {
-    width: 100%;
-  }
-
-  .search-pill-wrap.is-open .search-pill-input {
-    width: 100%;
-    min-width: 0;
-    flex: 1 1 auto;
+  .top-header {
+    width: calc(100% + 32px);
+    margin: -12px -16px 0;
+    padding: 12px 16px 10px;
   }
 
   /* Slim horizontal workspace rail on tablet & phone instead of wasting a vertical column */
@@ -9486,6 +9426,116 @@ body.is-dragging-letter * {
   .toast-stack {
     bottom: calc(68px + env(safe-area-inset-bottom));
     max-width: min(26rem, calc(100dvw - 24px));
+  }
+}
+
+/* Compact 2-row CSS Grid header whenever single-row desktop lacks space (laptops, tablets, browser zoom) */
+@media (max-width: 1420px) and (min-width: 769px) {
+  .header-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav search';
+    align-items: center;
+    gap: 10px 12px;
+  }
+
+  .header-inner:has(.testing-session-pill):not(:has(.search-pill-wrap)) {
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav nav';
+  }
+
+  .header-inner:has(.search-pill-wrap.is-open) {
+    grid-template-areas:
+      'brand controls controls'
+      'nav nav nav'
+      'search search search';
+  }
+
+  .header-left-cluster {
+    display: contents;
+  }
+
+  .brand-lockup {
+    grid-area: brand;
+    min-width: 0;
+    justify-self: start;
+  }
+
+  .brand-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .header-controls {
+    grid-area: controls;
+    justify-self: end;
+    width: auto;
+    margin-left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .nav-tabs,
+  .tablist-bar,
+  .testing-session-pill {
+    grid-area: nav;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px 0;
+  }
+
+  .nav-tabs::-webkit-scrollbar,
+  .tablist-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-tab-btn,
+  .nav-pill-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-block-size: 40px;
+    padding: 0 13px;
+    font-size: 0.84rem;
+  }
+
+  .search-pill-wrap {
+    grid-area: search;
+    justify-self: end;
+    min-block-size: 40px;
+    min-inline-size: 40px;
+    max-width: 100%;
+  }
+
+  .search-pill-btn {
+    min-inline-size: 40px;
+    min-block-size: 40px;
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .search-pill-wrap.is-open {
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  .search-pill-wrap.is-open .search-pill-input {
+    width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 }
 

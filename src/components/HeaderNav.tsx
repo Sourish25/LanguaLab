@@ -121,7 +121,7 @@ export function HeaderNav({
             aria-label={isTesting ? 'Exit active session and return to workspace' : 'Return to CLSL home'}
           >
             <span className="brand-disc">
-              <BrandSealIcon size={36} variant="disc" />
+              <BrandSealIcon size={50} variant="disc" />
             </span>
             <span className="brand-text-group">
               <span className="brand-title">CLSL</span>
