@@ -1,5 +1,11 @@
 import { createInitialState } from '../data/seedBank';
-import { DEFAULT_ACCESS_IDS, normalizeAccessId } from '../domain/accessIds';
+import {
+  DEFAULT_ACCESS_IDS,
+  DEFAULT_INSTITUTE_ID,
+  DEFAULT_INSTITUTE_NAME,
+  LEGACY_DEFAULT_INSTITUTE_NAME,
+  normalizeAccessId,
+} from '../domain/accessIds';
 import type {
   AccessCredential,
   AppRole,
@@ -862,7 +868,11 @@ function hydrateSnapshotState(
     skillStats: raw.skillStats ?? fallback.skillStats,
     institutes:
       Array.isArray(raw.institutes) && raw.institutes.length > 0
-        ? raw.institutes
+        ? raw.institutes.map((inst) =>
+            inst.id === DEFAULT_INSTITUTE_ID && inst.name === LEGACY_DEFAULT_INSTITUTE_NAME
+              ? { ...inst, name: DEFAULT_INSTITUTE_NAME }
+              : inst,
+          )
         : fallback.institutes,
     topicMaterials:
       Array.isArray(raw.topicMaterials) && raw.topicMaterials.length > 0
@@ -1296,7 +1306,7 @@ export function subscribeSupabaseAuthState(
 export async function signOutSupabase(): Promise<void> {
   if (!supabase) return;
   try {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
   } catch {
     // Ignore network sign-out errors.
   }

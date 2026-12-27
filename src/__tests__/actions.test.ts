@@ -152,6 +152,8 @@ describe('Question Bank Edit Action & Session Storage', () => {
     };
     expect(saveSession(studentSession)).toBeNull();
     expect(loadSession()).toEqual(studentSession);
+    expect(window.sessionStorage.getItem(SESSION_STORAGE_KEY)).not.toBeNull();
+    expect(window.localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull();
 
     const teacherSession: UserSession = {
       role: 'teacher',
@@ -169,22 +171,22 @@ describe('Question Bank Edit Action & Session Storage', () => {
   });
 
   it('falls back to null when stored session data is malformed or invalid', () => {
-    window.localStorage.setItem(SESSION_STORAGE_KEY, '{not-valid-json');
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, '{not-valid-json');
     expect(loadSession()).toBeNull();
 
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       SESSION_STORAGE_KEY,
       JSON.stringify({ role: 'admin', displayName: 'Invalid' }),
     );
     expect(loadSession()).toBeNull();
 
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       SESSION_STORAGE_KEY,
       JSON.stringify({ role: 'student', displayName: '   ' }),
     );
     expect(loadSession()).toBeNull();
 
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       SESSION_STORAGE_KEY,
       JSON.stringify({ role: 'student', accessId: 'STU-1001', displayName: 'Legacy User' }),
     );

@@ -275,7 +275,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { error: instErr } = await adminClient.from('institutes').upsert(
       {
         id: '00001',
-        name: 'LanguaLab Flagship Institute',
+        name: 'National Institute of Technology Srinagar',
         purchased_teacher_seats: 5,
         purchased_student_seats: 100,
       },

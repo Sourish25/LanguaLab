@@ -1542,10 +1542,13 @@ export function App() {
 
     const x = origin?.x ?? window.innerWidth / 2;
     const y = origin?.y ?? window.innerHeight / 2;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
+    const endRadius =
+      Math.ceil(
+        Math.hypot(
+          Math.max(x, window.innerWidth - x),
+          Math.max(y, window.innerHeight - y),
+        ),
+      ) + 2;
 
     const seq = (themeTransitionSeqRef.current += 1);
     root.classList.add('is-theme-transitioning');
@@ -1568,8 +1571,9 @@ export function App() {
             ],
           },
           {
-            duration: 500,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            duration: 950,
+            easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+            fill: 'both',
             pseudoElement: '::view-transition-new(root)',
           },
         );

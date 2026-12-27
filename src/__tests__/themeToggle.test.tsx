@@ -147,7 +147,9 @@ describe('Theme helper and WorkspaceRail toggle', () => {
           ],
         }),
         expect.objectContaining({
-          duration: 500,
+          duration: 950,
+          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+          fill: 'both',
           pseudoElement: '::view-transition-new(root)',
         }),
       );

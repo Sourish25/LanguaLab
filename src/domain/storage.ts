@@ -2,11 +2,13 @@ import {
   DEFAULT_ACCESS_IDS,
   DEFAULT_INSTITUTES,
   DEFAULT_INSTITUTE_ID,
+  DEFAULT_INSTITUTE_NAME,
   DEFAULT_STUDENTS_PER_TEACHER,
   DEFAULT_TEACHER_COUNT,
   DEMO_ADMIN_PASSWORD,
   DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_PASSWORD,
+  LEGACY_DEFAULT_INSTITUTE_NAME,
   hashPassword,
   parseAccessId,
 } from '../domain/accessIds';
@@ -20,7 +22,7 @@ export const SESSION_STORAGE_KEY = 'langualab:session:v1';
 
 export function loadSession(): UserSession | null {
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserSession>;
     if (typeof parsed !== 'object' || parsed === null) return null;
@@ -84,9 +86,9 @@ export function loadSession(): UserSession | null {
 export function saveSession(session: UserSession | null): string | null {
   try {
     if (session === null) {
-      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
     }
     return null;
   } catch {
@@ -194,6 +196,9 @@ export function loadWorkspaceState(): LoadStateResult {
             inst.id === DEFAULT_INSTITUTE_ID
               ? {
                   ...inst,
+                  ...(inst.name === LEGACY_DEFAULT_INSTITUTE_NAME
+                    ? { name: DEFAULT_INSTITUTE_NAME }
+                    : {}),
                   purchasedTeacherSeats: Math.max(
                     inst.purchasedTeacherSeats,
                     DEFAULT_TEACHER_COUNT,

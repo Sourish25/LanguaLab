@@ -141,7 +141,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
-    expect(window.localStorage.getItem('langualab:session:v1')).toBeNull();
+    expect(window.sessionStorage.getItem('langualab:session:v1')).toBeNull();
 
     // Sign in as authenticated Startup Admin (ADM-ECLSL-1) to register an institute, issue a Teacher ID, and allocate Student IDs
     await signInWithId(user, DEMO_ADMIN_ID, DEMO_ADMIN_PASSWORD);

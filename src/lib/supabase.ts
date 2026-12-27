@@ -34,12 +34,61 @@ if (isSupabaseConfigured && typeof document !== 'undefined') {
   }
 }
 
+const TAB_ID_SESSION_KEY = 'clsl:auth-tab-id:v1';
+
+function getTabAuthStorageKey(): string {
+  const baseKey = 'sb-eclsl-tab-auth';
+  if (typeof window === 'undefined') return baseKey;
+  try {
+    let tabId = window.sessionStorage.getItem(TAB_ID_SESSION_KEY);
+    if (!tabId) {
+      tabId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem(TAB_ID_SESSION_KEY, tabId);
+    }
+    return `${baseKey}:${tabId}`;
+  } catch {
+    return baseKey;
+  }
+}
+
+const tabAuthStorage =
+  typeof window !== 'undefined'
+    ? {
+        getItem(key: string): string | null {
+          try {
+            return window.sessionStorage.getItem(key);
+          } catch {
+            return null;
+          }
+        },
+        setItem(key: string, value: string): void {
+          try {
+            window.sessionStorage.setItem(key, value);
+          } catch {
+            // Ignore quota or privacy restrictions.
+          }
+        },
+        removeItem(key: string): void {
+          try {
+            window.sessionStorage.removeItem(key);
+          } catch {
+            // Ignore privacy restrictions.
+          }
+        },
+      }
+    : undefined;
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
+        storageKey: getTabAuthStorageKey(),
+        ...(tabAuthStorage ? { storage: tabAuthStorage } : {}),
       },
       realtime: {
         params: {

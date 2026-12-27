@@ -239,7 +239,7 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     expect(allInstBtn).toBeInTheDocument();
     await user.click(allInstBtn);
     expect(screen.queryByText(/CLSL Individual Learners/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /LanguaLab Flagship Institute/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /National Institute of Technology Srinagar/i })).toBeInTheDocument();
 
     // 1st inner dropdown: Teachers (10)
     await user.click(screen.getByRole('button', { name: /Teachers \(10\)/i }));

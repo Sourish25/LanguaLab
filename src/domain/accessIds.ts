@@ -224,10 +224,13 @@ export function parseAccessId(rawId: string): ParsedAccessId | null {
   return null;
 }
 
+export const DEFAULT_INSTITUTE_NAME = 'National Institute of Technology Srinagar';
+export const LEGACY_DEFAULT_INSTITUTE_NAME = 'LanguaLab Flagship Institute';
+
 export const DEFAULT_INSTITUTES: readonly InstituteRecord[] = [
   {
     id: DEFAULT_INSTITUTE_ID,
-    name: 'LanguaLab Flagship Institute',
+    name: DEFAULT_INSTITUTE_NAME,
     purchasedTeacherSeats: DEFAULT_TEACHER_COUNT,
     purchasedStudentSeats: DEFAULT_TEACHER_COUNT * DEFAULT_STUDENTS_PER_TEACHER,
     createdAt: '2026-01-15T09:00:00.000Z',

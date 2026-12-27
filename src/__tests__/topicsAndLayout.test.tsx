@@ -352,7 +352,7 @@ describe('Topics, YouTube Question Sets, Classroom Code Removal & 3-Section Prog
         skillStats: base.skillStats,
       }),
     );
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       SESSION_STORAGE_KEY,
       JSON.stringify({
         role: 'student',
