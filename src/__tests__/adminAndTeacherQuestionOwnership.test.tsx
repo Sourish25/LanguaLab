@@ -147,13 +147,17 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
       />,
     );
     expect(screen.getByRole('heading', { name: /Add Questions by Skill & Difficulty/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /English Communication Skills/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Life Skills$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Grammar Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Vocabulary Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Listening Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Reading Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Writing Question/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Speaking Question/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Add Life Skills Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Thinking Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Feeling Question/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Collaborating Question/i })).toBeInTheDocument();
 
     rerender(
       <StartupAdminConsole

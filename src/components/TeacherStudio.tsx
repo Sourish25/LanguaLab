@@ -59,14 +59,18 @@ import type {
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
   LIFE_SKILL_SECTIONS,
   loadCustomLifeSkillsQuestions,
   removeCustomLifeSkillsQuestion,
+  type LifeSkillCategoryId,
 } from '../data/lifeSkills';
 import {
   ArrowLeftIcon,
   BankIcon,
   CloseIcon,
+  LifeSkillCategoryIcon,
   LifeSkillsIcon,
   SkillIcon,
   UploadIcon,
@@ -261,6 +265,7 @@ export function TeacherStudio({
 
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [authorSkill, setAuthorSkill] = useState<AllSkill>('grammar');
+  const [authorLifeCategory, setAuthorLifeCategory] = useState<LifeSkillCategoryId | null>(null);
   const qSkill: ActiveSkill =
     authorSkill === 'writing' || authorSkill === 'speaking' ? 'grammar' : authorSkill;
   const [qDifficulty, setQDifficulty] = useState<Difficulty>('easy');
@@ -1516,13 +1521,15 @@ export function TeacherStudio({
     playSound('click');
     setEditingQuestionId(null);
     setAuthoringLifeSkills(false);
+    setAuthorLifeCategory(null);
     handleAuthorSkillChange(skill);
     onChangeTab('author');
   };
 
-  const handleOpenLifeSkillsAuthor = () => {
+  const handleOpenLifeSkillsAuthor = (category?: LifeSkillCategoryId) => {
     playSound('click');
     setEditingQuestionId(null);
+    setAuthorLifeCategory(category ?? null);
     setAuthoringLifeSkills(true);
     onChangeTab('author');
   };
@@ -1870,69 +1877,132 @@ export function TeacherStudio({
                   </div>
                 </div>
 
-                <div className="teacher-skill-grid">
-                  {skillStats.map((entry) => {
-                    const sk = entry.skill;
-                    return (
-                      <article key={sk} className="teacher-skill-action-card">
-                        <div className="teacher-skill-card-head">
-                          <div className="row-wrap" style={{ alignItems: 'center' }}>
-                            <div className="skill-icon-box">
-                              <SkillIcon skill={sk} size={18} />
-                            </div>
-                            <h3 style={{ fontSize: '1.05rem', margin: 0 }}>
-                              {ALL_SKILL_DESCRIPTIONS[sk].label}
-                            </h3>
-                          </div>
-                          <span className="teacher-skill-count-pill">
-                            {entry.total} {entry.unit}
-                          </span>
-                        </div>
-                        <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
-                          {ALL_SKILL_DESCRIPTIONS[sk].desc}
-                        </p>
-                        <div className="teacher-skill-diff-row" aria-label={`${ALL_SKILL_DESCRIPTIONS[sk].label} difficulty counts`}>
-                          <span className="teacher-diff-chip is-easy">Foundational: {entry.easy}</span>
-                          <span className="teacher-diff-chip is-medium">Independent: {entry.medium}</span>
-                          <span className="teacher-diff-chip is-hard">Proficient: {entry.hard}</span>
-                        </div>
-                        <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm teacher-skill-add-btn"
-                            onClick={() => handleOpenSkillAuthor(sk)}
-                          >
-                            Add {ALL_SKILL_DESCRIPTIONS[sk].label} Question
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                  <article key="life-skills" className="teacher-skill-card is-life-skills">
-                    <div className="teacher-skill-card-head">
-                      <div className="skill-icon-box">
-                        <LifeSkillsIcon size={18} />
-                      </div>
+                <div className="home-skills-split">
+                  <section className="panel-card" aria-labelledby="set-q-comm-skills-heading">
+                    <div className="section-header-row">
                       <div>
-                        <h3 className="teacher-skill-card-title">Life Skills</h3>
-                        <p className="muted-copy" style={{ fontSize: '0.8rem', margin: '2px 0 0' }}>
-                          9 sections across Thinking, Feeling &amp; Collaborating.
+                        <h3 id="set-q-comm-skills-heading" style={{ fontSize: '1.1rem', margin: 0 }}>
+                          English Communication Skills
+                        </h3>
+                        <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '4px' }}>
+                          Paired communication skills matching Student Home.
+                        </p>
+                      </div>
+                      <span className="meta-label">
+                        {skillStats.length} Skills
+                      </span>
+                    </div>
+
+                    <div className="skills-grid skills-grid-pairs">
+                      {skillStats.map((entry) => {
+                        const sk = entry.skill;
+                        return (
+                          <article key={sk} className="skill-card">
+                            <div className="skill-card-head">
+                              <div className="skill-identity">
+                                <div className="skill-icon-box">
+                                  <SkillIcon skill={sk} size={18} />
+                                </div>
+                                <div>
+                                  <h4 style={{ fontSize: '1.04rem', margin: 0 }}>
+                                    {ALL_SKILL_DESCRIPTIONS[sk].label}
+                                  </h4>
+                                  <span className="skill-format-tag">
+                                    {entry.total} {entry.unit}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <p className="muted-copy" style={{ fontSize: '0.82rem', margin: 0 }}>
+                              {ALL_SKILL_DESCRIPTIONS[sk].desc}
+                            </p>
+
+                            <div className="teacher-skill-diff-row" aria-label={`${ALL_SKILL_DESCRIPTIONS[sk].label} difficulty counts`}>
+                              <span className="teacher-diff-chip is-easy">Foundational: {entry.easy}</span>
+                              <span className="teacher-diff-chip is-medium">Independent: {entry.medium}</span>
+                              <span className="teacher-diff-chip is-hard">Proficient: {entry.hard}</span>
+                            </div>
+
+                            <div style={{ marginTop: 'auto', paddingTop: '4px' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm teacher-skill-add-btn"
+                                onClick={() => handleOpenSkillAuthor(sk)}
+                              >
+                                Add {ALL_SKILL_DESCRIPTIONS[sk].label} Question
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="panel-card" aria-labelledby="set-q-life-skills-heading">
+                    <div className="section-header-row">
+                      <div>
+                        <h3 id="set-q-life-skills-heading" style={{ fontSize: '1.1rem', margin: 0 }}>
+                          Life Skills
+                        </h3>
+                        <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '4px' }}>
+                          {LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) + customLifeSkillsForRole.length} scenario questions across Thinking, Feeling, and Collaborating.
                         </p>
                       </div>
                     </div>
-                    <div className="teacher-skill-card-foot">
-                      <span className="meta-label">
-                        {LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) + customLifeSkillsForRole.length} scenario questions
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm teacher-skill-add-btn"
-                        onClick={handleOpenLifeSkillsAuthor}
-                      >
-                        Add Life Skills Question
-                      </button>
+
+                    <div className="home-life-skills-stack">
+                      {LIFE_SKILL_CATEGORIES.map((cat) => {
+                        const catSections = getLifeSkillSectionsByCategory(cat.id);
+                        const catBuiltInCount = catSections.reduce(
+                          (sum, sec) => sum + sec.questions.length,
+                          0,
+                        );
+                        const catSectionIdSet = new Set(cat.sectionIds);
+                        const catCustomCount = customLifeSkillsForRole.filter((q) =>
+                          catSectionIdSet.has(q.sectionId),
+                        ).length;
+                        const catTotal = catBuiltInCount + catCustomCount;
+
+                        return (
+                          <article key={cat.id} className="skill-card">
+                            <div className="skill-card-head">
+                              <div className="skill-identity">
+                                <div className="skill-icon-box">
+                                  <LifeSkillCategoryIcon category={cat.id} size={18} />
+                                </div>
+                                <div>
+                                  <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                                    <h4 style={{ fontSize: '1.04rem', margin: 0 }}>{cat.label}</h4>
+                                    <span className="status-tag status-tag-neutral">
+                                      {catSections.length} Sections
+                                    </span>
+                                  </div>
+                                  <span className="skill-format-tag">
+                                    {catTotal} {catTotal === 1 ? 'scenario' : 'scenarios'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <p className="skill-status-note">
+                              {catSections.map((s) => s.label).join(' · ')}
+                            </p>
+
+                            <div style={{ marginTop: 'auto', paddingTop: '4px' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm teacher-skill-add-btn"
+                                onClick={() => handleOpenLifeSkillsAuthor(cat.id)}
+                              >
+                                Add {cat.label} Question
+                              </button>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
-                  </article>
+                  </section>
                 </div>
               </section>
 
@@ -3073,6 +3143,7 @@ export function TeacherStudio({
                 isAdminMode={isAdminMode}
                 teacherId={normalizeAccessId(currentTeacherId)}
                 teacherName={session.displayName}
+                initialCategory={authorLifeCategory}
                 onCreated={() => setLsRefreshKey((k) => k + 1)}
               />
             ) : !isEditing && authorSkill === 'writing' ? (

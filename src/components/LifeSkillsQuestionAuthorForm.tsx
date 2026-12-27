@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   addCustomLifeSkillsQuestion,
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
   LIFE_SKILL_SECTIONS,
   type CustomLifeSkillQuestion,
+  type LifeSkillCategoryId,
   type LifeSkillSectionId,
 } from '../data/lifeSkills';
 import { playSound } from '../domain/soundFx';
@@ -12,6 +15,7 @@ export interface LifeSkillsQuestionAuthorFormProps {
   isAdminMode: boolean;
   teacherId: string;
   teacherName: string;
+  initialCategory?: LifeSkillCategoryId | null;
   onCreated?: (item: CustomLifeSkillQuestion) => void;
 }
 
@@ -19,9 +23,23 @@ export function LifeSkillsQuestionAuthorForm({
   isAdminMode,
   teacherId,
   teacherName,
+  initialCategory = null,
   onCreated,
 }: LifeSkillsQuestionAuthorFormProps) {
-  const [sectionId, setSectionId] = useState<LifeSkillSectionId | ''>('');
+  const activeCatMeta = initialCategory
+    ? LIFE_SKILL_CATEGORIES.find((c) => c.id === initialCategory) ?? null
+    : null;
+  const [sectionId, setSectionId] = useState<LifeSkillSectionId | ''>(
+    () => (activeCatMeta ? activeCatMeta.sectionIds[0] : ''),
+  );
+
+  useEffect(() => {
+    if (activeCatMeta) {
+      setSectionId(activeCatMeta.sectionIds[0]);
+    } else {
+      setSectionId('');
+    }
+  }, [activeCatMeta]);
   const [difficulty, setDifficulty] = useState<Difficulty>('easy');
   const [scenario, setScenario] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -75,7 +93,7 @@ export function LifeSkillsQuestionAuthorForm({
 
     playSound('success');
     const secLabel = LIFE_SKILL_SECTIONS.find((s) => s.id === sectionId)?.label ?? 'Life Skills';
-    setSectionId('');
+    setSectionId(activeCatMeta ? activeCatMeta.sectionIds[0] : '');
     setScenario('');
     setPrompt('');
     setOptA('');
@@ -100,9 +118,11 @@ export function LifeSkillsQuestionAuthorForm({
       style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}
     >
       <div>
-        <h2>Add Life Skills Question</h2>
+        <h2>{activeCatMeta ? `Add ${activeCatMeta.label} Question` : 'Add Life Skills Question'}</h2>
         <p className="muted-copy">
-          Create a scenario-based MCQ inside Thinking, Feeling, or Collaborating (9 Life Skills sections).
+          {activeCatMeta
+            ? `Create a scenario-based MCQ inside ${activeCatMeta.label} (${getLifeSkillSectionsByCategory(activeCatMeta.id).map((s) => s.label).join(', ')}).`
+            : 'Create a scenario-based MCQ inside Thinking, Feeling, or Collaborating (9 Life Skills sections).'}
         </p>
       </div>
 
@@ -130,10 +150,14 @@ export function LifeSkillsQuestionAuthorForm({
             required
           >
             <option value="">Select a Life Skills section...</option>
-            {LIFE_SKILL_SECTIONS.map((sec) => (
-              <option key={sec.id} value={sec.id}>
-                {sec.label}
-              </option>
+            {LIFE_SKILL_CATEGORIES.map((cat) => (
+              <optgroup key={cat.id} label={cat.label}>
+                {getLifeSkillSectionsByCategory(cat.id).map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </div>
