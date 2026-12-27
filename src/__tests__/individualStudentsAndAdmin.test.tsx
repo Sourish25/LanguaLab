@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PasswordChangeDialog } from '../components/PasswordChangeDialog';
 import { StartupAdminConsole } from '../components/StartupAdminConsole';
 import { createInitialState } from '../data/seedBank';
 import {
@@ -250,5 +251,41 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     expect(studentDropdowns).toHaveLength(10);
     await user.click(studentDropdowns[0]);
     expect(screen.getByText('STU-00001-1-1')).toBeInTheDocument();
+  });
+
+  it('hides the Institute tile in the Admin Profile modal even if the admin credential has an instituteId', () => {
+    render(
+      <PasswordChangeDialog
+        open
+        session={{
+          role: 'admin',
+          accessId: DEMO_ADMIN_ID,
+          instituteId: '00001',
+          displayName: 'Startup Admin',
+          signedInAt: '2026-12-27T12:51:10.000Z',
+        }}
+        credential={{
+          id: DEMO_ADMIN_ID,
+          role: 'admin',
+          instituteId: '00001',
+          teacherCode: '1',
+          label: 'Startup Admin',
+          passwordHash: '',
+          createdAt: '2026-01-15T08:55:00.000Z',
+        }}
+        instituteName="National Institute of Technology Srinagar"
+        onUpdatePassword={() => ({ ok: true })}
+        onClose={() => {}}
+      />,
+    );
+
+    const details = screen.getByRole('list', { name: /Profile details/i });
+    expect(within(details).queryByText(/^Institute$/i)).not.toBeInTheDocument();
+    expect(
+      within(details).queryByText(/National Institute of Technology Srinagar/i),
+    ).not.toBeInTheDocument();
+    expect(within(details).getByText('Startup Admin')).toBeInTheDocument();
+    expect(within(details).getByText(DEMO_ADMIN_ID)).toBeInTheDocument();
+    expect(within(details).getByText(/^Signed In$/i)).toBeInTheDocument();
   });
 });

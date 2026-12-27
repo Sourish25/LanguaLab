@@ -2283,11 +2283,11 @@ export function App() {
   }, [session?.accessId, state.accessIds]);
 
   const activeInstituteName = useMemo(() => {
-    if (!activeCredential?.instituteId) return undefined;
+    if (session?.role === 'admin' || !activeCredential?.instituteId) return undefined;
     return (state.institutes ?? []).find(
       (inst) => inst.id === activeCredential.instituteId,
     )?.name;
-  }, [activeCredential?.instituteId, state.institutes]);
+  }, [session?.role, activeCredential?.instituteId, state.institutes]);
 
   const teacherAssignedStudentCount = useMemo(() => {
     if (session?.role !== 'teacher') return undefined;

@@ -629,7 +629,7 @@ export function PasswordChangeDialog({
             <span className="profile-meta-label">Access ID</span>
             <strong className="profile-meta-value is-mono">{accessId}</strong>
           </li>
-          {credential?.instituteId && (
+          {session?.role !== 'admin' && credential?.instituteId && (
             <li className="profile-meta-tile">
               <span className="profile-meta-label">Institute</span>
               <strong className="profile-meta-value">
@@ -648,7 +648,9 @@ export function PasswordChangeDialog({
             </li>
           )}
           {session?.signedInAt && (
-            <li className="profile-meta-tile">
+            <li
+              className={`profile-meta-tile${session?.role === 'admin' ? ' is-full' : ''}`}
+            >
               <span className="profile-meta-label">Signed In</span>
               <strong className="profile-meta-value is-mono">
                 {new Date(session.signedInAt).toLocaleString()}

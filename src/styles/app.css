@@ -4096,6 +4096,10 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   min-width: 0;
 }
 
+.profile-meta-tile.is-full {
+  grid-column: 1 / -1;
+}
+
 .profile-meta-label {
   font-size: 0.7rem;
   font-weight: 600;
