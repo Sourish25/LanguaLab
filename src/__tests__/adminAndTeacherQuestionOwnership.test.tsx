@@ -426,12 +426,35 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     expect(screen.getByRole('heading', { name: /Set CLSL Assignment/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
     await user.type(screen.getByLabelText(/Assignment Title/i), 'National Grammar Challenge');
+
+    // All 9 skills checkboxes exist (including Thinking, Feeling, Collaborating)
+    expect(screen.getByRole('checkbox', { name: /^Thinking$/i })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^Feeling$/i })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^Collaborating$/i })).toBeInTheDocument();
+
+    // Uncheck other defaults, keep Grammar + check Thinking
+    await user.click(screen.getByRole('checkbox', { name: /^Vocabulary$/i }));
+    await user.click(screen.getByRole('checkbox', { name: /^Listening$/i }));
+    await user.click(screen.getByRole('checkbox', { name: /^Reading$/i }));
+    await user.click(screen.getByRole('checkbox', { name: /^Thinking$/i }));
+
+    // Mandatory sub-sections are required so publishing without them is blocked
+    expect(screen.getByLabelText(/Grammar Sub-Section/i)).toBeRequired();
+    expect(screen.getByLabelText(/Thinking Sub-Section/i)).toBeRequired();
+    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
+    expect(published).toHaveLength(0);
+
+    // Choose mandatory sub-sections for Grammar and Thinking
+    await user.selectOptions(screen.getByLabelText(/Grammar Sub-Section/i), 'Tenses');
+    await user.selectOptions(screen.getByLabelText(/Thinking Sub-Section/i), 'Critical Thinking');
     await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
 
     expect(published).toHaveLength(1);
     expect(published[0].title).toBe('National Grammar Challenge');
     expect(published[0].teacherId).toBe(DEMO_ADMIN_ID);
     expect(published[0].teacherName).toBe('CLSL Admin');
+    expect(published[0].topic).toContain('Grammar: Tenses');
+    expect(published[0].topic).toContain('Thinking: Critical Thinking');
 
     // Verify both a classroom student (has teacher) and an individual student (no teacher) see it
     const stateWithAdminAssignment = {

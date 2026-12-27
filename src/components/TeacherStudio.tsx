@@ -229,6 +229,8 @@ export function TeacherStudio({
   const [assignDueDate, setAssignDueDate] = useState('');
   const [assignDescription, setAssignDescription] = useState('');
   const [assignSkills, setAssignSkills] = useState<AllSkill[]>([...ACTIVE_SKILLS]);
+  const [assignLifeCategories, setAssignLifeCategories] = useState<LifeSkillCategoryId[]>([]);
+  const [assignSkillSections, setAssignSkillSections] = useState<Record<string, string>>({});
   const [assignIsLive, setAssignIsLive] = useState(false);
   const [assignLiveStart, setAssignLiveStart] = useState('');
   const [assignLiveDuration, setAssignLiveDuration] = useState('30');
@@ -238,7 +240,8 @@ export function TeacherStudio({
   const [assignManualOpen, setAssignManualOpen] = useState(false);
   const [assignBulkOpen, setAssignBulkOpen] = useState(false);
   const [authorBulkOpen, setAuthorBulkOpen] = useState(false);
-  const [amSkill, setAmSkill] = useState<ActiveSkill>('grammar');
+  const [amSkill, setAmSkill] = useState<string>('grammar');
+  const [amSection, setAmSection] = useState<string>('');
   const [amDifficulty, setAmDifficulty] = useState<Difficulty>('easy');
   const [amTopic, setAmTopic] = useState('');
   const [amPrompt, setAmPrompt] = useState('');
@@ -619,9 +622,31 @@ export function TeacherStudio({
       setAssignFeedback({ ok: false, text: 'Enter an assignment title before publishing.' });
       return;
     }
-    if (assignSkills.length === 0) {
+    if (assignSkills.length === 0 && assignLifeCategories.length === 0) {
       setAssignFeedback({ ok: false, text: 'Select at least one skill to include.' });
       return;
+    }
+    if (isAdminMode) {
+      for (const sk of assignSkills) {
+        if (hasStructuredSections(sk) && !assignSkillSections[sk]?.trim()) {
+          setAssignFeedback({
+            ok: false,
+            text: `Select a sub-section for ${getSkillLabel(sk)} before publishing.`,
+          });
+          return;
+        }
+      }
+      for (const catId of assignLifeCategories) {
+        const key = `life:${catId}`;
+        if (!assignSkillSections[key]?.trim()) {
+          const catLabel = LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId;
+          setAssignFeedback({
+            ok: false,
+            text: `Select a sub-section for ${catLabel} before publishing.`,
+          });
+          return;
+        }
+      }
     }
     const hasMcq = selectedMcqSkills.length > 0;
     const customCount = assignmentCustomQuestions.length;
@@ -651,9 +676,25 @@ export function TeacherStudio({
       };
     }
 
-    const cleanTopic = normalizeTopicName(assignTopic);
+    const selectedSubSectionSummary = [
+      ...assignSkills
+        .filter((sk) => assignSkillSections[sk]?.trim())
+        .map((sk) => `${getSkillLabel(sk)}: ${assignSkillSections[sk]}`),
+      ...assignLifeCategories
+        .filter((catId) => assignSkillSections[`life:${catId}`]?.trim())
+        .map((catId) => {
+          const catLabel = LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId;
+          return `${catLabel}: ${assignSkillSections[`life:${catId}`]}`;
+        }),
+    ].join(', ');
+    const cleanTopic = normalizeTopicName(assignTopic || selectedSubSectionSummary);
     const cleanDue = liveSchedulePayload ? '' : assignDueDate.trim();
-    const skillSummary = assignSkills.map((s) => getSkillLabel(s)).join(', ');
+    const skillSummary = [
+      ...assignSkills.map((s) => getSkillLabel(s)),
+      ...assignLifeCategories.map(
+        (catId) => LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId,
+      ),
+    ].join(', ');
     const newAssignment: Assignment = {
       id: `teacher-assign-${Date.now()}`,
       title: assignTitle.trim(),
@@ -695,6 +736,8 @@ export function TeacherStudio({
     setAssignLiveStart('');
     setAssignLiveDuration('30');
     setAssignmentCustomQuestions([]);
+    setAssignLifeCategories([]);
+    setAssignSkillSections({});
     setAssignManualOpen(false);
     setAssignBulkOpen(false);
     setAmFeedback(null);
@@ -708,6 +751,7 @@ export function TeacherStudio({
   };
 
   const resetAssignManualDraft = () => {
+    setAmSection('');
     setAmTopic('');
     setAmPrompt('');
     setAmOptA('');
@@ -724,6 +768,14 @@ export function TeacherStudio({
 
   const handleAddManualAssignmentQuestion = () => {
     setAmFeedback(null);
+    const isLifeSkill = amSkill.startsWith('life:');
+    const lifeCatId = isLifeSkill ? (amSkill.slice(5) as LifeSkillCategoryId) : null;
+    const skillHasSections = isLifeSkill || hasStructuredSections(amSkill as AllSkill);
+    const resolvedSection = amSection.trim();
+    if (skillHasSections && !resolvedSection) {
+      setAmFeedback({ ok: false, text: 'Please select a sub-section for this question.' });
+      return;
+    }
     const cleanPrompt = amPrompt.trim();
     if (cleanPrompt.length < 5) {
       setAmFeedback({ ok: false, text: 'Enter a question prompt (at least 5 characters).' });
@@ -734,6 +786,13 @@ export function TeacherStudio({
       setAmFeedback({ ok: false, text: 'Fill in all four MCQ options (A, B, C, D).' });
       return;
     }
+    const effectiveSkill: ActiveSkill =
+      amSkill === 'vocabulary' ||
+      amSkill === 'grammar' ||
+      amSkill === 'listening' ||
+      amSkill === 'reading'
+        ? amSkill
+        : 'grammar';
     let ytPayload: Question['youtube'];
     if (amSkill === 'listening') {
       const parsed = parseYouTubeUrl(amYtUrl);
@@ -764,16 +823,19 @@ export function TeacherStudio({
         passage: {
           id: pid,
           title: amPassageTitle.trim() || 'Reading Passage',
-          topic: amTopic.trim() || 'Reading Comprehension',
+          topic: resolvedSection || amTopic.trim() || 'Reading Comprehension',
           paragraphs,
         },
       };
     }
+    const displaySkillLabel = isLifeSkill
+      ? LIFE_SKILL_CATEGORIES.find((c) => c.id === lifeCatId)?.label ?? 'Life Skills'
+      : getSkillLabel(amSkill as AllSkill);
     const newQ: Question = {
       id: `assign-q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      skill: amSkill,
+      skill: effectiveSkill,
       difficulty: amDifficulty,
-      topic: amTopic.trim() || SKILL_META[amSkill].label,
+      topic: resolvedSection || amTopic.trim() || displaySkillLabel,
       prompt: cleanPrompt,
       options: [opts[0], opts[1], opts[2], opts[3]],
       correctIndex: amCorrectIdx,
@@ -787,11 +849,24 @@ export function TeacherStudio({
       ...readingFields,
     };
     setAssignmentCustomQuestions((prev) => [...prev, newQ]);
-    if (!assignSkills.includes(amSkill)) {
-      setAssignSkills((prev) => [...prev, amSkill]);
+    if (isLifeSkill && lifeCatId) {
+      if (!assignLifeCategories.includes(lifeCatId)) {
+        setAssignLifeCategories((prev) => [...prev, lifeCatId]);
+      }
+      if (resolvedSection) {
+        setAssignSkillSections((prev) => ({ ...prev, [`life:${lifeCatId}`]: resolvedSection }));
+      }
+    } else {
+      const sk = amSkill as AllSkill;
+      if (!assignSkills.includes(sk)) {
+        setAssignSkills((prev) => [...prev, sk]);
+      }
+      if (resolvedSection) {
+        setAssignSkillSections((prev) => ({ ...prev, [sk]: resolvedSection }));
+      }
     }
     resetAssignManualDraft();
-    setAmFeedback({ ok: true, text: `Added ${SKILL_META[amSkill].label} question to this assignment.` });
+    setAmFeedback({ ok: true, text: `Added ${displaySkillLabel} question to this assignment.` });
   };
 
   const handleSaveProgressionDeadline = (event: React.FormEvent) => {
@@ -1997,14 +2072,14 @@ export function TeacherStudio({
               aria-label="Set Questions"
               className="stack-lg teacher-questions-layout"
             >
-              <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 7 skills">
+              <section className="bento-card scroll-reveal" aria-label="Add questions separately for all 9 skills">
                 <div className="teacher-questions-header">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <h2 className="bento-card-title" style={{ fontSize: '1.25rem' }}>
                       Add Questions by Skill &amp; Difficulty
                     </h2>
                     <p className="muted-copy" style={{ fontSize: '0.88rem' }}>
-                      Choose any of the 7 skills below to create questions and assign their difficulty category (Foundational, Independent, or Proficient).
+                      Choose any of the 9 skills below to create questions and assign their difficulty category (Foundational, Independent, or Proficient).
                     </p>
                   </div>
                   <div className="teacher-questions-quick-actions">
@@ -2257,37 +2332,138 @@ export function TeacherStudio({
                     padding: '14px',
                   }}
                 >
-                  <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included</legend>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
-                    {ALL_SKILLS.map((skill) => (
-                      <label
-                        key={skill}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          minBlockSize: '44px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={assignSkills.includes(skill)}
-                          onChange={() => {
-                            setAssignFeedback(null);
-                            setAssignSkills((prev) => {
-                              const next = prev.includes(skill)
-                                ? prev.filter((s) => s !== skill)
-                                : [...prev, skill];
-                              return ALL_SKILLS.filter((s) => next.includes(s));
-                            });
+                  <legend style={{ fontWeight: 700, padding: '0 6px' }}>Skills Included (All 9 Skills)</legend>
+                  <div className="stack-sm">
+                    <span className="meta-label">English Communication Skills</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                      {ALL_SKILLS.map((skill) => (
+                        <label
+                          key={skill}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            minBlockSize: '40px',
+                            cursor: 'pointer',
                           }}
-                          style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
-                        />
-                        <span>{getSkillLabel(skill)}</span>
-                      </label>
-                    ))}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={assignSkills.includes(skill)}
+                            onChange={() => {
+                              setAssignFeedback(null);
+                              setAssignSkills((prev) => {
+                                const next = prev.includes(skill)
+                                  ? prev.filter((s) => s !== skill)
+                                  : [...prev, skill];
+                                return ALL_SKILLS.filter((s) => next.includes(s));
+                              });
+                            }}
+                            style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
+                          />
+                          <span>{getSkillLabel(skill)}</span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
+                  <div className="stack-sm" style={{ marginTop: '10px' }}>
+                    <span className="meta-label">Life Skills</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                      {LIFE_SKILL_CATEGORIES.map((cat) => (
+                        <label
+                          key={cat.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            minBlockSize: '40px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={assignLifeCategories.includes(cat.id)}
+                            onChange={() => {
+                              setAssignFeedback(null);
+                              setAssignLifeCategories((prev) =>
+                                prev.includes(cat.id)
+                                  ? prev.filter((c) => c !== cat.id)
+                                  : [...prev, cat.id],
+                              );
+                            }}
+                            style={{ inlineSize: '1.05rem', blockSize: '1.05rem', accentColor: 'var(--accent-lime)' }}
+                          />
+                          <span>{cat.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  {(assignSkills.some((sk) => hasStructuredSections(sk)) || assignLifeCategories.length > 0) && (
+                    <div
+                      className="responsive-two-col"
+                      style={{
+                        marginTop: '12px',
+                        paddingTop: '12px',
+                        borderTop: '1px solid var(--border-subtle)',
+                        gap: '10px',
+                      }}
+                    >
+                      {assignSkills
+                        .filter((sk) => hasStructuredSections(sk))
+                        .map((sk) => (
+                          <div key={sk} className="field-group">
+                            <label htmlFor={`assign-sub-${sk}`}>
+                              {getSkillLabel(sk)} Sub-Section{isAdminMode ? ' *' : ''}
+                            </label>
+                            <select
+                              id={`assign-sub-${sk}`}
+                              className="field-control"
+                              required={isAdminMode}
+                              value={assignSkillSections[sk] ?? ''}
+                              onChange={(e) => {
+                                setAssignFeedback(null);
+                                setAssignSkillSections((prev) => ({ ...prev, [sk]: e.target.value }));
+                              }}
+                            >
+                              <option value="">Select sub-section...</option>
+                              {getSkillSections(sk).map((sec) => (
+                                <option key={sec} value={sec}>
+                                  {sec}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      {assignLifeCategories.map((catId) => {
+                        const catLabel = LIFE_SKILL_CATEGORIES.find((c) => c.id === catId)?.label ?? catId;
+                        const key = `life:${catId}`;
+                        return (
+                          <div key={key} className="field-group">
+                            <label htmlFor={`assign-sub-${key}`}>
+                              {catLabel} Sub-Section{isAdminMode ? ' *' : ''}
+                            </label>
+                            <select
+                              id={`assign-sub-${key}`}
+                              className="field-control"
+                              required={isAdminMode}
+                              value={assignSkillSections[key] ?? ''}
+                              onChange={(e) => {
+                                setAssignFeedback(null);
+                                setAssignSkillSections((prev) => ({ ...prev, [key]: e.target.value }));
+                              }}
+                            >
+                              <option value="">Select sub-section...</option>
+                              {getLifeSkillSectionsByCategory(catId).map((sec) => (
+                                <option key={sec.id} value={sec.label}>
+                                  {sec.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </fieldset>
 
                 <div
@@ -2356,12 +2532,25 @@ export function TeacherStudio({
                             id="am-skill"
                             className="field-control"
                             value={amSkill}
-                            onChange={(e) => setAmSkill(e.target.value as ActiveSkill)}
+                            onChange={(e) => {
+                              setAmSkill(e.target.value);
+                              setAmSection('');
+                              setAmFeedback(null);
+                            }}
                           >
-                            <option value="grammar">Grammar (MCQ)</option>
-                            <option value="vocabulary">Vocabulary (MCQ)</option>
-                            <option value="listening">Listening (YouTube + MCQ)</option>
-                            <option value="reading">Reading (Passage + MCQ)</option>
+                            <optgroup label="English Communication Skills">
+                              <option value="vocabulary">Vocabulary</option>
+                              <option value="grammar">Grammar</option>
+                              <option value="listening">Listening</option>
+                              <option value="speaking">Speaking</option>
+                              <option value="reading">Reading</option>
+                              <option value="writing">Writing</option>
+                            </optgroup>
+                            <optgroup label="Life Skills">
+                              <option value="life:thinking">Thinking</option>
+                              <option value="life:feeling">Feeling</option>
+                              <option value="life:collaboration">Collaborating</option>
+                            </optgroup>
                           </select>
                         </div>
                         <div className="field-group">
@@ -2377,17 +2566,46 @@ export function TeacherStudio({
                             <option value="hard">Proficient</option>
                           </select>
                         </div>
-                        <div className="field-group">
-                          <label htmlFor="am-topic">Topic</label>
-                          <input
-                            id="am-topic"
-                            type="text"
-                            className="field-control"
-                            value={amTopic}
-                            onChange={(e) => setAmTopic(e.target.value)}
-                            placeholder="Optional topic label"
-                          />
-                        </div>
+                        {amSkill.startsWith('life:') || hasStructuredSections(amSkill as AllSkill) ? (
+                          <div className="field-group">
+                            <label htmlFor="am-subsection">Sub-Section *</label>
+                            <select
+                              id="am-subsection"
+                              className="field-control"
+                              required
+                              value={amSection}
+                              onChange={(e) => {
+                                setAmSection(e.target.value);
+                                setAmFeedback(null);
+                              }}
+                            >
+                              <option value="">Select sub-section...</option>
+                              {amSkill.startsWith('life:')
+                                ? getLifeSkillSectionsByCategory(amSkill.slice(5) as LifeSkillCategoryId).map((sec) => (
+                                    <option key={sec.id} value={sec.label}>
+                                      {sec.label}
+                                    </option>
+                                  ))
+                                : getSkillSections(amSkill as AllSkill).map((sec) => (
+                                    <option key={sec} value={sec}>
+                                      {sec}
+                                    </option>
+                                  ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <div className="field-group">
+                            <label htmlFor="am-topic">Topic</label>
+                            <input
+                              id="am-topic"
+                              type="text"
+                              className="field-control"
+                              value={amTopic}
+                              onChange={(e) => setAmTopic(e.target.value)}
+                              placeholder="Optional topic label"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       {amSkill === 'listening' && (
