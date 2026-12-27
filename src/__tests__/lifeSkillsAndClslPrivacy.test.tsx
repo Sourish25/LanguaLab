@@ -296,11 +296,67 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: new RegExp(DEMO_STUDENT_ID, 'i') }));
+    await user.click(screen.getByRole('button', { name: new RegExp(`${DEMO_STUDENT_ID}(?!\\d)`, 'i') }));
     await user.click(screen.getByRole('button', { name: /Live Battle/i }));
     expect(screen.getByText(/Only total time spent is synced/i)).toBeInTheDocument();
     expect(screen.getAllByText(/1m 30s/i).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/Hidden Opponent/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/LL-9999/i)).not.toBeInTheDocument();
+  });
+
+  it('shows all 9 skills in Student Home style inside Teacher student detail view and drills into sub-sections', async () => {
+    const user = userEvent.setup();
+    const state = createInitialState();
+
+    render(
+      <TeacherStudentReportsPanel
+        state={state}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          displayName: 'Demo Teacher',
+          signedInAt: '2026-12-20T09:00:00.000Z',
+        }}
+        searchQuery=""
+        onSendTeacherMessage={() => undefined}
+        onSendTeacherAnnouncement={() => 0}
+        onRemoveTeacherMessage={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: new RegExp(`${DEMO_STUDENT_ID}(?!\\d)`, 'i') }));
+
+    // Student Home-style split: 6 English Communication Skills + 3 Life Skills categories
+    expect(screen.getByRole('heading', { name: 'English Communication Skills' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Life Skills' })).toBeInTheDocument();
+    for (const label of [
+      'Vocabulary',
+      'Grammar',
+      'Listening',
+      'Speaking',
+      'Reading',
+      'Writing',
+      'Thinking',
+      'Feeling',
+      'Collaborating',
+    ]) {
+      expect(screen.getByRole('button', { name: new RegExp(`^Open ${label}$`, 'i') })).toBeInTheDocument();
+    }
+
+    // Drill into Thinking category -> see 3 sub-sections -> inspect Critical Thinking
+    await user.click(screen.getByRole('button', { name: /^Open Thinking$/i }));
+    expect(screen.getByRole('heading', { name: /Thinking Progress & Sub-Sections/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Problem Solving and Decision Making' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Innovation and Creativity' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Inspect Critical Thinking/i }));
+    expect(screen.getByRole('heading', { name: /Critical Thinking Overview/i })).toBeInTheDocument();
+
+    // Return to All 9 Skills and drill into Grammar sub-sections
+    await user.click(screen.getByRole('button', { name: /^All 9 Skills$/i }));
+    await user.click(screen.getByRole('button', { name: /^Open Grammar$/i }));
+    expect(screen.getByRole('heading', { name: /Grammar Progress & Performance/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Topic Breakdown/i })).toBeInTheDocument();
   });
 });

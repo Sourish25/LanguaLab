@@ -61,7 +61,15 @@ import type {
   TeacherMessageKind,
   UserSession,
 } from '../types/domain';
-import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, SkillIcon } from './Icons';
+import {
+  computeLifeSkillCategorySummary,
+  computeLifeSkillsCompletionPercent,
+  getLifeSkillSectionsByCategory,
+  LIFE_SKILL_CATEGORIES,
+  loadLifeSkillsProgress,
+  type LifeSkillCategoryId,
+} from '../data/lifeSkills';
+import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, LifeSkillCategoryIcon, SkillIcon } from './Icons';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 export interface TeacherStudentReportsPanelProps {
@@ -79,7 +87,12 @@ export interface TeacherStudentReportsPanelProps {
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
 
-type DetailSection = AllSkill | 'assignments' | 'live-battle';
+type DetailSection =
+  | 'overview'
+  | AllSkill
+  | `life:${LifeSkillCategoryId}`
+  | 'assignments'
+  | 'live-battle';
 type QuestionStatusFilter = 'all' | 'correct' | 'wrong' | 'pending' | 'cleared';
 
 const QUESTION_STATUS_LABELS: Record<QuestionStatusFilter, string> = {
@@ -121,8 +134,7 @@ const DIFFICULTY_STAGE_LABELS = {
 
 function formatQuestionLevelLabel(difficulty: Difficulty): string {
   const num = difficultyToLevelNumber(difficulty);
-  const diffLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
-  return `Level ${num} (${diffLabel})`;
+  return `Level ${num} (${difficultyDisplayLabel(difficulty)})`;
 }
 
 function scopeStrictlyForStudent(
@@ -176,7 +188,8 @@ export function TeacherStudentReportsPanel({
   );
 
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [activeDetailSection, setActiveDetailSection] = useState<DetailSection>('grammar');
+  const [activeDetailSection, setActiveDetailSection] = useState<DetailSection>('overview');
+  const [selectedLifeSectionId, setSelectedLifeSectionId] = useState<string | null>(null);
   const [questionLevelFilter, setQuestionLevelFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [questionStatusFilter, setQuestionStatusFilter] = useState<QuestionStatusFilter>('all');
   const [sectionFilter, setSectionFilter] = useState<string>('all');
@@ -207,7 +220,8 @@ export function TeacherStudentReportsPanel({
 
   useEffect(() => {
     setSelectedStudentId(null);
-    setActiveDetailSection('grammar');
+    setActiveDetailSection('overview');
+    setSelectedLifeSectionId(null);
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
@@ -424,7 +438,8 @@ export function TeacherStudentReportsPanel({
   const handleSelectStudent = (studentId: string, options?: { openResetPassword?: boolean }) => {
     playSound('click');
     setSelectedStudentId(studentId);
-    setActiveDetailSection('grammar');
+    setActiveDetailSection('overview');
+    setSelectedLifeSectionId(null);
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
@@ -443,7 +458,8 @@ export function TeacherStudentReportsPanel({
   const handleBackToRoster = () => {
     playSound('click');
     setSelectedStudentId(null);
-    setActiveDetailSection('grammar');
+    setActiveDetailSection('overview');
+    setSelectedLifeSectionId(null);
     setQuestionLevelFilter('all');
     setQuestionStatusFilter('all');
     setSectionFilter('all');
@@ -973,6 +989,14 @@ export function TeacherStudentReportsPanel({
     teacherAssignments.length - passedAssignmentsCount - pendingAssignmentsCount,
   );
 
+  const isLifeCategorySection = activeDetailSection.startsWith('life:');
+  const activeLifeCategoryId: LifeSkillCategoryId | null = isLifeCategorySection
+    ? (activeDetailSection.slice(5) as LifeSkillCategoryId)
+    : null;
+  const activeLifeCategoryMeta = activeLifeCategoryId
+    ? LIFE_SKILL_CATEGORIES.find((c) => c.id === activeLifeCategoryId) ?? null
+    : null;
+
   const isMcqSkill =
     activeDetailSection === 'grammar' ||
     activeDetailSection === 'vocabulary' ||
@@ -980,9 +1004,30 @@ export function TeacherStudentReportsPanel({
     activeDetailSection === 'reading';
 
   const activeSkillCard =
-    activeDetailSection !== 'assignments' && activeDetailSection !== 'live-battle'
+    activeDetailSection !== 'overview' &&
+    activeDetailSection !== 'assignments' &&
+    activeDetailSection !== 'live-battle' &&
+    !isLifeCategorySection
       ? selectedStudent.skillLevels.find((sk) => sk.skill === activeDetailSection)
       : undefined;
+
+  const studentLifeSkillsProgress = loadLifeSkillsProgress(selectedStudent.studentId);
+  const studentLifeSkillsSummary = computeLifeSkillsCompletionPercent(studentLifeSkillsProgress);
+
+  const orderedStudentSkillCards = ALL_SKILLS.map((skill) =>
+    selectedStudent.skillLevels.find((sk) => sk.skill === skill),
+  ).filter((card): card is NonNullable<typeof card> => Boolean(card));
+
+  const activeViewLabel =
+    activeDetailSection === 'overview'
+      ? 'All 9 Skills'
+      : activeDetailSection === 'live-battle'
+        ? 'Live Battle'
+        : activeDetailSection === 'assignments'
+          ? 'Assignments'
+          : activeLifeCategoryMeta
+            ? `${activeLifeCategoryMeta.label} (Life Skills)`
+            : SKILL_DISPLAY_LABELS[activeDetailSection as AllSkill];
 
   const mcqDetail = isMcqSkill
     ? computeSkillDetailAnalytics(selectedStudentScoped, activeDetailSection as ActiveSkill)
@@ -1649,80 +1694,448 @@ export function TeacherStudentReportsPanel({
         )}
       </article>
 
-      <div
-        className="student-detail-nav"
-        role="group"
-        aria-label={`Skill and assignment views for ${selectedStudent.studentId}`}
-      >
-        <div className="student-skill-btn-group">
-          {ALL_SKILLS.map((skill) => {
-            const card = selectedStudent.skillLevels.find((sk) => sk.skill === skill);
-            const isActive = activeDetailSection === skill;
-            return (
-              <button
-                key={skill}
-                type="button"
-                className={`student-detail-tab-btn ${isActive ? 'is-active' : ''}`}
-                aria-pressed={isActive}
-                onClick={() => {
-                  playSound('click');
-                  setActiveDetailSection(skill);
-                  setSectionFilter('all');
-    setCrIds(loadTeacherCrIds(normTeacherId));
-    setCrNotice(null);
+      {activeDetailSection === 'overview' ? (
+        <div
+          role="group"
+          aria-label={`Skill and assignment views for ${selectedStudent.studentId}`}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+        >
+          <div className="home-skills-split">
+            <section className="panel-card" aria-labelledby="teacher-student-comm-skills-heading">
+              <div className="section-header-row">
+                <div>
+                  <h2 id="teacher-student-comm-skills-heading">English Communication Skills</h2>
+                  <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                    Choose any skill to inspect sub-sections, accuracy, time taken, and mistakes.
+                  </p>
+                </div>
+                <span className="meta-label">
+                  {orderedStudentSkillCards.length}{' '}
+                  {orderedStudentSkillCards.length === 1 ? 'Skill' : 'Skills'}
+                </span>
+              </div>
+
+              <div className="skills-grid skills-grid-pairs">
+                {orderedStudentSkillCards.map((item) => (
+                  <article key={item.skill} className="skill-card">
+                    <div className="skill-card-head">
+                      <div className="skill-identity">
+                        <div className="skill-icon-box">
+                          <SkillIcon skill={item.skill} size={18} />
+                        </div>
+                        <div>
+                          <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                            <h3 style={{ fontSize: '1.08rem' }}>{item.label}</h3>
+                            <span className="status-tag status-tag-neutral">
+                              Level {item.level}/{item.maxLevel}
+                            </span>
+                          </div>
+                          <span className="skill-format-tag">{item.formatLabel}</span>
+                        </div>
+                      </div>
+                      <div className="skill-level-readout">
+                        <span
+                          className="level-fraction"
+                          aria-label={`${item.label} Level ${item.level} progress ${item.levelCompletionPercent}%`}
+                        >
+                          {item.levelCompletionPercent}%
+                        </span>
+                        <span className="level-tier-label">Level {item.level}</span>
+                      </div>
+                    </div>
+
+                    <progress
+                      className="skill-progress-bar"
+                      value={item.levelCompletionPercent}
+                      max={100}
+                      aria-label={`${item.label} completion ${item.levelCompletionPercent}% (Level ${item.level} of ${item.maxLevel})`}
+                    />
+
+                    <p className={`skill-status-note ${item.unresolvedMistakes > 0 ? 'has-warning' : ''}`}>
+                      {item.statusNote}
+                    </p>
+
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          playSound('click');
+                          setActiveDetailSection(item.skill);
+                          setSectionFilter('all');
+                          setQuestionLevelFilter('all');
+                          setQuestionStatusFilter('all');
+                        }}
+                      >
+                        Open {item.label}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <section className="panel-card" aria-labelledby="teacher-student-life-skills-heading">
+              <div className="section-header-row">
+                <div>
+                  <h2 id="teacher-student-life-skills-heading">Life Skills</h2>
+                  <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+                    {studentLifeSkillsSummary.percent}% complete ({studentLifeSkillsSummary.completedSections}/{studentLifeSkillsSummary.totalSections} sections) across Thinking, Feeling, and Collaborating.
+                  </p>
+                </div>
+              </div>
+
+              <div className="home-life-skills-stack">
+                {LIFE_SKILL_CATEGORIES.map((cat) => {
+                  const catSections = getLifeSkillSectionsByCategory(cat.id);
+                  const catSummary = computeLifeSkillCategorySummary(studentLifeSkillsProgress, cat.id);
+                  return (
+                    <article key={cat.id} className="skill-card">
+                      <div className="skill-card-head">
+                        <div className="skill-identity">
+                          <div className="skill-icon-box">
+                            <LifeSkillCategoryIcon category={cat.id} size={18} />
+                          </div>
+                          <div>
+                            <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                              <h3 style={{ fontSize: '1.08rem' }}>{cat.label}</h3>
+                              <span className="status-tag status-tag-neutral">
+                                {catSummary.totalSections}{' '}
+                                {catSummary.totalSections === 1 ? 'Section' : 'Sections'}
+                              </span>
+                            </div>
+                            <span className="skill-format-tag">Life Skills Category</span>
+                          </div>
+                        </div>
+                        <div className="skill-level-readout">
+                          <span
+                            className="level-fraction"
+                            aria-label={`${cat.label} progress ${catSummary.percent}%`}
+                          >
+                            {catSummary.percent}%
+                          </span>
+                          <span className="level-tier-label">
+                            {catSummary.completedSections}/{catSummary.totalSections}
+                          </span>
+                        </div>
+                      </div>
+
+                      <progress
+                        className="skill-progress-bar"
+                        value={catSummary.percent}
+                        max={100}
+                        aria-label={`${cat.label} completion ${catSummary.percent}%`}
+                      />
+
+                      <p className="skill-status-note">
+                        {catSections.map((s) => s.label).join(' · ')}
+                      </p>
+
+                      <div style={{ marginTop: 'auto' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            playSound('click');
+                            setActiveDetailSection(`life:${cat.id}`);
+                            setSelectedLifeSectionId(null);
+                          }}
+                        >
+                          Open {cat.label}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
+          <div
+            className="row-wrap"
+            style={{ gap: '10px', justifyContent: 'flex-end' }}
+          >
+            <button
+              type="button"
+              className="student-detail-tab-btn is-assignments-btn"
+              onClick={() => {
+                playSound('click');
+                setActiveDetailSection('live-battle');
+              }}
+            >
+              <BattleIcon size={16} />
+              <span>Live Battle</span>
+              <span className="student-detail-tab-badge">
+                {liveBattleTotalMs > 0 ? formatDurationLabel(liveBattleTotalMs) : '0s'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="student-detail-tab-btn is-assignments-btn"
+              onClick={() => {
+                playSound('click');
+                setActiveDetailSection('assignments');
+              }}
+            >
+              <AssessmentsIcon size={16} />
+              <span>Assignments</span>
+              <span className="student-detail-tab-badge">
+                {teacherAssignments.length > 0
+                  ? `${passedAssignmentsCount}/${teacherAssignments.length}`
+                  : `${selectedStudent.attempts.length}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          className="row-between"
+          role="group"
+          aria-label={`Skill and assignment views for ${selectedStudent.studentId}`}
+          style={{ flexWrap: 'wrap', gap: '10px' }}
+        >
+          <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setActiveDetailSection('overview');
+                setSelectedLifeSectionId(null);
+                setSectionFilter('all');
+                setQuestionLevelFilter('all');
+                setQuestionStatusFilter('all');
+              }}
+            >
+              <ArrowLeftIcon size={15} />
+              <span>All 9 Skills</span>
+            </button>
+            <span className="meta-label">
+              All 9 Skills / {activeViewLabel}
+            </span>
+          </div>
+          <div className="row-wrap" style={{ gap: '8px' }}>
+            <button
+              type="button"
+              className={`student-detail-tab-btn is-assignments-btn ${
+                activeDetailSection === 'live-battle' ? 'is-active' : ''
+              }`}
+              aria-pressed={activeDetailSection === 'live-battle'}
+              onClick={() => {
+                playSound('click');
+                setActiveDetailSection('live-battle');
+              }}
+            >
+              <BattleIcon size={15} />
+              <span>Live Battle</span>
+              <span className="student-detail-tab-badge">
+                {liveBattleTotalMs > 0 ? formatDurationLabel(liveBattleTotalMs) : '0s'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`student-detail-tab-btn is-assignments-btn ${
+                activeDetailSection === 'assignments' ? 'is-active' : ''
+              }`}
+              aria-pressed={activeDetailSection === 'assignments'}
+              onClick={() => {
+                playSound('click');
+                setActiveDetailSection('assignments');
+              }}
+            >
+              <AssessmentsIcon size={15} />
+              <span>Assignments</span>
+              <span className="student-detail-tab-badge">
+                {teacherAssignments.length > 0
+                  ? `${passedAssignmentsCount}/${teacherAssignments.length}`
+                  : `${selectedStudent.attempts.length}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isLifeCategorySection && activeLifeCategoryMeta && (() => {
+        const catSections = getLifeSkillSectionsByCategory(activeLifeCategoryMeta.id);
+        const catSummary = computeLifeSkillCategorySummary(
+          studentLifeSkillsProgress,
+          activeLifeCategoryMeta.id,
+        );
+        const focusedSection = selectedLifeSectionId
+          ? catSections.find((sec) => sec.id === selectedLifeSectionId) ?? null
+          : null;
+        return (
+          <section
+            className="panel-card stack-md"
+            aria-label={`${activeLifeCategoryMeta.label} Life Skills details for ${selectedStudent.studentId}`}
+          >
+            <div className="section-header-row" style={{ marginBottom: 0 }}>
+              <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
+                <div className="skill-icon-box">
+                  <LifeSkillCategoryIcon category={activeLifeCategoryMeta.id} size={18} />
+                </div>
+                <div>
+                  <h3>{activeLifeCategoryMeta.label} Progress &amp; Sub-Sections</h3>
+                  <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                    {activeLifeCategoryMeta.tagline}
+                  </p>
+                </div>
+              </div>
+              <span className="status-tag status-tag-passed">
+                {catSummary.completedSections}/{catSummary.totalSections} Completed ({catSummary.percent}%)
+              </span>
+            </div>
+
+            <div className="teacher-kpi-grid">
+              <div className="teacher-kpi-card">
+                <span className="teacher-kpi-label">Category Completion</span>
+                <span className="teacher-kpi-value is-lime">{catSummary.percent}%</span>
+                <span className="teacher-kpi-sub">
+                  {catSummary.completedSections} of {catSummary.totalSections} sections completed
+                </span>
+              </div>
+              <div className="teacher-kpi-card">
+                <span className="teacher-kpi-label">Total Runs</span>
+                <span className="teacher-kpi-value">
+                  {catSections.reduce(
+                    (sum, sec) => sum + (studentLifeSkillsProgress[sec.id]?.completedCount ?? 0),
+                    0,
+                  )}
+                </span>
+                <span className="teacher-kpi-sub">Completed scenario sessions</span>
+              </div>
+              <div className="teacher-kpi-card">
+                <span className="teacher-kpi-label">Best Average</span>
+                <span className="teacher-kpi-value">
+                  {(() => {
+                    const attempted = catSections
+                      .map((sec) => studentLifeSkillsProgress[sec.id])
+                      .filter((p): p is NonNullable<typeof p> => Boolean(p && p.totalQuestions > 0));
+                    if (attempted.length === 0) return '--';
+                    const avg = Math.round(
+                      attempted.reduce(
+                        (sum, p) => sum + Math.round((p.bestScore / p.totalQuestions) * 100),
+                        0,
+                      ) / attempted.length,
+                    );
+                    return `${avg}%`;
+                  })()}
+                </span>
+                <span className="teacher-kpi-sub">Across attempted sections</span>
+              </div>
+            </div>
+
+            <div className="skills-grid">
+              {catSections.map((sec) => {
+                const prog = studentLifeSkillsProgress[sec.id];
+                const bestPct =
+                  prog && prog.totalQuestions > 0
+                    ? Math.round((prog.bestScore / prog.totalQuestions) * 100)
+                    : 0;
+                const isSelected = selectedLifeSectionId === sec.id;
+                return (
+                  <article
+                    key={sec.id}
+                    className="skill-card"
+                    style={{
+                      borderColor: isSelected ? 'var(--accent-lime)' : undefined,
+                    }}
+                  >
+                    <div className="skill-card-head">
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '1.02rem' }}>{sec.label}</h4>
+                        <span className="skill-format-tag">{sec.questions.length} Scenarios</span>
+                      </div>
+                      <span
+                        className={`status-tag ${prog?.completedCount ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                      >
+                        {prog?.completedCount ? `${bestPct}% Best` : 'Not attempted'}
+                      </span>
+                    </div>
+
+                    <progress
+                      className="skill-progress-bar"
+                      value={bestPct}
+                      max={100}
+                      aria-label={`${sec.label} best score ${bestPct}%`}
+                    />
+
+                    <p className="skill-status-note">{sec.tagline}</p>
+
+                    <div className="row-between" style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      <span>{prog?.completedCount ? `${prog.completedCount} run(s)` : '0 runs'}</span>
+                      <span>
+                        {prog?.bestScore !== undefined && prog.totalQuestions > 0
+                          ? `${prog.bestScore}/${prog.totalQuestions}`
+                          : '--'}
+                      </span>
+                    </div>
+
+                    <div style={{ marginTop: 'auto' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          playSound('click');
+                          setSelectedLifeSectionId((prev) => (prev === sec.id ? null : sec.id));
+                        }}
+                      >
+                        {isSelected ? 'Hide Section Details' : `Inspect ${sec.label}`}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {focusedSection && (
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: 'var(--radius-tile)',
+                  border: '1px solid var(--border-control)',
+                  background: 'var(--bg-card-hover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
                 }}
               >
-                <SkillIcon skill={skill} size={16} />
-                <span>{SKILL_DISPLAY_LABELS[skill]}</span>
-                <span className="student-detail-tab-badge">
-                  {card?.levelCompletionPercent ?? 0}%
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="student-assignments-btn-wrap" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`student-detail-tab-btn is-assignments-btn ${
-              activeDetailSection === 'live-battle' ? 'is-active' : ''
-            }`}
-            aria-pressed={activeDetailSection === 'live-battle'}
-            onClick={() => {
-              playSound('click');
-              setActiveDetailSection('live-battle');
-            }}
-          >
-            <BattleIcon size={16} />
-            <span>Live Battle</span>
-            <span className="student-detail-tab-badge">
-              {liveBattleTotalMs > 0
-                ? formatDurationLabel(liveBattleTotalMs)
-                : '0'}
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`student-detail-tab-btn is-assignments-btn ${
-              activeDetailSection === 'assignments' ? 'is-active' : ''
-            }`}
-            aria-pressed={activeDetailSection === 'assignments'}
-            onClick={() => {
-              playSound('click');
-              setActiveDetailSection('assignments');
-            }}
-          >
-            <AssessmentsIcon size={16} />
-            <span>Assignments</span>
-            <span className="student-detail-tab-badge">
-              {teacherAssignments.length > 0
-                ? `${passedAssignmentsCount}/${teacherAssignments.length}`
-                : `${selectedStudent.attempts.length}`}
-            </span>
-          </button>
-        </div>
-      </div>
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
+                  <h4 style={{ margin: 0 }}>{focusedSection.label} Overview</h4>
+                  <span className="status-tag status-tag-neutral">
+                    {focusedSection.questions.length} Scenarios
+                  </span>
+                </div>
+                <p className="muted-copy" style={{ fontSize: '0.86rem', margin: 0 }}>
+                  {focusedSection.description}
+                </p>
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                  {focusedSection.takeaways.map((tip) => (
+                    <li key={tip} style={{ marginBottom: '4px' }}>
+                      {tip}
+                    </li>
+                  ))}
+                </ul>
+                {(() => {
+                  const prog = studentLifeSkillsProgress[focusedSection.id];
+                  if (!prog || prog.completedCount === 0) {
+                    return (
+                      <p className="muted-copy" style={{ fontSize: '0.82rem', margin: 0 }}>
+                        {selectedStudent.displayName} has not completed {focusedSection.label} yet.
+                      </p>
+                    );
+                  }
+                  return (
+                    <p className="muted-copy" style={{ fontSize: '0.82rem', margin: 0 }}>
+                      Best Score: {prog.bestScore}/{prog.totalQuestions} · Completed {prog.completedCount} time(s) · Last completed {formatDueDateLabel(prog.lastCompletedAt) || prog.lastCompletedAt.slice(0, 10)}.
+                    </p>
+                  );
+                })()}
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {isMcqSkill && mcqDetail && (
         <section
