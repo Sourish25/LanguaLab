@@ -2287,6 +2287,15 @@ select.field-control option {
   min-height: 44px;
 }
 
+.home-notice-board.is-single .home-notice-header,
+.home-notice-board.is-single .home-notice-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-notice-board.is-single .home-notice-header-col.is-right {
+  border-left: 0;
+}
+
 .home-notice-header-col {
   display: flex;
   align-items: center;
@@ -2691,6 +2700,14 @@ select.field-control option {
 
   .home-notice-header-col:first-child .home-notice-heading::after {
     content: ' & Inbox';
+  }
+
+  .home-notice-board.is-single .home-notice-header-col.is-right .home-notice-title-wrap {
+    display: flex;
+  }
+
+  .home-notice-board.is-single .home-notice-header-col .home-notice-heading::after {
+    content: none;
   }
 
   .home-notice-head-actions .home-notice-count {

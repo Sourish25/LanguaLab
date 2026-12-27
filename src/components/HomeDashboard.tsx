@@ -34,6 +34,7 @@ export interface HomeDashboardProps {
   studentId?: string;
   teacherMessages?: StudentTeacherMessage[];
   studentTeacherId?: string;
+  isIndividualStudent?: boolean;
   searchQuery: string;
   onOpenSkill: (skill: AllSkill) => void;
   onOpenLifeSkills?: () => void;
@@ -58,6 +59,7 @@ export function HomeDashboard({
   studentId,
   teacherMessages = [],
   studentTeacherId,
+  isIndividualStudent = false,
   searchQuery,
   onOpenSkill,
   onOpenLifeSkills,
@@ -210,14 +212,21 @@ export function HomeDashboard({
       };
     }, [teacherMessages]);
 
+  const showClassAnnouncements = !isIndividualStudent;
+
   return (
     <div className="stack-lg">
       <div className="home-notice-dock">
         <section
-          className={`home-notice-board ${isNoticeCollapsed ? 'is-collapsed' : ''}`}
-          aria-label="Class announcements and personal inbox"
+          className={`home-notice-board ${showClassAnnouncements ? '' : 'is-single '} ${isNoticeCollapsed ? 'is-collapsed' : ''}`.trim()}
+          aria-label={
+            showClassAnnouncements
+              ? 'Class announcements and personal inbox'
+              : 'Personal inbox'
+          }
         >
           <div className="home-notice-header">
+            {showClassAnnouncements && (
             <div className="home-notice-header-col">
               <div className="home-notice-title-wrap">
                 <span
@@ -237,6 +246,7 @@ export function HomeDashboard({
                   : classAnnouncements.length}
               </span>
             </div>
+            )}
 
             <div className="home-notice-header-col is-right">
               <div className="home-notice-title-wrap">
@@ -264,9 +274,13 @@ export function HomeDashboard({
                   aria-expanded={!isNoticeCollapsed}
                   aria-controls="home-notice-body"
                   aria-label={
-                    isNoticeCollapsed
-                      ? 'Expand class announcements and personal inbox'
-                      : 'Minimize class announcements and personal inbox'
+                    showClassAnnouncements
+                      ? isNoticeCollapsed
+                        ? 'Expand class announcements and personal inbox'
+                        : 'Minimize class announcements and personal inbox'
+                      : isNoticeCollapsed
+                        ? 'Expand personal inbox'
+                        : 'Minimize personal inbox'
                   }
                   title={isNoticeCollapsed ? 'Expand' : 'Minimize'}
                   onClick={() => {
@@ -292,6 +306,7 @@ export function HomeDashboard({
           >
             <div className="home-notice-body-inner">
               <div className="home-notice-grid">
+                {showClassAnnouncements && (
                 <div className="home-notice-col">
                   <div className="home-notice-mobile-subhead" aria-hidden="true">
                     <BellIcon size={13} />
@@ -355,6 +370,7 @@ export function HomeDashboard({
                     </ul>
                   )}
                 </div>
+                )}
 
                 <div className="home-notice-col">
                   <div className="home-notice-mobile-subhead" aria-hidden="true">

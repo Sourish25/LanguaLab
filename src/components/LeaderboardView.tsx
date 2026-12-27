@@ -13,6 +13,7 @@ import { FlameIcon, TrophyIcon } from './Icons';
 export interface LeaderboardViewProps {
   state: LanguaLabState;
   teacherId?: string;
+  isIndividualStudent?: boolean;
   currentStudentId?: string;
   avatarsByAccessId?: Record<string, string>;
   searchQuery?: string;
@@ -153,11 +154,17 @@ export function RankCrown({ rank, size = 'lg' }: { rank: number; size?: 'lg' | '
 export function LeaderboardView({
   state,
   teacherId,
+  isIndividualStudent = false,
   currentStudentId,
   avatarsByAccessId,
   searchQuery = '',
   onBackToHome,
 }: LeaderboardViewProps) {
+  const hasClassScope = Boolean(teacherId && !isIndividualStudent);
+  const [scope, setScope] = useState<'class' | 'global'>(() =>
+    hasClassScope ? 'class' : 'global',
+  );
+  const activeScope: 'class' | 'global' = hasClassScope ? scope : 'global';
   const [sortBy, setSortBy] = useState<LeaderboardSortKey>('daily');
   const [cycleMode, setCycleMode] = useState<'current' | 'previous'>('current');
   const [page, setPage] = useState(1);
@@ -166,7 +173,7 @@ export function LeaderboardView({
 
   useEffect(() => {
     setPage(1);
-  }, [sortBy, cycleMode, normalizedQuery]);
+  }, [activeScope, sortBy, cycleMode, normalizedQuery]);
 
   const currentWeek = useMemo(() => getWeeklyLeaderboardWindow(), []);
   const previousWeek = useMemo(() => getPreviousWeeklyLeaderboardWindow(), []);
@@ -175,11 +182,11 @@ export function LeaderboardView({
   const entries = useMemo(
     () =>
       computeLeaderboardEntries(state, {
-        teacherId,
+        teacherId: activeScope === 'class' ? teacherId : undefined,
         sortBy,
         weekWindow: activeWeek,
       }),
-    [state, teacherId, sortBy, activeWeek],
+    [state, activeScope, teacherId, sortBy, activeWeek],
   );
 
   const visibleEntries = useMemo(() => {
@@ -210,9 +217,13 @@ export function LeaderboardView({
             <div className="skill-icon-box">
               <TrophyIcon size={18} />
             </div>
-            <h1>Leaderboard</h1>
+            <h1>
+              {activeScope === 'class' ? 'Class Leaderboard' : 'Global Leaderboard'}
+            </h1>
           </div>
           <p className="page-subtitle skill-meta-line">
+            {activeScope === 'class' ? 'Classmates only' : 'All eligible CLSL students'}
+            {' · '}
             {cycleMode === 'current'
               ? `Week: ${activeWeek.label} · Resets ${currentWeek.resetLabel}`
               : `Completed Cycle: ${activeWeek.label}`}
@@ -228,6 +239,34 @@ export function LeaderboardView({
         </div>
 
         <div className="row-wrap" style={{ gap: '8px' }}>
+          {hasClassScope ? (
+            <div className="row-wrap" role="group" aria-label="Leaderboard scope" style={{ gap: '6px' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${activeScope === 'class' ? 'btn-primary' : 'btn-secondary'}`}
+                aria-pressed={activeScope === 'class'}
+                onClick={() => {
+                  playSound('click');
+                  setScope('class');
+                }}
+              >
+                Class Leaderboard
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${activeScope === 'global' ? 'btn-primary' : 'btn-secondary'}`}
+                aria-pressed={activeScope === 'global'}
+                onClick={() => {
+                  playSound('click');
+                  setScope('global');
+                }}
+              >
+                Global Leaderboard
+              </button>
+            </div>
+          ) : (
+            <span className="status-tag status-tag-passed">Global Leaderboard</span>
+          )}
           <div className="row-wrap" role="group" aria-label="Leaderboard week cycle" style={{ gap: '6px' }}>
             <button
               type="button"

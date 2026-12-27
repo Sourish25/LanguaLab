@@ -76,6 +76,7 @@ import {
   DEMO_TEACHER_ID,
   getIndividualStudents,
   getStudentsForTeacher,
+  isIndividualStudentCredential,
   normalizeAccessId,
   parseAccessId,
   resolveAccessCredential,
@@ -2289,18 +2290,25 @@ export function App() {
     return getStudentsForTeacher(state.accessIds, session.accessId || DEMO_TEACHER_ID).length;
   }, [session?.role, session?.accessId, state.accessIds]);
 
+  const isIndividualStudent = useMemo(
+    () =>
+      session?.role === 'student' &&
+      Boolean(activeCredential && isIndividualStudentCredential(activeCredential)),
+    [session?.role, activeCredential],
+  );
+
   const studentLeaderboardRank = useMemo<1 | 2 | 3 | null>(() => {
     if (session?.role !== 'student' || !session.accessId) return null;
     const normSelf = normalizeAccessId(session.accessId);
     const entries = computeLeaderboardEntries(state, {
-      teacherId: activeCredential?.assignedTeacherId,
+      teacherId: isIndividualStudent ? undefined : activeCredential?.assignedTeacherId,
       sortBy: 'daily',
       weekWindow: getWeeklyLeaderboardWindow(),
     });
     const match = entries.find((e) => normalizeAccessId(e.studentId) === normSelf);
     if (!match || match.rank < 1 || match.rank > 3) return null;
     return match.rank as 1 | 2 | 3;
-  }, [session?.role, session?.accessId, state, activeCredential?.assignedTeacherId]);
+  }, [session?.role, session?.accessId, state, isIndividualStudent, activeCredential?.assignedTeacherId]);
 
   if (supportOpen) {
     return (
@@ -2628,6 +2636,7 @@ export function App() {
               studentId={session.accessId}
               teacherMessages={studentTeacherMessages}
               studentTeacherId={activeCredential?.assignedTeacherId}
+              isIndividualStudent={isIndividualStudent}
               searchQuery={searchQuery}
               onOpenSkill={handleOpenSkill}
               onOpenLifeSkills={() => {
@@ -2657,7 +2666,8 @@ export function App() {
           ) : studentTab === 'leaderboard' ? (
             <LeaderboardView
               state={state}
-              teacherId={activeCredential?.assignedTeacherId}
+              teacherId={isIndividualStudent ? undefined : activeCredential?.assignedTeacherId}
+              isIndividualStudent={isIndividualStudent}
               currentStudentId={session.accessId}
               avatarsByAccessId={avatarsByAccessId}
               searchQuery={searchQuery}

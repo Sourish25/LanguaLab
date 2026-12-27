@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import { HomeDashboard } from '../components/HomeDashboard';
+import { LeaderboardView } from '../components/LeaderboardView';
 import { createInitialState } from '../data/seedBank';
 import {
   DEMO_STUDENT_ID,
@@ -271,5 +273,56 @@ describe('Daily Practice Streak, Correctness Streak & Leaderboard', () => {
     const secondRun = awardCompletedWeeklyLeaderboardCycle(awarded.nextState, nowMs);
     expect(secondRun.awardedCount).toBe(0);
     expect(secondRun.nextState.teacherMessages).toHaveLength(awarded.nextState.teacherMessages.length);
+  });
+
+  it('hides Class Announcements for individual accounts and enforces Class vs Global leaderboard scoping', async () => {
+    const user = userEvent.setup({ delay: null });
+    const state = createInitialState();
+
+    // 1. Individual student Home hides Class Announcements and shows Personal Inbox
+    const homeView = render(
+      <HomeDashboard
+        state={state}
+        studentId="STU-00000-0-1"
+        isIndividualStudent={true}
+        teacherMessages={[]}
+        searchQuery=""
+        onOpenSkill={() => undefined}
+      />,
+    );
+    expect(homeView.queryByText(/Class Announcements/i)).not.toBeInTheDocument();
+    expect(homeView.getByRole('heading', { name: /Personal Inbox/i })).toBeInTheDocument();
+    homeView.unmount();
+
+    // 2. Classroom student sees Class Leaderboard (default, scoped to TCH-00001-1) & can switch to Global Leaderboard
+    const classBoard = render(
+      <LeaderboardView
+        state={state}
+        teacherId={DEMO_TEACHER_ID}
+        currentStudentId={DEMO_STUDENT_ID}
+      />,
+    );
+    expect(classBoard.getByRole('heading', { name: /^Class Leaderboard$/i })).toBeInTheDocument();
+    expect(classBoard.getByRole('button', { name: /^Class Leaderboard$/i })).toHaveAttribute('aria-pressed', 'true');
+    // Individual student STU-00000-0-1 is NOT in the class leaderboard (total 100 in TCH-00001-1)
+    expect(classBoard.getByRole('heading', { name: /Student Streak Rankings \(100\)/i })).toBeInTheDocument();
+
+    // Switch to Global Leaderboard -> includes all eligible student IDs (1000 classroom + 100 individual = 1100)
+    await user.click(classBoard.getByRole('button', { name: /^Global Leaderboard$/i }));
+    expect(classBoard.getByRole('heading', { name: /^Global Leaderboard$/i })).toBeInTheDocument();
+    expect(classBoard.getByRole('heading', { name: /Student Streak Rankings \(1100\)/i })).toBeInTheDocument();
+    classBoard.unmount();
+
+    // 3. Individual student sees Global Leaderboard ONLY (no Class Leaderboard button)
+    const indBoard = render(
+      <LeaderboardView
+        state={state}
+        isIndividualStudent={true}
+        currentStudentId="STU-00000-0-1"
+      />,
+    );
+    expect(indBoard.getByRole('heading', { name: /^Global Leaderboard$/i })).toBeInTheDocument();
+    expect(indBoard.queryByRole('button', { name: /^Class Leaderboard$/i })).not.toBeInTheDocument();
+    expect(indBoard.getByRole('heading', { name: /Student Streak Rankings \(1100\)/i })).toBeInTheDocument();
   });
 });
