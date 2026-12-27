@@ -288,4 +288,98 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     expect(within(details).getByText(DEMO_ADMIN_ID)).toBeInTheDocument();
     expect(within(details).getByText(/^Signed In$/i)).toBeInTheDocument();
   });
+
+  it('shows only the institute name without the numeric ID for students, individual students, and teachers', () => {
+    const cases: Array<{
+      role: 'student' | 'teacher';
+      id: string;
+      instituteId: string;
+      teacherCode: string;
+      instituteName: string;
+      assignedTeacherId?: string;
+    }> = [
+      {
+        role: 'student',
+        id: 'STU-00001-1-1',
+        instituteId: '00001',
+        teacherCode: '1',
+        instituteName: 'National Institute of Technology Srinagar',
+        assignedTeacherId: DEMO_TEACHER_ID,
+      },
+      {
+        role: 'student',
+        id: 'STU-00000-0-1',
+        instituteId: '00000',
+        teacherCode: '0',
+        instituteName: 'CLSL Individual Learners',
+      },
+      {
+        role: 'teacher',
+        id: DEMO_TEACHER_ID,
+        instituteId: '00001',
+        teacherCode: '1',
+        instituteName: 'National Institute of Technology Srinagar',
+      },
+    ];
+
+    for (const item of cases) {
+      const { unmount } = render(
+        <PasswordChangeDialog
+          open
+          session={{
+            role: item.role,
+            accessId: item.id,
+            instituteId: item.instituteId,
+            displayName: 'Test User',
+            signedInAt: '2026-12-27T13:00:38.000Z',
+          }}
+          credential={{
+            id: item.id,
+            role: item.role,
+            instituteId: item.instituteId,
+            teacherCode: item.teacherCode,
+            ...(item.assignedTeacherId ? { assignedTeacherId: item.assignedTeacherId } : {}),
+            label: 'Test User',
+            passwordHash: '',
+            createdAt: '2026-01-15T08:55:00.000Z',
+          }}
+          instituteName={item.instituteName}
+          onUpdatePassword={() => ({ ok: true })}
+          onClose={() => {}}
+        />,
+      );
+
+      const details = screen.getByRole('list', { name: /Profile details/i });
+      expect(within(details).getByText(item.instituteName)).toBeInTheDocument();
+      expect(details.textContent ?? '').not.toContain(`(${item.instituteId})`);
+      unmount();
+    }
+
+    render(
+      <PasswordChangeDialog
+        open
+        session={{
+          role: 'student',
+          accessId: 'STU-00000-0-1',
+          instituteId: '00000',
+          displayName: 'Test User',
+          signedInAt: '2026-12-27T13:00:38.000Z',
+        }}
+        credential={{
+          id: 'STU-00000-0-1',
+          role: 'student',
+          instituteId: '00000',
+          teacherCode: '0',
+          label: 'Test User',
+          passwordHash: '',
+          createdAt: '2026-01-15T08:55:00.000Z',
+        }}
+        onUpdatePassword={() => ({ ok: true })}
+        onClose={() => {}}
+      />,
+    );
+    const fallbackDetails = screen.getByRole('list', { name: /Profile details/i });
+    expect(within(fallbackDetails).queryByText(/^Institute$/i)).not.toBeInTheDocument();
+    expect(within(fallbackDetails).queryByText('00000')).not.toBeInTheDocument();
+  });
 });

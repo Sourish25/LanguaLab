@@ -372,6 +372,10 @@ export function PasswordChangeDialog({
   const accessId = credential?.id ?? session?.accessId ?? 'Active Account';
   const initials = getInitials(displayName);
   const isStudent = session?.role === 'student';
+  const cleanInstituteName = instituteName?.trim() || '';
+  const showInstituteTile = session?.role !== 'admin' && Boolean(cleanInstituteName);
+  const showAssignedTeacherTile =
+    session?.role === 'student' && Boolean(credential?.assignedTeacherId);
 
   const masteredTotal = useMemo(
     () => studentOverview.filter((item) => item.status === 'mastered').length,
@@ -629,27 +633,23 @@ export function PasswordChangeDialog({
             <span className="profile-meta-label">Access ID</span>
             <strong className="profile-meta-value is-mono">{accessId}</strong>
           </li>
-          {session?.role !== 'admin' && credential?.instituteId && (
+          {showInstituteTile && (
             <li className="profile-meta-tile">
               <span className="profile-meta-label">Institute</span>
-              <strong className="profile-meta-value">
-                {instituteName
-                  ? `${instituteName} (${credential.instituteId})`
-                  : credential.instituteId}
-              </strong>
+              <strong className="profile-meta-value">{cleanInstituteName}</strong>
             </li>
           )}
-          {session?.role === 'student' && credential?.assignedTeacherId && (
+          {showAssignedTeacherTile && (
             <li className="profile-meta-tile">
               <span className="profile-meta-label">Assigned Teacher</span>
               <strong className="profile-meta-value is-mono">
-                {credential.assignedTeacherId}
+                {credential?.assignedTeacherId}
               </strong>
             </li>
           )}
           {session?.signedInAt && (
             <li
-              className={`profile-meta-tile${session?.role === 'admin' ? ' is-full' : ''}`}
+              className={`profile-meta-tile${!showInstituteTile && !showAssignedTeacherTile ? ' is-full' : ''}`}
             >
               <span className="profile-meta-label">Signed In</span>
               <strong className="profile-meta-value is-mono">
