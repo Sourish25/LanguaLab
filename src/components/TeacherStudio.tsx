@@ -1797,9 +1797,26 @@ export function TeacherStudio({
         )}
 
         {activeTab === 'questions' && (() => {
+          const normTeacher = normalizeAccessId(currentTeacherId);
+          const roleScopedBank = state.bank.filter((q) => {
+            if (isAdminMode) return isDefaultClslQuestion(q);
+            if (q.source !== 'teacher') return false;
+            return !q.teacherId || normalizeAccessId(q.teacherId) === normTeacher;
+          });
+          const roleScopedWriting = (state.writingPrompts ?? []).filter((i) => {
+            if (isAdminMode) return i.createdBy !== 'teacher';
+            if (i.createdBy !== 'teacher') return false;
+            return !i.teacherId || normalizeAccessId(i.teacherId) === normTeacher;
+          });
+          const roleScopedSpeaking = (state.speakingParagraphs ?? []).filter((i) => {
+            if (isAdminMode) return i.createdBy !== 'teacher';
+            if (i.createdBy !== 'teacher') return false;
+            return !i.teacherId || normalizeAccessId(i.teacherId) === normTeacher;
+          });
+
           const skillStats = ALL_SKILLS.map((sk) => {
             if (sk === 'writing') {
-              const items = state.writingPrompts ?? [];
+              const items = roleScopedWriting;
               return {
                 skill: sk,
                 total: items.length,
@@ -1807,11 +1824,10 @@ export function TeacherStudio({
                 easy: items.filter((i) => i.difficulty === 'easy').length,
                 medium: items.filter((i) => i.difficulty === 'medium').length,
                 hard: items.filter((i) => i.difficulty === 'hard').length,
-                teacherAuthored: items.filter((i) => i.createdBy === 'teacher').length,
               };
             }
             if (sk === 'speaking') {
-              const items = state.speakingParagraphs ?? [];
+              const items = roleScopedSpeaking;
               return {
                 skill: sk,
                 total: items.length,
@@ -1819,10 +1835,9 @@ export function TeacherStudio({
                 easy: items.filter((i) => i.difficulty === 'easy').length,
                 medium: items.filter((i) => i.difficulty === 'medium').length,
                 hard: items.filter((i) => i.difficulty === 'hard').length,
-                teacherAuthored: items.filter((i) => i.createdBy === 'teacher').length,
               };
             }
-            const items = state.bank.filter((q) => q.skill === sk);
+            const items = roleScopedBank.filter((q) => q.skill === sk);
             return {
               skill: sk,
               total: items.length,
@@ -1830,15 +1845,20 @@ export function TeacherStudio({
               easy: items.filter((q) => q.difficulty === 'easy').length,
               medium: items.filter((q) => q.difficulty === 'medium').length,
               hard: items.filter((q) => q.difficulty === 'hard').length,
-              teacherAuthored: items.filter((q) => q.source === 'teacher').length,
             };
           });
-          const totalEasy = skillStats.reduce((sum, s) => sum + s.easy, 0);
-          const totalMedium = skillStats.reduce((sum, s) => sum + s.medium, 0);
-          const totalHard = skillStats.reduce((sum, s) => sum + s.hard, 0);
-          const totalTagged = Math.max(1, totalEasy + totalMedium + totalHard);
-          const totalItems = skillStats.reduce((sum, s) => sum + s.total, 0);
-          const totalTeacherAuthored = skillStats.reduce((sum, s) => sum + s.teacherAuthored, 0);
+          const lifeSkillsTotalCount = isAdminMode
+            ? LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) +
+              customLifeSkillsForRole.length
+            : customLifeSkillsForRole.length;
+          const lifeEasy = customLifeSkillsForRole.filter((q) => q.difficulty === 'easy').length;
+          const lifeMedium = customLifeSkillsForRole.filter((q) => q.difficulty === 'medium').length;
+          const lifeHard = customLifeSkillsForRole.filter((q) => q.difficulty === 'hard').length;
+          const totalEasy = skillStats.reduce((sum, s) => sum + s.easy, 0) + lifeEasy;
+          const totalMedium = skillStats.reduce((sum, s) => sum + s.medium, 0) + lifeMedium;
+          const totalHard = skillStats.reduce((sum, s) => sum + s.hard, 0) + lifeHard;
+          const totalTagged = totalEasy + totalMedium + totalHard;
+          const totalItems = skillStats.reduce((sum, s) => sum + s.total, 0) + lifeSkillsTotalCount;
 
           return (
             <div
@@ -1872,7 +1892,7 @@ export function TeacherStudio({
                       onClick={() => onChangeTab('bank')}
                     >
                       <BankIcon size={14} />
-                      <span>View Bank ({state.bank.length})</span>
+                      <span>View Bank ({roleScopedBank.length})</span>
                     </button>
                   </div>
                 </div>
@@ -1946,7 +1966,7 @@ export function TeacherStudio({
                           Life Skills
                         </h3>
                         <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '4px' }}>
-                          {LIFE_SKILL_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0) + customLifeSkillsForRole.length} scenario questions across Thinking, Feeling, and Collaborating.
+                          {lifeSkillsTotalCount} {isAdminMode ? 'default CLSL ' : ''}scenario {lifeSkillsTotalCount === 1 ? 'question' : 'questions'} across Thinking, Feeling, and Collaborating.
                         </p>
                       </div>
                     </div>
@@ -1954,10 +1974,9 @@ export function TeacherStudio({
                     <div className="home-life-skills-stack">
                       {LIFE_SKILL_CATEGORIES.map((cat) => {
                         const catSections = getLifeSkillSectionsByCategory(cat.id);
-                        const catBuiltInCount = catSections.reduce(
-                          (sum, sec) => sum + sec.questions.length,
-                          0,
-                        );
+                        const catBuiltInCount = isAdminMode
+                          ? catSections.reduce((sum, sec) => sum + sec.questions.length, 0)
+                          : 0;
                         const catSectionIdSet = new Set(cat.sectionIds);
                         const catCustomCount = customLifeSkillsForRole.filter((q) =>
                           catSectionIdSet.has(q.sectionId),
@@ -2010,10 +2029,12 @@ export function TeacherStudio({
                 <div className="teacher-bank-balance-head">
                   <div>
                     <h3 className="bento-card-title" style={{ fontSize: '1.05rem', margin: 0 }}>
-                      Bank Difficulty Distribution
+                      {isAdminMode ? 'Default CLSL Bank Distribution' : 'Your Question Distribution'}
                     </h3>
                     <p className="muted-copy" style={{ fontSize: '0.84rem', margin: '4px 0 0' }}>
-                      {totalItems} total items across 7 skills · {totalTeacherAuthored} created by teachers
+                      {isAdminMode
+                        ? `${totalItems} default CLSL ${totalItems === 1 ? 'item' : 'items'} across 7 skills`
+                        : `${totalItems} ${totalItems === 1 ? 'item' : 'items'} you set for your students across 7 skills`}
                     </p>
                   </div>
                   <div className="teacher-balance-legend">
@@ -2023,18 +2044,22 @@ export function TeacherStudio({
                   </div>
                 </div>
                 <div className="teacher-balance-bar" role="presentation">
-                  <div
-                    className="teacher-balance-seg is-easy"
-                    style={{ width: `${(totalEasy / totalTagged) * 100}%` }}
-                  />
-                  <div
-                    className="teacher-balance-seg is-medium"
-                    style={{ width: `${(totalMedium / totalTagged) * 100}%` }}
-                  />
-                  <div
-                    className="teacher-balance-seg is-hard"
-                    style={{ width: `${(totalHard / totalTagged) * 100}%` }}
-                  />
+                  {totalTagged > 0 && (
+                    <>
+                      <div
+                        className="teacher-balance-seg is-easy"
+                        style={{ width: `${(totalEasy / totalTagged) * 100}%` }}
+                      />
+                      <div
+                        className="teacher-balance-seg is-medium"
+                        style={{ width: `${(totalMedium / totalTagged) * 100}%` }}
+                      />
+                      <div
+                        className="teacher-balance-seg is-hard"
+                        style={{ width: `${(totalHard / totalTagged) * 100}%` }}
+                      />
+                    </>
+                  )}
                 </div>
               </section>
             </div>

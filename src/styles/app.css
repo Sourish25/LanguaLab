@@ -6040,49 +6040,132 @@ dialog.modal-dialog.profile-dialog:not([open]) {
 }
 
 .assigned-students-roster-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.assigned-student-roster-btn {
-  width: 100%;
-  text-align: left;
-  padding: 16px 18px;
+.assigned-student-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
   border-radius: var(--radius-tile);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card-hover);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.assigned-student-roster-row:hover {
+  border-color: var(--border-control);
+  background: var(--bg-card);
+}
+
+.assigned-student-roster-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
   color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-block-size: 72px;
+  gap: 14px;
   cursor: pointer;
 }
 
-.assigned-student-roster-btn:hover {
+.assigned-student-roster-btn:hover .assigned-student-view-cta {
   border-color: var(--accent-lime);
-  background: var(--bg-card);
+}
+
+.assigned-student-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .assigned-student-identity {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 
 .assigned-student-name {
-  font-size: 1.04rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .assigned-student-id {
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-family: var(--font-mono);
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.assigned-student-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.assigned-student-view-cta {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.assigned-student-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.assigned-student-actions .btn {
+  white-space: nowrap;
+}
+
+.assigned-roster-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 900px) {
+  .assigned-student-roster-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .assigned-student-roster-btn {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .assigned-student-stats {
+    flex-wrap: wrap;
+  }
+  .assigned-student-actions {
+    border-left: none;
+    padding-left: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    justify-content: flex-end;
+  }
 }
 
 .student-detail-nav {

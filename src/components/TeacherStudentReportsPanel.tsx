@@ -194,6 +194,10 @@ export function TeacherStudentReportsPanel({
   const [questionStatusFilter, setQuestionStatusFilter] = useState<QuestionStatusFilter>('all');
   const [sectionFilter, setSectionFilter] = useState<string>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
+  const [rosterFilter, setRosterFilter] = useState<'all' | 'active' | 'cr' | 'attention'>('all');
+  const [rosterSort, setRosterSort] = useState<'id' | 'name' | 'mistakes' | 'accuracy'>('id');
+  const [rosterPage, setRosterPage] = useState<number>(1);
+  const ROSTER_PAGE_SIZE = 20;
   const [crIds, setCrIds] = useState<string[]>(() => loadTeacherCrIds(normTeacherId));
   const [crNotice, setCrNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -376,15 +380,54 @@ export function TeacherStudentReportsPanel({
         const haystack = `${s.studentId} ${s.displayName} ${attemptText} ${writingText} ${speakingText}`.toLowerCase();
         if (!haystack.includes(normalizedQuery)) return false;
       }
+      if (rosterFilter === 'active' && s.attempts.length === 0) return false;
+      if (rosterFilter === 'cr' && !crIds.includes(normalizeAccessId(s.studentId))) return false;
+      if (rosterFilter === 'attention' && s.unresolvedMistakes === 0) return false;
       return true;
+    }).sort((a, b) => {
+      if (rosterSort === 'name') {
+        return a.displayName.localeCompare(b.displayName);
+      }
+      if (rosterSort === 'mistakes') {
+        return b.unresolvedMistakes - a.unresolvedMistakes || a.studentId.localeCompare(b.studentId);
+      }
+      if (rosterSort === 'accuracy') {
+        const accA = a.accuracyPercent ?? -1;
+        const accB = b.accuracyPercent ?? -1;
+        return accB - accA || a.studentId.localeCompare(b.studentId);
+      }
+      return a.studentId.localeCompare(b.studentId, undefined, { numeric: true });
     });
   }, [
     studentSummaries,
     normalizedIdFilter,
     normalizedQuery,
+    rosterFilter,
+    rosterSort,
+    crIds,
     state.writingSubmissions,
     state.speakingAttempts,
   ]);
+
+  useEffect(() => {
+    setRosterPage(1);
+  }, [normalizedIdFilter, normalizedQuery, rosterFilter, rosterSort, normTeacherId]);
+
+  const rosterTotalPages = Math.max(1, Math.ceil(filteredSummaries.length / ROSTER_PAGE_SIZE));
+  const safeRosterPage = Math.min(rosterPage, rosterTotalPages);
+  const rosterStartIdx = (safeRosterPage - 1) * ROSTER_PAGE_SIZE;
+  const paginatedSummaries = filteredSummaries.slice(
+    rosterStartIdx,
+    rosterStartIdx + ROSTER_PAGE_SIZE,
+  );
+  const rosterActiveCount = useMemo(
+    () => studentSummaries.filter((s) => s.attempts.length > 0).length,
+    [studentSummaries],
+  );
+  const rosterAttentionCount = useMemo(
+    () => studentSummaries.filter((s) => s.unresolvedMistakes > 0).length,
+    [studentSummaries],
+  );
 
   const selectedStudent = useMemo(
     () =>
@@ -811,19 +854,63 @@ export function TeacherStudentReportsPanel({
         )}
 
         <section
+          className="panel-card stack-sm"
           aria-labelledby="student-roster-heading"
-          style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+          style={{ gap: '14px' }}
         >
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-            <h3 id="student-roster-heading" style={{ margin: 0 }}>
-              Student List ({filteredSummaries.length}
-              {filteredSummaries.length !== studentRoster.length ? ` of ${studentRoster.length}` : ''})
-            </h3>
-            {!isIndividualScope && (
-              <span className="status-tag status-tag-neutral">
-                CRs: {crIds.length}/{MAX_CRS_PER_TEACHER}
-              </span>
-            )}
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+              <h3 id="student-roster-heading" style={{ margin: 0 }}>
+                Student List ({filteredSummaries.length}
+                {filteredSummaries.length !== studentRoster.length ? ` of ${studentRoster.length}` : ''})
+              </h3>
+              {!isIndividualScope && (
+                <span className="status-tag status-tag-neutral">
+                  CRs: {crIds.length}/{MAX_CRS_PER_TEACHER}
+                </span>
+              )}
+            </div>
+
+            <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+              <div className="row-wrap" style={{ gap: '6px' }} role="group" aria-label="Filter students">
+                {(
+                  [
+                    { id: 'all', label: `All (${studentSummaries.length})` },
+                    { id: 'active', label: `Active (${rosterActiveCount})` },
+                    ...(!isIndividualScope ? [{ id: 'cr', label: `CRs (${crIds.length})` }] : []),
+                    { id: 'attention', label: `Needs Attention (${rosterAttentionCount})` },
+                  ] as Array<{ id: 'all' | 'active' | 'cr' | 'attention'; label: string }>
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    aria-pressed={rosterFilter === pill.id}
+                    className={`btn btn-sm ${rosterFilter === pill.id ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      playSound('select');
+                      setRosterFilter(pill.id);
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="filter-pill-wrap" htmlFor="teacher-roster-sort">
+                <span className="filter-pill-prefix">Sort:</span>
+                <select
+                  id="teacher-roster-sort"
+                  className="filter-pill-select"
+                  value={rosterSort}
+                  onChange={(e) => setRosterSort(e.target.value as 'id' | 'name' | 'mistakes' | 'accuracy')}
+                >
+                  <option value="id">ID (Low to High)</option>
+                  <option value="name">Name (A-Z)</option>
+                  <option value="mistakes">Most Mistakes</option>
+                  <option value="accuracy">Highest Accuracy</option>
+                </select>
+              </label>
+            </div>
           </div>
           {crNotice && (
             <p role="status" className={crNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
@@ -838,118 +925,174 @@ export function TeacherStudentReportsPanel({
                   ? 'Clear the Student ID filter or top search query to view assigned students.'
                   : studentIdFilter
                     ? 'Clear the Student ID filter to view assigned students.'
-                    : 'Clear the top search filter to view assigned students.'}
+                    : 'Try switching the filter tab or clearing the search query.'}
               </p>
-              {studentIdFilter && (
+              {(studentIdFilter || rosterFilter !== 'all') && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setStudentIdFilter('')}
+                  onClick={() => {
+                    setStudentIdFilter('');
+                    setRosterFilter('all');
+                  }}
                 >
                   Clear Student Filter
                 </button>
               )}
             </div>
           ) : (
-            <div className="assigned-students-roster-list">
-              {filteredSummaries.map((student) => {
-                const canResetPw =
-                  Boolean(onResetStudentPassword) &&
-                  assignedIdSet.has(normalizeAccessId(student.studentId)) &&
-                  normalizeAccessId(student.studentId) !== normTeacherId;
-                return (
-                  <div
-                    key={student.studentId}
-                    className="assigned-student-roster-row"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="assigned-student-roster-btn"
-                      style={{ flex: '1 1 220px' }}
-                      onClick={() => handleSelectStudent(student.studentId)}
-                    >
-                      <span className="assigned-student-identity" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexDirection: 'row' }}>
-                        <span className="leaderboard-row-avatar" aria-hidden="true">
-                          {(() => {
-                            const avatarUrl = avatarsByAccessId?.[normalizeAccessId(student.studentId)];
-                            const parts = student.displayName.trim().split(/\s+/).filter(Boolean);
-                            const initials =
-                              parts.length === 0
-                                ? 'ST'
-                                : parts.length === 1
-                                  ? parts[0].slice(0, 2).toUpperCase()
-                                  : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-                            return avatarUrl ? (
+            <>
+              <div className="assigned-students-roster-list">
+                {paginatedSummaries.map((student) => {
+                  const normSid = normalizeAccessId(student.studentId);
+                  const isCr = !isIndividualScope && crIds.includes(normSid);
+                  const canResetPw =
+                    Boolean(onResetStudentPassword) &&
+                    assignedIdSet.has(normSid) &&
+                    normSid !== normTeacherId;
+                  const avatarUrl = avatarsByAccessId?.[normSid];
+                  const parts = student.displayName.trim().split(/\s+/).filter(Boolean);
+                  const initials =
+                    parts.length === 0
+                      ? 'ST'
+                      : parts.length === 1
+                        ? parts[0].slice(0, 2).toUpperCase()
+                        : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+                  return (
+                    <div key={student.studentId} className="assigned-student-roster-row">
+                      <button
+                        type="button"
+                        className="assigned-student-roster-btn"
+                        onClick={() => handleSelectStudent(student.studentId)}
+                      >
+                        <span className="assigned-student-main">
+                          <span className="leaderboard-row-avatar" aria-hidden="true">
+                            {avatarUrl ? (
                               <img src={avatarUrl} alt="" className="leaderboard-row-avatar-img" />
                             ) : (
                               initials
-                            );
-                          })()}
-                        </span>
-                        <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}>
-                          <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
-                            <span className="assigned-student-name">{student.displayName}</span>
-                            {!isIndividualScope && crIds.includes(normalizeAccessId(student.studentId)) && (
-                              <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
-                                CR
-                              </span>
                             )}
                           </span>
-                          <span className="assigned-student-id">{student.studentId}</span>
+                          <span className="assigned-student-identity">
+                            <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                              <span className="assigned-student-name">{student.displayName}</span>
+                              {isCr && (
+                                <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
+                                  CR
+                                </span>
+                              )}
+                            </span>
+                            <span className="assigned-student-id">{student.studentId}</span>
+                          </span>
                         </span>
-                      </span>
-                      <span className="btn btn-secondary btn-sm" aria-hidden="true">
-                        View Progress
-                      </span>
-                    </button>
-                    {!isIndividualScope && (
+
+                        <span className="assigned-student-stats" aria-hidden="true">
+                          <span
+                            className={`status-tag ${
+                              student.accuracyPercent !== null && student.accuracyPercent >= 80
+                                ? 'status-tag-passed'
+                                : student.accuracyPercent !== null && student.accuracyPercent < 50
+                                  ? 'status-tag-blocked'
+                                  : 'status-tag-neutral'
+                            }`}
+                          >
+                            {student.accuracyPercent !== null ? `${student.accuracyPercent}%` : '--'}
+                          </span>
+                          <span className="status-tag status-tag-neutral">
+                            {student.attempts.length} {student.attempts.length === 1 ? 'Attempt' : 'Attempts'}
+                          </span>
+                          {student.unresolvedMistakes > 0 && (
+                            <span className="status-tag status-tag-blocked">
+                              {student.unresolvedMistakes} Pending
+                            </span>
+                          )}
+                        </span>
+
+                        <span className="btn btn-secondary btn-sm assigned-student-view-cta" aria-hidden="true">
+                          View Progress
+                        </span>
+                      </button>
+
+                      <div className="assigned-student-actions">
+                        {!isIndividualScope && (
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isCr ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => {
+                              const res = toggleTeacherCr(normTeacherId, student.studentId);
+                              setCrIds(res.crIds);
+                              if (!res.ok) {
+                                playSound('error');
+                                setCrNotice({ ok: false, text: res.error });
+                              } else {
+                                playSound('success');
+                                setCrNotice({
+                                  ok: true,
+                                  text: res.isNowCr
+                                    ? `${student.displayName} assigned as Class Representative (CR).`
+                                    : `${student.displayName} removed from Class Representative (CR).`,
+                                });
+                              }
+                            }}
+                          >
+                            {isCr ? 'Remove CR' : 'Make CR'}
+                          </button>
+                        )}
+                        {canResetPw && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            title={`Reset password for ${student.displayName} (${student.studentId})`}
+                            onClick={() =>
+                              handleSelectStudent(student.studentId, { openResetPassword: true })
+                            }
+                          >
+                            Reset Password
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {rosterTotalPages > 1 && (
+                <div className="assigned-roster-pagination" aria-label="Student list pagination">
+                  <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                    Showing {rosterStartIdx + 1} to{' '}
+                    {Math.min(rosterStartIdx + ROSTER_PAGE_SIZE, filteredSummaries.length)} of{' '}
+                    {filteredSummaries.length}
+                  </span>
+                  <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
                     <button
                       type="button"
-                      className={`btn btn-sm ${crIds.includes(normalizeAccessId(student.studentId)) ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ whiteSpace: 'nowrap' }}
+                      className="btn btn-secondary btn-sm"
+                      disabled={safeRosterPage <= 1}
                       onClick={() => {
-                        const res = toggleTeacherCr(normTeacherId, student.studentId);
-                        setCrIds(res.crIds);
-                        if (!res.ok) {
-                          playSound('error');
-                          setCrNotice({ ok: false, text: res.error });
-                        } else {
-                          playSound('success');
-                          setCrNotice({
-                            ok: true,
-                            text: res.isNowCr
-                              ? `${student.displayName} assigned as Class Representative (CR).`
-                              : `${student.displayName} removed from Class Representative (CR).`,
-                          });
-                        }
+                        playSound('click');
+                        setRosterPage((p) => Math.max(1, p - 1));
                       }}
                     >
-                      {crIds.includes(normalizeAccessId(student.studentId)) ? 'Remove CR' : 'Make CR'}
+                      Previous
                     </button>
-                    )}
-                    {canResetPw && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ whiteSpace: 'nowrap' }}
-                        title={`Reset password for ${student.displayName} (${student.studentId})`}
-                        onClick={() =>
-                          handleSelectStudent(student.studentId, { openResetPassword: true })
-                        }
-                      >
-                        Reset Password
-                      </button>
-                    )}
+                    <span className="meta-label">
+                      Page {safeRosterPage} of {rosterTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={safeRosterPage >= rosterTotalPages}
+                      onClick={() => {
+                        playSound('click');
+                        setRosterPage((p) => Math.min(rosterTotalPages, p + 1));
+                      }}
+                    >
+                      Next
+                    </button>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       </div>

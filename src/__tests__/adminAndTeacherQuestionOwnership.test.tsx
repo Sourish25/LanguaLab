@@ -295,4 +295,62 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     await user.click(screen.getByRole('button', { name: /Next/i }));
     expect(screen.getByTestId('question-author-badge')).toHaveTextContent('Demo Teacher');
   });
+
+  it('shows teachers only the counts of questions they created on Set Questions (no CLSL defaults)', () => {
+    const base = createInitialState();
+    const teacherOnlyQ: Question = {
+      id: 'tch1-own-vocab',
+      skill: 'vocabulary',
+      difficulty: 'medium',
+      topic: 'Synonyms',
+      prompt: 'Own vocabulary item',
+      options: ['A', 'B', 'C', 'D'],
+      correctIndex: 0,
+      explanation: 'Mine',
+      source: 'teacher',
+      teacherId: DEMO_TEACHER_ID,
+      teacherName: 'Demo Teacher',
+      createdAt: new Date().toISOString(),
+    };
+    const stateWithTeacherQ = { ...base, bank: [...base.bank, teacherOnlyQ] };
+
+    render(
+      <TeacherStudio
+        state={stateWithTeacherQ}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          displayName: 'Demo Teacher',
+          signedInAt: new Date().toISOString(),
+        }}
+        activeTab="questions"
+        searchQuery=""
+        onChangeTab={() => undefined}
+        onAddQuestions={() => undefined}
+        onUpdateQuestion={() => undefined}
+        onDeleteQuestion={() => undefined}
+        onUpsertTopicMaterial={() => undefined}
+        onAddTopicQuestionSet={() => undefined}
+        onPublishAssignment={() => undefined}
+        onDeleteAssignment={() => undefined}
+        onUpdateAssignmentDueDate={() => undefined}
+        onUpsertProgressionDeadline={() => undefined}
+        onRemoveProgressionDeadline={() => undefined}
+        onAddWritingPrompt={() => undefined}
+        onRemoveWritingPrompt={() => undefined}
+        onReviewWritingSubmission={() => undefined}
+        onAddSpeakingParagraph={() => undefined}
+        onRemoveSpeakingParagraph={() => undefined}
+        onReviewSpeakingAttempt={() => undefined}
+        onSendTeacherMessage={() => undefined}
+        onSendTeacherAnnouncement={() => 0}
+        onRemoveTeacherMessage={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /View Bank \(1\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/Your Question Distribution/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 item you set for your students across 7 skills/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 scenario questions across Thinking, Feeling, and Collaborating/i)).toBeInTheDocument();
+  });
 });

@@ -359,4 +359,34 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(screen.getByRole('heading', { name: /Grammar Progress & Performance/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Topic Breakdown/i })).toBeInTheDocument();
   });
+
+  it('paginates Assigned Students roster cleanly (20 per page) with filter pills and sorting', async () => {
+    const user = userEvent.setup();
+    const state = createInitialState();
+
+    render(
+      <TeacherStudentReportsPanel
+        state={state}
+        session={{
+          role: 'teacher',
+          accessId: DEMO_TEACHER_ID,
+          displayName: 'Demo Teacher',
+          signedInAt: '2026-12-20T09:00:00.000Z',
+        }}
+        searchQuery=""
+        onSendTeacherMessage={() => undefined}
+        onSendTeacherAnnouncement={() => 0}
+        onRemoveTeacherMessage={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText(/Showing 1 to 20 of 100/i)).toBeInTheDocument();
+    expect(screen.getByText(/Page 1 of 5/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /All \(100\)/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Sort:/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Next$/i }));
+    expect(screen.getByText(/Showing 21 to 40 of 100/i)).toBeInTheDocument();
+    expect(screen.getByText(/Page 2 of 5/i)).toBeInTheDocument();
+  });
 });
