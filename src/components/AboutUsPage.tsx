@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { playSound } from '../domain/soundFx';
+import type { ThemeMode } from '../domain/theme';
 import {
   BrandSealIcon,
   CopyIcon,
   LifeSkillCategoryIcon,
+  MoonIcon,
   SkillIcon,
+  SunIcon,
   SupportIcon,
 } from './Icons';
 
@@ -12,6 +15,8 @@ export interface AboutUsPageProps {
   isSignedIn: boolean;
   activeDisplayName?: string;
   activeAccessId?: string;
+  theme?: ThemeMode;
+  onToggleTheme?: (origin?: { x: number; y: number }) => void;
   onNavigateToLogin: () => void;
   onReturnToWorkspace: () => void;
   onOpenSupport: () => void;
@@ -169,10 +174,13 @@ export function AboutUsPage({
   isSignedIn,
   activeDisplayName,
   activeAccessId,
+  theme = 'dark',
+  onToggleTheme,
   onNavigateToLogin,
   onReturnToWorkspace,
   onOpenSupport,
 }: AboutUsPageProps) {
+  const isLight = theme === 'light';
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('annual');
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('classroom');
 
@@ -368,6 +376,33 @@ export function AboutUsPage({
           </nav>
 
           <div className="about-page-header-actions">
+            {onToggleTheme && (
+              <button
+                type="button"
+                className={`rail-icon-btn rail-theme-btn${isLight ? ' is-light' : ''}`}
+                style={{ width: '36px', height: '36px' }}
+                aria-pressed={isLight}
+                aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
+                title={isLight ? 'Theme: Light (switch to dark)' : 'Theme: Dark (switch to light)'}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  playSound('select');
+                  onToggleTheme({
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  });
+                }}
+              >
+                <span className="theme-icon-stack" aria-hidden="true">
+                  <span className="theme-icon-layer theme-icon-sun">
+                    <SunIcon size={17} />
+                  </span>
+                  <span className="theme-icon-layer theme-icon-moon">
+                    <MoonIcon size={17} />
+                  </span>
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"

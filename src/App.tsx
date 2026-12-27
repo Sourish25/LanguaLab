@@ -2314,6 +2314,8 @@ export function App() {
     return (
       <ContactUsPage
         session={session}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNavigateToLogin={closePublicPages}
         onReturnToWorkspace={closePublicPages}
         onOpenAbout={openAboutPage}
@@ -2327,6 +2329,8 @@ export function App() {
         isSignedIn={session !== null}
         activeDisplayName={session?.displayName}
         activeAccessId={session?.accessId}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNavigateToLogin={closePublicPages}
         onReturnToWorkspace={closePublicPages}
         onOpenSupport={openContactPage}

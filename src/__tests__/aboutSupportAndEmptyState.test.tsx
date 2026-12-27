@@ -32,11 +32,22 @@ describe('About Us Page, ID Ordering, Contact Us & Redesigned Empty Assignments 
     expect(screen.getByText(/Master 7 Skills Including Life Skills/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Buy IDs for Individuals or Institutes/i })).toBeInTheDocument();
 
+    // Toggle light/dark mode on About Us page
+    const aboutHeader = screen.getByRole('banner');
+    const aboutThemeBtn = within(aboutHeader).getByRole('button', { name: /Switch to light mode/i });
+    await user.click(aboutThemeBtn);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
     // Open Contact Us dedicated page directly from the About Us page header
     const header = screen.getByRole('banner');
     await user.click(within(header).getByRole('button', { name: /^Contact Us$/i }));
     expect(window.location.pathname).toBe('/contact');
     expect(screen.getByRole('heading', { name: /Contact CLSL/i })).toBeInTheDocument();
+    const contactThemeBtn = within(screen.getByRole('banner')).getByRole('button', {
+      name: /Switch to dark mode/i,
+    });
+    await user.click(contactThemeBtn);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     await user.type(screen.getByLabelText(/Access ID or Email/i), 'student@school.edu');
     await user.type(screen.getByLabelText(/How can we help\?/i), 'Unable to play a listening video on my browser.');
     await user.click(screen.getByRole('button', { name: /Send Support Request/i }));
