@@ -76,6 +76,7 @@ export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
   session: UserSession;
   scope?: 'teacher' | 'individual';
+  hideHeaderTitle?: boolean;
   avatarsByAccessId?: Record<string, string>;
   searchQuery: string;
   onSendTeacherMessage: (payload: SendTeacherMessagePayload) => void;
@@ -85,7 +86,17 @@ export interface TeacherStudentReportsPanelProps {
     studentId: string,
     newPassword: string,
   ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onUpdateStudentLabel?: (
+    studentId: string,
+    newLabel: string,
+  ) => { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
+  onRevokeStudent?: (
+    studentId: string,
+  ) => void | { ok: boolean; error?: string } | Promise<{ ok: boolean; error?: string }>;
 }
+
+type RosterSortOption = 'id' | 'id-desc' | 'name' | 'mistakes' | 'accuracy';
+const ROSTER_PAGE_SIZES = [15, 20, 50, 100] as const;
 
 type DetailSection =
   | 'overview'
@@ -164,12 +175,15 @@ export function TeacherStudentReportsPanel({
   state,
   session,
   scope = 'teacher',
+  hideHeaderTitle = false,
   avatarsByAccessId,
   searchQuery,
   onSendTeacherMessage,
   onSendTeacherAnnouncement,
   onRemoveTeacherMessage,
   onResetStudentPassword,
+  onUpdateStudentLabel,
+  onRevokeStudent,
 }: TeacherStudentReportsPanelProps) {
   const isIndividualScope = scope === 'individual';
   const teacherId = session.accessId ?? DEMO_TEACHER_ID;
@@ -195,9 +209,14 @@ export function TeacherStudentReportsPanel({
   const [sectionFilter, setSectionFilter] = useState<string>('all');
   const [studentIdFilter, setStudentIdFilter] = useState<string>('');
   const [rosterFilter, setRosterFilter] = useState<'all' | 'active' | 'cr' | 'attention'>('all');
-  const [rosterSort, setRosterSort] = useState<'id' | 'name' | 'mistakes' | 'accuracy'>('id');
+  const [rosterSort, setRosterSort] = useState<RosterSortOption>('id');
+  const [rosterPageSize, setRosterPageSize] = useState<number>(20);
   const [rosterPage, setRosterPage] = useState<number>(1);
-  const ROSTER_PAGE_SIZE = 20;
+  const [renameStudentId, setRenameStudentId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
+  const [renameBusyId, setRenameBusyId] = useState<string | null>(null);
+  const [revokeBusyId, setRevokeBusyId] = useState<string | null>(null);
+  const [rosterNotice, setRosterNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [crIds, setCrIds] = useState<string[]>(() => loadTeacherCrIds(normTeacherId));
   const [crNotice, setCrNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -353,7 +372,7 @@ export function TeacherStudentReportsPanel({
   const normalizedIdFilter = studentIdFilter.trim().toLowerCase();
 
   const filteredSummaries = useMemo(() => {
-    return studentSummaries.filter((s) => {
+    const filtered = studentSummaries.filter((s) => {
       if (normalizedIdFilter) {
         const idMatch =
           s.studentId.toLowerCase().includes(normalizedIdFilter) ||
@@ -384,19 +403,28 @@ export function TeacherStudentReportsPanel({
       if (rosterFilter === 'cr' && !crIds.includes(normalizeAccessId(s.studentId))) return false;
       if (rosterFilter === 'attention' && s.unresolvedMistakes === 0) return false;
       return true;
-    }).sort((a, b) => {
+    });
+    return filtered.slice().sort((a, b) => {
       if (rosterSort === 'name') {
-        return a.displayName.localeCompare(b.displayName);
+        const byName = a.displayName.localeCompare(b.displayName, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+        if (byName !== 0) return byName;
       }
       if (rosterSort === 'mistakes') {
-        return b.unresolvedMistakes - a.unresolvedMistakes || a.studentId.localeCompare(b.studentId);
+        const diff = b.unresolvedMistakes - a.unresolvedMistakes;
+        if (diff !== 0) return diff;
       }
       if (rosterSort === 'accuracy') {
-        const accA = a.accuracyPercent ?? -1;
-        const accB = b.accuracyPercent ?? -1;
-        return accB - accA || a.studentId.localeCompare(b.studentId);
+        const diff = (b.accuracyPercent ?? -1) - (a.accuracyPercent ?? -1);
+        if (diff !== 0) return diff;
       }
-      return a.studentId.localeCompare(b.studentId, undefined, { numeric: true });
+      const byId = a.studentId.localeCompare(b.studentId, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+      return rosterSort === 'id-desc' ? -byId : byId;
     });
   }, [
     studentSummaries,
@@ -411,14 +439,14 @@ export function TeacherStudentReportsPanel({
 
   useEffect(() => {
     setRosterPage(1);
-  }, [normalizedIdFilter, normalizedQuery, rosterFilter, rosterSort, normTeacherId]);
+  }, [normalizedIdFilter, normalizedQuery, rosterFilter, rosterSort, rosterPageSize, normTeacherId]);
 
-  const rosterTotalPages = Math.max(1, Math.ceil(filteredSummaries.length / ROSTER_PAGE_SIZE));
-  const safeRosterPage = Math.min(rosterPage, rosterTotalPages);
-  const rosterStartIdx = (safeRosterPage - 1) * ROSTER_PAGE_SIZE;
+  const rosterTotalPages = Math.max(1, Math.ceil(filteredSummaries.length / rosterPageSize));
+  const safeRosterPage = Math.min(Math.max(1, rosterPage), rosterTotalPages);
+  const rosterStartIdx = (safeRosterPage - 1) * rosterPageSize;
   const paginatedSummaries = filteredSummaries.slice(
     rosterStartIdx,
-    rosterStartIdx + ROSTER_PAGE_SIZE,
+    rosterStartIdx + rosterPageSize,
   );
   const rosterActiveCount = useMemo(
     () => studentSummaries.filter((s) => s.attempts.length > 0).length,
@@ -705,56 +733,97 @@ export function TeacherStudentReportsPanel({
         aria-label={isIndividualScope ? 'Individual Students' : 'Assigned Students'}
         style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
       >
-        <div className="section-header-row" style={{ marginBottom: 0 }}>
-          <div>
-            <h2>{isIndividualScope ? 'Individual Students' : 'Assigned Students'}</h2>
-            <p className="muted-copy">
-              {isIndividualScope
-                ? 'Independent learners (STU-00000-0-N) with no teacher. All progress, timings, mistakes, writing, speaking audio, and live battle time are shared directly with CLSL Admin.'
-                : 'Click a student to view their progress, performance, time taken, skill details, and assignments.'}
-            </p>
-          </div>
+        <div className="panel-card stack-sm" style={{ padding: '14px 16px' }}>
+          <div className="section-header-row" style={{ marginBottom: 0 }}>
+            {!hideHeaderTitle && (
+              <div>
+                <h2>{isIndividualScope ? 'Individual Students' : 'Assigned Students'}</h2>
+                <p className="muted-copy">
+                  {isIndividualScope
+                    ? 'Independent learners (STU-00000-0-N) with no teacher. All progress, timings, mistakes, writing, speaking audio, and live battle time are shared directly with CLSL Admin.'
+                    : 'Click a student to view their progress, performance, time taken, skill details, and assignments.'}
+                </p>
+              </div>
+            )}
 
-          <div className="row-wrap">
-            <label className="filter-pill-wrap" htmlFor="teacher-filter-student-id">
-              <span className="filter-pill-prefix">Filter ID:</span>
+            <div className="admin-toolbar-row" style={{ width: hideHeaderTitle ? '100%' : undefined }}>
+              <label className="visually-hidden" htmlFor="teacher-filter-student-id">
+                Filter student ID or name
+              </label>
               <input
                 id="teacher-filter-student-id"
                 type="search"
-                className="filter-pill-select"
-                style={{ minInlineSize: '185px' }}
+                className="field-control admin-search-input"
                 value={studentIdFilter}
-                onChange={(e) => setStudentIdFilter(e.target.value)}
-                placeholder={isIndividualScope ? 'e.g., STU-00000-0-1' : 'e.g., STU-00001-1-1'}
+                onChange={(e) => {
+                  setStudentIdFilter(e.target.value);
+                  setRosterPage(1);
+                }}
+                placeholder={isIndividualScope ? 'Search ID or name (e.g., STU-00000-0-1)' : 'Filter ID or name (e.g., STU-00001-1-1)'}
               />
-            </label>
 
-            <button
-              type="button"
-              className={`btn btn-sm ${announcementOpen ? 'btn-primary' : 'btn-secondary'}`}
-              aria-expanded={announcementOpen}
-              onClick={() => {
-                playSound('click');
-                setAnnouncementNotice(null);
-                setAnnouncementOpen((prev) => !prev);
-              }}
-            >
-              {announcementOpen ? 'Close Announcement' : 'Send Announcement to All'}
-            </button>
+              <label className="filter-pill-wrap" htmlFor="roster-pagesize-select">
+                <span className="filter-pill-prefix">Show:</span>
+                <select
+                  id="roster-pagesize-select"
+                  className="filter-pill-select"
+                  value={rosterPageSize}
+                  onChange={(e) => {
+                    setRosterPageSize(Number(e.target.value));
+                    setRosterPage(1);
+                  }}
+                >
+                  {ROSTER_PAGE_SIZES.map((size) => (
+                    <option key={size} value={size}>
+                      {size} / page
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() =>
-                handleDownloadExcelForStudents(
-                  filteredSummaries,
-                  `CLSL_All_Students_Report_${teacherId}.xlsx`,
-                  `${filteredSummaries.length} student(s)`,
-                )
-              }
-            >
-              Download All Reports (Excel)
-            </button>
+              {(studentIdFilter.trim() || rosterSort !== 'id' || rosterFilter !== 'all') && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setStudentIdFilter('');
+                    setRosterFilter('all');
+                    setRosterSort('id');
+                    setRosterPage(1);
+                  }}
+                >
+                  Reset
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={`btn btn-sm ${announcementOpen ? 'btn-primary' : 'btn-secondary'}`}
+                aria-expanded={announcementOpen}
+                onClick={() => {
+                  playSound('click');
+                  setAnnouncementNotice(null);
+                  setAnnouncementOpen((prev) => !prev);
+                }}
+              >
+                {announcementOpen ? 'Close Announcement' : 'Send Announcement to All'}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() =>
+                  handleDownloadExcelForStudents(
+                    filteredSummaries,
+                    `CLSL_All_Students_Report_${teacherId}.xlsx`,
+                    `${filteredSummaries.length} student(s)`,
+                  )
+                }
+              >
+                Download All Reports (Excel)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -902,9 +971,10 @@ export function TeacherStudentReportsPanel({
                   id="teacher-roster-sort"
                   className="filter-pill-select"
                   value={rosterSort}
-                  onChange={(e) => setRosterSort(e.target.value as 'id' | 'name' | 'mistakes' | 'accuracy')}
+                  onChange={(e) => setRosterSort(e.target.value as RosterSortOption)}
                 >
                   <option value="id">ID (Low to High)</option>
+                  <option value="id-desc">ID (High to Low)</option>
                   <option value="name">Name (A-Z)</option>
                   <option value="mistakes">Most Mistakes</option>
                   <option value="accuracy">Highest Accuracy</option>
@@ -912,6 +982,11 @@ export function TeacherStudentReportsPanel({
               </label>
             </div>
           </div>
+          {rosterNotice && (
+            <p role="status" className={rosterNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
+              {rosterNotice.text}
+            </p>
+          )}
           {crNotice && (
             <p role="status" className={crNotice.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
               {crNotice.text}
@@ -934,6 +1009,7 @@ export function TeacherStudentReportsPanel({
                   onClick={() => {
                     setStudentIdFilter('');
                     setRosterFilter('all');
+                    setRosterPage(1);
                   }}
                 >
                   Clear Student Filter
@@ -950,6 +1026,16 @@ export function TeacherStudentReportsPanel({
                     Boolean(onResetStudentPassword) &&
                     assignedIdSet.has(normSid) &&
                     normSid !== normTeacherId;
+                  const canRename =
+                    isIndividualScope &&
+                    Boolean(onUpdateStudentLabel) &&
+                    assignedIdSet.has(normSid);
+                  const canRevoke =
+                    isIndividualScope &&
+                    Boolean(onRevokeStudent) &&
+                    assignedIdSet.has(normSid) &&
+                    normSid !== normTeacherId;
+                  const isRenaming = renameStudentId === student.studentId;
                   const avatarUrl = avatarsByAccessId?.[normSid];
                   const parts = student.displayName.trim().split(/\s+/).filter(Boolean);
                   const initials =
@@ -960,97 +1046,203 @@ export function TeacherStudentReportsPanel({
                         : `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
                   return (
                     <div key={student.studentId} className="assigned-student-roster-row">
-                      <button
-                        type="button"
-                        className="assigned-student-roster-btn"
-                        onClick={() => handleSelectStudent(student.studentId)}
-                      >
-                        <span className="assigned-student-main">
-                          <span className="leaderboard-row-avatar" aria-hidden="true">
-                            {avatarUrl ? (
-                              <img src={avatarUrl} alt="" className="leaderboard-row-avatar-img" />
-                            ) : (
-                              initials
-                            )}
-                          </span>
-                          <span className="assigned-student-identity">
-                            <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
-                              <span className="assigned-student-name">{student.displayName}</span>
-                              {isCr && (
-                                <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
-                                  CR
-                                </span>
+                      <div className="assigned-student-roster-row-main">
+                        <button
+                          type="button"
+                          className="assigned-student-roster-btn"
+                          onClick={() => handleSelectStudent(student.studentId)}
+                        >
+                          <span className="assigned-student-main">
+                            <span className="leaderboard-row-avatar" aria-hidden="true">
+                              {avatarUrl ? (
+                                <img src={avatarUrl} alt="" className="leaderboard-row-avatar-img" />
+                              ) : (
+                                initials
                               )}
                             </span>
-                            <span className="assigned-student-id">{student.studentId}</span>
-                          </span>
-                        </span>
-
-                        <span className="assigned-student-stats" aria-hidden="true">
-                          <span
-                            className={`status-tag ${
-                              student.accuracyPercent !== null && student.accuracyPercent >= 80
-                                ? 'status-tag-passed'
-                                : student.accuracyPercent !== null && student.accuracyPercent < 50
-                                  ? 'status-tag-blocked'
-                                  : 'status-tag-neutral'
-                            }`}
-                          >
-                            {student.accuracyPercent !== null ? `${student.accuracyPercent}%` : '--'}
-                          </span>
-                          <span className="status-tag status-tag-neutral">
-                            {student.attempts.length} {student.attempts.length === 1 ? 'Attempt' : 'Attempts'}
-                          </span>
-                          {student.unresolvedMistakes > 0 && (
-                            <span className="status-tag status-tag-blocked">
-                              {student.unresolvedMistakes} Pending
+                            <span className="assigned-student-identity">
+                              <span className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
+                                <span className="assigned-student-name">{student.displayName}</span>
+                                {isCr && (
+                                  <span className="status-tag status-tag-passed" style={{ fontSize: '0.68rem' }}>
+                                    CR
+                                  </span>
+                                )}
+                              </span>
+                              <span className="assigned-student-id">{student.studentId}</span>
                             </span>
+                          </span>
+
+                          <span className="assigned-student-stats" aria-hidden="true">
+                            <span
+                              className={`status-tag ${
+                                student.accuracyPercent !== null && student.accuracyPercent >= 80
+                                  ? 'status-tag-passed'
+                                  : student.accuracyPercent !== null && student.accuracyPercent < 50
+                                    ? 'status-tag-blocked'
+                                    : 'status-tag-neutral'
+                              }`}
+                            >
+                              {student.accuracyPercent !== null ? `${student.accuracyPercent}%` : '--'}
+                            </span>
+                            <span className="status-tag status-tag-neutral">
+                              {student.attempts.length} {student.attempts.length === 1 ? 'Attempt' : 'Attempts'}
+                            </span>
+                            {student.unresolvedMistakes > 0 && (
+                              <span className="status-tag status-tag-blocked">
+                                {student.unresolvedMistakes} Pending
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="btn btn-secondary btn-sm assigned-student-view-cta" aria-hidden="true">
+                            View Progress
+                          </span>
+                        </button>
+
+                        <div className="assigned-student-actions">
+                          {!isIndividualScope && (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isCr ? 'btn-primary' : 'btn-secondary'}`}
+                              onClick={() => {
+                                const res = toggleTeacherCr(normTeacherId, student.studentId);
+                                setCrIds(res.crIds);
+                                if (!res.ok) {
+                                  playSound('error');
+                                  setCrNotice({ ok: false, text: res.error });
+                                } else {
+                                  playSound('success');
+                                  setCrNotice({
+                                    ok: true,
+                                    text: res.isNowCr
+                                      ? `${student.displayName} assigned as Class Representative (CR).`
+                                      : `${student.displayName} removed from Class Representative (CR).`,
+                                  });
+                                }
+                              }}
+                            >
+                              {isCr ? 'Remove CR' : 'Make CR'}
+                            </button>
                           )}
-                        </span>
+                          {canRename && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={renameBusyId !== null}
+                              onClick={() => {
+                                setRenameStudentId((prev) =>
+                                  prev === student.studentId ? null : student.studentId,
+                                );
+                                setRenameDraft(student.displayName);
+                              }}
+                            >
+                              Edit Name
+                            </button>
+                          )}
+                          {canResetPw && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              title={`Reset password for ${student.displayName} (${student.studentId})`}
+                              onClick={() =>
+                                handleSelectStudent(student.studentId, { openResetPassword: true })
+                              }
+                            >
+                              Reset Password
+                            </button>
+                          )}
+                          {canRevoke && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={revokeBusyId !== null}
+                              onClick={async () => {
+                                if (!onRevokeStudent || revokeBusyId) return;
+                                setRevokeBusyId(normSid);
+                                try {
+                                  const res = await onRevokeStudent(normSid);
+                                  if (res && !res.ok) {
+                                    playSound('error');
+                                    setRosterNotice({
+                                      ok: false,
+                                      text: res.error ?? `Could not revoke ${normSid}.`,
+                                    });
+                                    return;
+                                  }
+                                  playSound('success');
+                                  setRosterNotice({
+                                    ok: true,
+                                    text: `Revoked account ${normSid}.`,
+                                  });
+                                } catch {
+                                  playSound('error');
+                                  setRosterNotice({
+                                    ok: false,
+                                    text: `Could not revoke ${normSid}. Retry shortly.`,
+                                  });
+                                } finally {
+                                  setRevokeBusyId(null);
+                                }
+                              }}
+                            >
+                              {revokeBusyId === normSid ? 'Revoking...' : 'Revoke'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                        <span className="btn btn-secondary btn-sm assigned-student-view-cta" aria-hidden="true">
-                          View Progress
-                        </span>
-                      </button>
-
-                      <div className="assigned-student-actions">
-                        {!isIndividualScope && (
+                      {isRenaming && onUpdateStudentLabel && (
+                        <div className="row-wrap" style={{ paddingTop: '6px' }}>
+                          <label className="visually-hidden" htmlFor={`roster-rename-${student.studentId}`}>
+                            Display name for {student.studentId}
+                          </label>
+                          <input
+                            id={`roster-rename-${student.studentId}`}
+                            type="text"
+                            className="field-control"
+                            style={{ flex: '1 1 200px', minBlockSize: '36px' }}
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                          />
                           <button
                             type="button"
-                            className={`btn btn-sm ${isCr ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => {
-                              const res = toggleTeacherCr(normTeacherId, student.studentId);
-                              setCrIds(res.crIds);
-                              if (!res.ok) {
-                                playSound('error');
-                                setCrNotice({ ok: false, text: res.error });
-                              } else {
+                            className="btn btn-primary btn-sm"
+                            disabled={renameBusyId !== null}
+                            onClick={async () => {
+                              if (renameBusyId) return;
+                              setRenameBusyId(normSid);
+                              try {
+                                const res = await onUpdateStudentLabel(normSid, renameDraft);
+                                if (!res.ok) {
+                                  playSound('error');
+                                  setRosterNotice({
+                                    ok: false,
+                                    text: res.error ?? 'Could not update name.',
+                                  });
+                                  return;
+                                }
                                 playSound('success');
-                                setCrNotice({
+                                setRenameStudentId(null);
+                                setRosterNotice({
                                   ok: true,
-                                  text: res.isNowCr
-                                    ? `${student.displayName} assigned as Class Representative (CR).`
-                                    : `${student.displayName} removed from Class Representative (CR).`,
+                                  text: `Updated display name for ${normSid}.`,
                                 });
+                              } catch {
+                                playSound('error');
+                                setRosterNotice({
+                                  ok: false,
+                                  text: 'Could not update display name right now.',
+                                });
+                              } finally {
+                                setRenameBusyId(null);
                               }
                             }}
                           >
-                            {isCr ? 'Remove CR' : 'Make CR'}
+                            {renameBusyId === normSid ? 'Saving...' : 'Save Name'}
                           </button>
-                        )}
-                        {canResetPw && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            title={`Reset password for ${student.displayName} (${student.studentId})`}
-                            onClick={() =>
-                              handleSelectStudent(student.studentId, { openResetPassword: true })
-                            }
-                          >
-                            Reset Password
-                          </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1058,12 +1250,12 @@ export function TeacherStudentReportsPanel({
 
               {rosterTotalPages > 1 && (
                 <div className="assigned-roster-pagination" aria-label="Student list pagination">
-                  <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
-                    Showing {rosterStartIdx + 1} to{' '}
-                    {Math.min(rosterStartIdx + ROSTER_PAGE_SIZE, filteredSummaries.length)} of{' '}
+                  <span className="admin-pagination-summary">
+                    Showing {rosterStartIdx + 1}-
+                    {Math.min(rosterStartIdx + rosterPageSize, filteredSummaries.length)} of{' '}
                     {filteredSummaries.length}
                   </span>
-                  <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                  <div className="admin-pagination-controls">
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -1075,9 +1267,21 @@ export function TeacherStudentReportsPanel({
                     >
                       Previous
                     </button>
-                    <span className="meta-label">
-                      Page {safeRosterPage} of {rosterTotalPages}
-                    </span>
+                    <label className="filter-pill-wrap admin-page-jump" htmlFor="roster-page-jump">
+                      <span className="filter-pill-prefix">Page</span>
+                      <select
+                        id="roster-page-jump"
+                        className="filter-pill-select"
+                        value={safeRosterPage}
+                        onChange={(e) => setRosterPage(Number(e.target.value))}
+                      >
+                        {Array.from({ length: rosterTotalPages }, (_, idx) => (
+                          <option key={idx + 1} value={idx + 1}>
+                            {idx + 1} / {rosterTotalPages}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"

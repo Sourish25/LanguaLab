@@ -1353,15 +1353,31 @@
   border: 1px solid var(--border-subtle);
 }
 
-:root[data-theme='light'] .assigned-student-roster-btn {
+:root[data-theme='light'] .assigned-students-roster-list {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .assigned-student-roster-row:hover {
   background: var(--bg-card-hover);
-  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .assigned-student-roster-row + .assigned-student-roster-row {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .assigned-student-roster-btn {
+  background: transparent;
+  border: 0;
   color: var(--text-primary);
 }
 
 :root[data-theme='light'] .assigned-student-roster-btn:hover {
-  background: var(--bg-card);
-  border-color: var(--accent-lime-text);
+  background: transparent;
+}
+
+:root[data-theme='light'] .assigned-student-roster-btn:hover .assigned-student-name {
+  color: var(--accent-lime-text);
 }
 
 :root[data-theme='light'] .assigned-student-name {
@@ -1453,4 +1469,50 @@
   :root[data-theme='light'] .battle-pulse-dot {
     animation: none;
   }
+}
+
+/* Admin Directory Navigation, Collapsible Rosters & Pagination */
+:root[data-theme='light'] .admin-kpi-btn {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .admin-kpi-btn:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
+}
+
+:root[data-theme='light'] .admin-kpi-btn.is-active {
+  border-color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .admin-collapse-btn {
+  background: var(--bg-pill);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+:root[data-theme='light'] .admin-collapse-btn:hover {
+  background: var(--bg-pill-active);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .admin-dir-list,
+:root[data-theme='light'] .admin-teacher-card {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .admin-dir-row:hover {
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .admin-dir-row + .admin-dir-row {
+  border-top-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .admin-inst-card {
+  background: var(--bg-card-hover);
+  border-color: var(--border-control);
 }

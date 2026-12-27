@@ -162,21 +162,11 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
       />,
     );
 
-    // Default Directory view shows compact Individual Students list & collapsible Institute card
-    expect(screen.getByRole('heading', { name: /Individual Students \(1\)/i })).toBeInTheDocument();
-    expect(screen.getByText('STU-00000-0-1')).toBeInTheDocument();
+    // Provisioning strictly hosts Institutes & Teacher Rosters (no duplicate Individual Students list)
     expect(screen.getByRole('heading', { name: /Institutes & Teacher Rosters/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Individual Students \(1\)/i })).not.toBeInTheDocument();
 
-    // Switch to + Create Accounts -> single focused Individual Student form shows
-    await user.click(screen.getByRole('button', { name: /\+ Create Accounts/i }));
-    expect(screen.getByRole('heading', { name: /Create Individual Student Accounts/i })).toBeInTheDocument();
-    expect(screen.getByText(/Next: STU-00000-0-2/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /Create Individual Student IDs/i }));
-    expect(onAllocInd).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/Newly Issued Credentials \(1\)/i)).toBeInTheDocument();
-
-    // Switch to Individual Students full reports tab
+    // Switch to Individual Students tab -> single clean console hosting creation + reports without CR buttons
     rerender(
       <StartupAdminConsole
         state={state}
@@ -192,9 +182,18 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
       />,
     );
 
-    expect(screen.getByRole('heading', { name: /Individual Students Console/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /STU-00000-0-1/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Individual Students$/i })).toBeInTheDocument();
+    expect(screen.getByText('STU-00000-0-1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Make CR/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/CRs:/i)).not.toBeInTheDocument();
+
+    // Inline Create Individual Student form opens directly inside the Individual Students tab
+    await user.click(screen.getByRole('button', { name: /\+ Create Individual Student/i }));
+    expect(screen.getByRole('heading', { name: /Create Individual Student Accounts/i })).toBeInTheDocument();
+    expect(screen.getByText(/Next: STU-00000-0-2/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Create Individual Student IDs/i }));
+    expect(onAllocInd).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Newly Issued Credentials \(1\)/i)).toBeInTheDocument();
   });
 });
