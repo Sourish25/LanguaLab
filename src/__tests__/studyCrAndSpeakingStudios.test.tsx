@@ -171,6 +171,21 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     expect(screen.getByRole('button', { name: /Open Debates/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Speaking Practice/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open Role Play/i })).not.toBeInTheDocument();
+
+    // Practice Phonetics and Improve Pronunciation must NOT show on the top-level overview
+    expect(screen.queryByRole('button', { name: /Practice Phonetics/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Improve Pronunciation/i })).not.toBeInTheDocument();
+
+    // Must NOT show inside other speaking sections (e.g. Dialogues)
+    fireEvent.click(screen.getByRole('button', { name: /Open Dialogues/i }));
+    expect(screen.queryByRole('button', { name: /Practice Phonetics/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Improve Pronunciation/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Speaking Sections/i }));
+
+    // Must show inside the Speaking Practice section only
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Practice/i }));
+    expect(screen.getByRole('button', { name: /Practice Phonetics/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Improve Pronunciation/i })).toBeInTheDocument();
   });
 
   it('places Speed Pronunciation, Role Play, Debates, and Group Discussions under Speaking inside LiveBattleView', () => {
