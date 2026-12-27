@@ -1,6 +1,9 @@
 import {
   DEFAULT_ACCESS_IDS,
   DEFAULT_INSTITUTES,
+  DEFAULT_INSTITUTE_ID,
+  DEFAULT_STUDENTS_PER_TEACHER,
+  DEFAULT_TEACHER_COUNT,
   DEMO_ADMIN_PASSWORD,
   DEMO_STUDENT_PASSWORD,
   DEMO_TEACHER_PASSWORD,
@@ -157,11 +160,21 @@ export function loadWorkspaceState(): LoadStateResult {
                   : DEMO_STUDENT_PASSWORD,
               parsedCred.id,
             );
+      const isDefaultTeacher =
+        parsedCred.role === 'teacher' && parsedCred.instituteId === DEFAULT_INSTITUTE_ID;
       validHierarchicalIds.push({
         ...item,
         id: parsedCred.id,
         instituteId: item.instituteId || parsedCred.instituteId,
         teacherCode: item.teacherCode || parsedCred.teacherCode,
+        ...(isDefaultTeacher
+          ? {
+              studentSeatLimit: Math.max(
+                item.studentSeatLimit ?? 0,
+                DEFAULT_STUDENTS_PER_TEACHER,
+              ),
+            }
+          : {}),
         ...(parsedCred.studentCode ? { studentCode: item.studentCode || parsedCred.studentCode } : {}),
         ...(parsedCred.assignedTeacherId
           ? { assignedTeacherId: item.assignedTeacherId || parsedCred.assignedTeacherId }
@@ -177,7 +190,21 @@ export function loadWorkspaceState(): LoadStateResult {
 
     const loadedInstitutes =
       Array.isArray(parsed.institutes) && parsed.institutes.length > 0
-        ? parsed.institutes
+        ? parsed.institutes.map((inst) =>
+            inst.id === DEFAULT_INSTITUTE_ID
+              ? {
+                  ...inst,
+                  purchasedTeacherSeats: Math.max(
+                    inst.purchasedTeacherSeats,
+                    DEFAULT_TEACHER_COUNT,
+                  ),
+                  purchasedStudentSeats: Math.max(
+                    inst.purchasedStudentSeats,
+                    DEFAULT_TEACHER_COUNT * DEFAULT_STUDENTS_PER_TEACHER,
+                  ),
+                }
+              : inst,
+          )
         : DEFAULT_INSTITUTES.map((i) => ({ ...i }));
     const loadedTeacherMessages = Array.isArray(parsed.teacherMessages)
       ? parsed.teacherMessages

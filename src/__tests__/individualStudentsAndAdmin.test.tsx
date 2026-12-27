@@ -25,9 +25,21 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     window.localStorage.clear();
   });
 
-  it('generates sequential STU-00000-0-1, STU-00000-0-2 IDs with no assigned teacher', () => {
+  it('generates sequential STU-00000-0-101, STU-00000-0-102 IDs after the 100 default individual students and 1000 class students', () => {
     const state = createInitialState();
-    expect(generateNextIndividualStudentId(state.accessIds)).toBe('STU-00000-0-1');
+    const defaultTeachers = state.accessIds.filter((c) => c.role === 'teacher');
+    const defaultClassStudents = state.accessIds.filter(
+      (c) => c.role === 'student' && !isIndividualStudentId(c.id),
+    );
+    const defaultIndividuals = getIndividualStudents(state.accessIds);
+    expect(defaultTeachers).toHaveLength(10);
+    expect(defaultClassStudents).toHaveLength(1000);
+    expect(defaultIndividuals).toHaveLength(100);
+    for (const teacher of defaultTeachers) {
+      expect(getStudentsForTeacher(state.accessIds, teacher.id)).toHaveLength(100);
+    }
+
+    expect(generateNextIndividualStudentId(state.accessIds)).toBe('STU-00000-0-101');
 
     const res = allocateIndividualStudents(state.accessIds, {
       count: 3,
@@ -38,9 +50,9 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     if ('error' in res) return;
 
     expect(res.receipts.map((r) => r.id)).toEqual([
-      'STU-00000-0-1',
-      'STU-00000-0-2',
-      'STU-00000-0-3',
+      'STU-00000-0-101',
+      'STU-00000-0-102',
+      'STU-00000-0-103',
     ]);
     for (const r of res.receipts) {
       expect(r.assignedTeacherId).toBeUndefined();
@@ -51,15 +63,11 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
     }
 
     // Individual students stay separate from class teachers' rosters
-    expect(getIndividualStudents(res.accessIds).map((s) => s.id)).toEqual([
-      'STU-00000-0-1',
-      'STU-00000-0-2',
-      'STU-00000-0-3',
-    ]);
+    expect(getIndividualStudents(res.accessIds)).toHaveLength(103);
     expect(getStudentsForTeacher(res.accessIds, DEMO_TEACHER_ID).some((s) => isIndividualStudentId(s.id))).toBe(false);
 
     // Next generated ID continues sequentially
-    expect(generateNextIndividualStudentId(res.accessIds)).toBe('STU-00000-0-4');
+    expect(generateNextIndividualStudentId(res.accessIds)).toBe('STU-00000-0-104');
   });
 
   it('scopes individual students to CLSL defaults only and delivers Admin announcements directly', () => {
@@ -78,7 +86,11 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
       teacherName: 'Demo Teacher',
       createdAt: new Date().toISOString(),
     };
-    state = { ...state, bank: [...state.bank, privateQ] };
+    state = {
+      ...state,
+      accessIds: state.accessIds.filter((c) => !isIndividualStudentId(c.id)),
+      bank: [...state.bank, privateQ],
+    };
 
     const created = allocateIndividualStudentsInState(state, { count: 2 });
     expect('error' in created).toBe(false);
@@ -105,6 +117,10 @@ describe('Individual Student Accounts (STU-00000-0-N) & Organized Admin Console'
   it('renders organized Provisioning sub-views and full teacher-equivalent Individual Students reports without CR buttons', async () => {
     const user = userEvent.setup();
     let state = createInitialState();
+    state = {
+      ...state,
+      accessIds: state.accessIds.filter((c) => !isIndividualStudentId(c.id)),
+    };
     const created = allocateIndividualStudentsInState(state, {
       count: 1,
       labelPrefix: 'Aarav Solo',

@@ -42,7 +42,7 @@ describe('Profile customization, isolation, and teacher password resets', () => 
     const teacherNav = screen.getByRole('navigation', { name: /Teacher workspace/i });
     await user.click(within(teacherNav).getByRole('button', { name: /^Assigned Students/i }));
     const studentRow = screen
-      .getByRole('button', { name: /Student 1-2.*STU-00001-1-2/i })
+      .getByRole('button', { name: /Student 1-2(?:\s|$).*STU-00001-1-2(?!\d)/i })
       .closest('.assigned-student-roster-row') as HTMLElement;
     await user.click(within(studentRow).getByRole('button', { name: /^Reset Password$/i }));
 

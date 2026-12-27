@@ -10,13 +10,17 @@ export const INDIVIDUAL_TEACHER_CODE = '0';
 export const DEMO_TEACHER_ID = 'TCH-00001-1';
 export const DEMO_STUDENT_ID = 'STU-00001-1-1';
 export const DEMO_TEACHER_PASSWORD =
-  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Teacher#00001';
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : '123456';
 export const DEMO_STUDENT_PASSWORD =
-  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Student#00001';
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : '123456';
 const OFFLINE_TEACHER_2_PASSWORD =
-  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Teacher#00002';
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : '123456';
 const OFFLINE_STUDENT_2_PASSWORD =
-  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Student#00002';
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : '123456';
+
+export const DEFAULT_TEACHER_COUNT = 10;
+export const DEFAULT_STUDENTS_PER_TEACHER = 100;
+export const DEFAULT_INDIVIDUAL_STUDENT_COUNT = 100;
 
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -224,94 +228,85 @@ export const DEFAULT_INSTITUTES: readonly InstituteRecord[] = [
   {
     id: DEFAULT_INSTITUTE_ID,
     name: 'LanguaLab Flagship Institute',
-    purchasedTeacherSeats: 5,
-    purchasedStudentSeats: 50,
+    purchasedTeacherSeats: DEFAULT_TEACHER_COUNT,
+    purchasedStudentSeats: DEFAULT_TEACHER_COUNT * DEFAULT_STUDENTS_PER_TEACHER,
     createdAt: '2026-01-15T09:00:00.000Z',
   },
 ];
 
-export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
-  {
-    id: DEMO_ADMIN_ID,
-    role: 'admin',
-    instituteId: 'ECLSL',
-    teacherCode: '1',
-    label: 'Startup Admin',
-    passwordHash: DEMO_ADMIN_PASSWORD ? hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID) : '',
-    isDemo: true,
-    createdAt: '2026-01-15T08:55:00.000Z',
-  },
-  {
-    id: DEMO_TEACHER_ID,
-    role: 'teacher',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '1',
-    studentSeatLimit: 25,
-    label: 'Demo Teacher',
-    passwordHash: DEMO_TEACHER_PASSWORD ? hashPassword(DEMO_TEACHER_PASSWORD, DEMO_TEACHER_ID) : '',
-    isDemo: true,
-    createdAt: '2026-01-15T09:00:00.000Z',
-  },
-  {
-    id: 'TCH-00001-2',
-    role: 'teacher',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '2',
-    studentSeatLimit: 25,
-    label: 'Teacher 00001-2',
-    passwordHash: OFFLINE_TEACHER_2_PASSWORD
-      ? hashPassword(OFFLINE_TEACHER_2_PASSWORD, 'TCH-00001-2')
-      : '',
-    createdAt: '2026-01-15T09:01:00.000Z',
-  },
-  {
-    id: DEMO_STUDENT_ID,
-    role: 'student',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '1',
-    studentCode: '1',
-    assignedTeacherId: DEMO_TEACHER_ID,
-    label: 'Demo Student',
-    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, DEMO_STUDENT_ID) : '',
-    isDemo: true,
-    createdAt: '2026-01-15T09:00:00.000Z',
-  },
-  {
-    id: 'STU-00001-1-2',
-    role: 'student',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '1',
-    studentCode: '2',
-    assignedTeacherId: DEMO_TEACHER_ID,
-    label: 'Student 1-2',
-    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-2') : '',
-    createdAt: '2026-01-15T09:01:00.000Z',
-  },
-  {
-    id: 'STU-00001-1-3',
-    role: 'student',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '1',
-    studentCode: '3',
-    assignedTeacherId: DEMO_TEACHER_ID,
-    label: 'Student 1-3',
-    passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, 'STU-00001-1-3') : '',
-    createdAt: '2026-01-15T09:02:00.000Z',
-  },
-  {
-    id: 'STU-00001-2-1',
-    role: 'student',
-    instituteId: DEFAULT_INSTITUTE_ID,
-    teacherCode: '2',
-    studentCode: '1',
-    assignedTeacherId: 'TCH-00001-2',
-    label: 'Student 2-1',
-    passwordHash: OFFLINE_STUDENT_2_PASSWORD
-      ? hashPassword(OFFLINE_STUDENT_2_PASSWORD, 'STU-00001-2-1')
-      : '',
-    createdAt: '2026-01-15T09:03:00.000Z',
-  },
-];
+function buildDefaultAccessIds(): AccessCredential[] {
+  const createdAt = '2026-01-15T09:00:00.000Z';
+  const records: AccessCredential[] = [
+    {
+      id: DEMO_ADMIN_ID,
+      role: 'admin',
+      instituteId: 'ECLSL',
+      teacherCode: '1',
+      label: 'Startup Admin',
+      passwordHash: DEMO_ADMIN_PASSWORD ? hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID) : '',
+      isDemo: true,
+      createdAt: '2026-01-15T08:55:00.000Z',
+    },
+  ];
+
+  // 10 classroom teachers: TCH-00001-1 through TCH-00001-10
+  for (let t = 1; t <= DEFAULT_TEACHER_COUNT; t += 1) {
+    const teacherId = `TCH-${DEFAULT_INSTITUTE_ID}-${t}`;
+    const teacherPassword = t === 2 ? OFFLINE_TEACHER_2_PASSWORD : DEMO_TEACHER_PASSWORD;
+    records.push({
+      id: teacherId,
+      role: 'teacher',
+      instituteId: DEFAULT_INSTITUTE_ID,
+      teacherCode: String(t),
+      studentSeatLimit: DEFAULT_STUDENTS_PER_TEACHER,
+      label: t === 1 ? 'Demo Teacher' : `Teacher ${DEFAULT_INSTITUTE_ID}-${t}`,
+      passwordHash: teacherPassword ? hashPassword(teacherPassword, teacherId) : '',
+      ...(t === 1 ? { isDemo: true } : {}),
+      createdAt,
+    });
+  }
+
+  // 100 classroom students allotted to each teacher (1000 total)
+  for (let t = 1; t <= DEFAULT_TEACHER_COUNT; t += 1) {
+    const teacherId = `TCH-${DEFAULT_INSTITUTE_ID}-${t}`;
+    for (let s = 1; s <= DEFAULT_STUDENTS_PER_TEACHER; s += 1) {
+      const studentId = `STU-${DEFAULT_INSTITUTE_ID}-${t}-${s}`;
+      const studentPassword =
+        t === 2 && s === 1 ? OFFLINE_STUDENT_2_PASSWORD : DEMO_STUDENT_PASSWORD;
+      records.push({
+        id: studentId,
+        role: 'student',
+        instituteId: DEFAULT_INSTITUTE_ID,
+        teacherCode: String(t),
+        studentCode: String(s),
+        assignedTeacherId: teacherId,
+        label: t === 1 && s === 1 ? 'Demo Student' : `Student ${t}-${s}`,
+        passwordHash: studentPassword ? hashPassword(studentPassword, studentId) : '',
+        ...(t === 1 && s === 1 ? { isDemo: true } : {}),
+        createdAt,
+      });
+    }
+  }
+
+  // 100 individual students (STU-00000-0-1 through STU-00000-0-100) with no assigned teacher
+  for (let n = 1; n <= DEFAULT_INDIVIDUAL_STUDENT_COUNT; n += 1) {
+    const individualId = `STU-${INDIVIDUAL_INSTITUTE_ID}-${INDIVIDUAL_TEACHER_CODE}-${n}`;
+    records.push({
+      id: individualId,
+      role: 'student',
+      instituteId: INDIVIDUAL_INSTITUTE_ID,
+      teacherCode: INDIVIDUAL_TEACHER_CODE,
+      studentCode: String(n),
+      label: `Individual Student ${n}`,
+      passwordHash: DEMO_STUDENT_PASSWORD ? hashPassword(DEMO_STUDENT_PASSWORD, individualId) : '',
+      createdAt,
+    });
+  }
+
+  return records;
+}
+
+export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = buildDefaultAccessIds();
 
 export function resolveAccessCredential(
   accessIds: readonly AccessCredential[],

@@ -198,10 +198,10 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     // Filter on the basis of Student ID
     const idFilterInput = screen.getByLabelText(/Filter ID:/i);
     await user.type(idFilterInput, 'STU-00001-1-2');
-    expect(screen.queryByRole('button', { name: /STU-00001-1-1/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /STU-00001-1-2/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /STU-00001-1-1(?!\d)/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /STU-00001-1-2(?!\d)/i })).toBeInTheDocument();
     await user.clear(idFilterInput);
-    expect(screen.getByRole('button', { name: /STU-00001-1-1/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /STU-00001-1-1(?!\d)/i })).toBeInTheDocument();
 
     // Download All Excel from roster
     await user.click(screen.getByRole('button', { name: /Download All Reports \(Excel\)/i }));
@@ -453,7 +453,7 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
     // Back to Assigned Students returns to clean name/ID roster, and 0-attempt student shows empty states cleanly
     await user.click(screen.getByRole('button', { name: /Back to Assigned Students/i }));
     expect(screen.getByRole('heading', { name: /^Assigned Students$/i })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Student 1-2.*STU-00001-1-2/i }));
+    await user.click(screen.getByRole('button', { name: /Student 1-2(?:\s|$).*STU-00001-1-2(?!\d)/i }));
     expect(screen.getByText('No attempts')).toBeInTheDocument();
 
     // Sign in as STU-00001-1-1 and verify both messages appear on Home
@@ -618,7 +618,7 @@ describe('Teacher Home, 6-Skill Difficulty Authoring, ID Filter, Remarks & Excel
 
     // Unattributed legacy mistake must NOT bleed into STU-00001-1-2 (both overview & Grammar skill show 0 pending · 0 cleared)
     await user.click(screen.getByRole('button', { name: /Back to Assigned Students/i }));
-    await user.click(screen.getByRole('button', { name: /Student 1-2.*STU-00001-1-2/i }));
+    await user.click(screen.getByRole('button', { name: /Student 1-2(?:\s|$).*STU-00001-1-2(?!\d)/i }));
     expect(screen.getAllByText(/0 pending · 0 cleared/i)).toHaveLength(2);
     expect(screen.queryByText(/Legacy unattributed prompt/i)).not.toBeInTheDocument();
   });

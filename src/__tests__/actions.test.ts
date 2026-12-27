@@ -248,14 +248,20 @@ describe('Question Bank Edit Action & Session Storage', () => {
     );
     expect(demoTeacherAuth.ok).toBe(true);
 
-    // Teacher 1 should only manage STU-00001-1-* students, not STU-00001-2-1.
+    // Teacher 1 should only manage STU-00001-1-* students (100 total), not STU-00001-2-1.
     const teacher1Students = getStudentsForTeacher(base.accessIds, 'TCH-00001-1');
-    expect(teacher1Students.map((s) => s.id)).toEqual([
-      'STU-00001-1-1',
-      'STU-00001-1-2',
-      'STU-00001-1-3',
-    ]);
+    expect(teacher1Students).toHaveLength(100);
+    expect(teacher1Students[0].id).toBe('STU-00001-1-1');
+    expect(teacher1Students[99].id).toBe('STU-00001-1-100');
+    expect(teacher1Students.every((s) => s.id.startsWith('STU-00001-1-'))).toBe(true);
     expect(teacher1Students.some((s) => s.id === 'STU-00001-2-1')).toBe(false);
+
+    // Every default credential (admin, 10 teachers, 1000 class students, 100 individual students) authenticates with 123456.
+    expect(base.accessIds).toHaveLength(1111);
+    expect(authenticateAccessCredential(base.accessIds, 'TCH-00001-10', '123456').ok).toBe(true);
+    expect(authenticateAccessCredential(base.accessIds, 'STU-00001-10-100', '123456').ok).toBe(true);
+    expect(authenticateAccessCredential(base.accessIds, 'STU-00000-0-1', '123456').ok).toBe(true);
+    expect(authenticateAccessCredential(base.accessIds, 'STU-00000-0-100', '123456').ok).toBe(true);
 
     const mismatchedStudent = buildAccessCredential(base.accessIds, 'student', {
       teacherId: 'TCH-00001-1',
@@ -270,35 +276,37 @@ describe('Question Bank Edit Action & Session Storage', () => {
     });
     expect('error' in weakPw).toBe(true);
 
-    const createdStudent = buildAccessCredential(base.accessIds, 'student', {
+    // TCH-00001-1 is pre-seeded at its 100/100 quota; freeing one seat lets us test provisioning + password reset cleanly.
+    const withOpenSeat = base.accessIds.filter((c) => c.id !== 'STU-00001-1-100');
+    const createdStudent = buildAccessCredential(withOpenSeat, 'student', {
       teacherId: 'TCH-00001-1',
-      customId: 'STU-00001-1-4',
+      customId: 'STU-00001-1-101',
       label: 'Maya Patel',
       password: 'MayaPass99',
     });
     expect('credential' in createdStudent).toBe(true);
     if ('credential' in createdStudent) {
-      const added = addAccessCredential(base, createdStudent.credential);
+      const added = addAccessCredential({ ...base, accessIds: withOpenSeat }, createdStudent.credential);
       expect(
-        authenticateAccessCredential(added.accessIds, 'stu-00001-1-4', 'MayaPass99').ok,
+        authenticateAccessCredential(added.accessIds, 'stu-00001-1-101', 'MayaPass99').ok,
       ).toBe(true);
 
-      const updatedPw = updateCredentialPassword(added, 'STU-00001-1-4', 'NewMaya#2026');
+      const updatedPw = updateCredentialPassword(added, 'STU-00001-1-101', 'NewMaya#2026');
       expect('nextState' in updatedPw).toBe(true);
       if ('nextState' in updatedPw) {
         expect(
-          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-4', 'MayaPass99').ok,
+          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-101', 'MayaPass99').ok,
         ).toBe(false);
         expect(
-          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-4', 'NewMaya#2026').ok,
+          authenticateAccessCredential(updatedPw.nextState.accessIds, 'STU-00001-1-101', 'NewMaya#2026').ok,
         ).toBe(true);
       }
 
       const protectedDemo = removeAccessCredential(added, DEMO_TEACHER_ID);
       expect(protectedDemo.accessIds).toHaveLength(added.accessIds.length);
 
-      const revoked = removeAccessCredential(added, 'STU-00001-1-4');
-      expect(resolveAccessCredential(revoked.accessIds, 'STU-00001-1-4')).toBeNull();
+      const revoked = removeAccessCredential(added, 'STU-00001-1-101');
+      expect(resolveAccessCredential(revoked.accessIds, 'STU-00001-1-101')).toBeNull();
     }
 
     const provisioned = provisionInstituteInState(base, {

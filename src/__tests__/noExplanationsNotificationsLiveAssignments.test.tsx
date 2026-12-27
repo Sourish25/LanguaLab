@@ -266,15 +266,15 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
 
     await user.click(screen.getByRole('button', { name: /Send Announcement to All/i }));
     // Empty submit shows validation error
-    await user.click(screen.getByRole('button', { name: /Send Announcement to All \(3\)/i }));
+    await user.click(screen.getByRole('button', { name: /Send Announcement to All \(100\)/i }));
     expect(screen.getByText(/Enter an announcement message before sending\./i)).toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText(/Announcement for All Assigned Students/i),
       'Live grammar sprint opens tomorrow at 10 AM.',
     );
-    await user.click(screen.getByRole('button', { name: /Send Announcement to All \(3\)/i }));
-    expect(screen.getByText(/Announcement sent to 3 assigned student\(s\)\./i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Send Announcement to All \(100\)/i }));
+    expect(screen.getByText(/Announcement sent to 100 assigned student\(s\)\./i)).toBeInTheDocument();
 
     // Also send a personal warning to STU-00001-1-1 only
     await user.click(screen.getByRole('button', { name: /Demo Student.*STU-00001-1-1/i }));
@@ -313,14 +313,14 @@ describe('Blind Retries Without Explanations, Multi-Wrong History, Teacher Annou
     expect(within(stu2List).getByText('Live grammar sprint opens tomorrow at 10 AM.')).toBeInTheDocument();
     expect(within(stu2List).queryByText('Complete Section 1 before Friday.')).not.toBeInTheDocument();
 
-    // Unit check: teacher from another cohort (TCH-00001-2) only broadcasts to their own assigned student
+    // Unit check: teacher from another cohort (TCH-00001-2) only broadcasts to their own 100 assigned students
     const t2Res = sendTeacherAnnouncement(base, {
       teacherId: 'TCH-00001-2',
       teacherName: 'Teacher 2',
       message: 'Cohort 2 update',
     });
-    expect(t2Res.sentCount).toBe(1);
-    expect(t2Res.nextState.teacherMessages[0].studentId).toBe('STU-00001-2-1');
+    expect(t2Res.sentCount).toBe(100);
+    expect(t2Res.nextState.teacherMessages.every((m) => m.studentId.startsWith('STU-00001-2-'))).toBe(true);
   });
 
   it('lets teachers schedule live assignments with start time and duration, enforces window gating, and auto-submits when duration ends', async () => {
