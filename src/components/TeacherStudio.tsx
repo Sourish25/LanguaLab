@@ -401,8 +401,11 @@ export function TeacherStudio({
 
   const currentTeacherId = session.accessId || DEMO_TEACHER_ID;
   const assignedStudents = useMemo(
-    () => getStudentsForTeacher(state.accessIds, currentTeacherId),
-    [state.accessIds, currentTeacherId],
+    () =>
+      isAdminMode
+        ? state.accessIds.filter((c) => c.role === 'student')
+        : getStudentsForTeacher(state.accessIds, currentTeacherId),
+    [isAdminMode, state.accessIds, currentTeacherId],
   );
   const assignedStudentIdSet = useMemo(
     () => new Set(assignedStudents.map((s) => normalizeAccessId(s.id))),
@@ -489,7 +492,11 @@ export function TeacherStudio({
     const normTeacher = normalizeAccessId(currentTeacherId);
     return state.assignments.filter((a) => {
       if (a.createdBy !== 'teacher') return false;
-      if (a.teacherId && normalizeAccessId(a.teacherId) !== normTeacher) return false;
+      if (isAdminMode) {
+        if (!a.teacherId || !/^ADM-/i.test(normalizeAccessId(a.teacherId))) return false;
+      } else if (a.teacherId && normalizeAccessId(a.teacherId) !== normTeacher) {
+        return false;
+      }
       if (skillFilter !== 'all' && !a.skills.includes(skillFilter)) {
         return false;
       }
@@ -653,8 +660,8 @@ export function TeacherStudio({
       description:
         assignDescription.trim() ||
         (customCount > 0
-          ? `Teacher-uploaded assignment (${customCount} Qs).`
-          : `Teacher-published assignment (${skillSummary}).`),
+          ? `${isAdminMode ? 'CLSL Admin' : 'Teacher'}-uploaded assignment (${customCount} Qs).`
+          : `${isAdminMode ? 'CLSL Admin' : 'Teacher'}-published assignment (${skillSummary}).`),
       ...(cleanTopic ? { topic: cleanTopic } : {}),
       ...(cleanDue ? { dueDate: cleanDue } : {}),
       ...(liveSchedulePayload ? { liveSchedule: liveSchedulePayload } : {}),
@@ -673,7 +680,7 @@ export function TeacherStudio({
       ...(customCount > 0 ? { customQuestions: assignmentCustomQuestions } : {}),
       createdBy: 'teacher',
       teacherId: currentTeacherId,
-      teacherName: session.displayName,
+      teacherName: isAdminMode ? 'CLSL Admin' : session.displayName,
       createdAt: new Date().toISOString(),
       preventRepeat: true,
     };
@@ -1816,7 +1823,15 @@ export function TeacherStudio({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div className="page-header-row">
         <div className="page-title-block">
-          <h1>{isAdminMode ? (activeTab === 'bank' ? 'CLSL Default Question Bank' : 'Set Default CLSL Questions') : 'Teacher Studio'}</h1>
+          <h1>
+            {isAdminMode
+              ? activeTab === 'bank'
+                ? 'CLSL Default Question Bank'
+                : activeTab === 'distribute'
+                  ? 'Set CLSL Assignment'
+                  : 'Set Default CLSL Questions'
+              : 'Teacher Studio'}
+          </h1>
         </div>
 
         {(activeTab === 'bank' || activeTab === 'distribute') && (
@@ -2643,12 +2658,16 @@ export function TeacherStudio({
             ) : (
               (() => {
                 const normCurTeacher = normalizeAccessId(currentTeacherId);
-                const teacherAssignments = state.assignments.filter(
-                  (a) =>
-                    a.createdBy === 'teacher' &&
-                    (!a.teacherId || normalizeAccessId(a.teacherId) === normCurTeacher),
-                );
-                const cohortStudents = getStudentsForTeacher(state.accessIds, currentTeacherId);
+                const teacherAssignments = state.assignments.filter((a) => {
+                  if (a.createdBy !== 'teacher') return false;
+                  if (isAdminMode) {
+                    return Boolean(a.teacherId && /^ADM-/i.test(normalizeAccessId(a.teacherId)));
+                  }
+                  return !a.teacherId || normalizeAccessId(a.teacherId) === normCurTeacher;
+                });
+                const cohortStudents = isAdminMode
+                  ? state.accessIds.filter((c) => c.role === 'student')
+                  : getStudentsForTeacher(state.accessIds, currentTeacherId);
                 const cohortIdSet = new Set(cohortStudents.map((s) => normalizeAccessId(s.id)));
                 const assignmentStats = new Map<
                   string,
@@ -2868,7 +2887,11 @@ export function TeacherStudio({
                                       <span className="status-tag status-tag-neutral">No due date</span>
                                     ))}
                                   <span className="meta-label">
-                                    {a.createdBy === 'teacher' ? 'Teacher Created' : 'Core Lab'}
+                                    {a.createdBy === 'teacher'
+                                      ? a.teacherId && /^ADM-/i.test(normalizeAccessId(a.teacherId))
+                                        ? 'CLSL Admin'
+                                        : 'Teacher Created'
+                                      : 'Core Lab'}
                                   </span>
                                 </div>
                               </div>

@@ -54,6 +54,7 @@ export function AssessmentsView({
     return state.assignments.filter((a) => {
       if (a.createdBy !== 'teacher') return false;
       if (a.teacherId) {
+        if (/^ADM-/i.test(normalizeAccessId(a.teacherId))) return true;
         return Boolean(normStudentTeacher) && normalizeAccessId(a.teacherId) === normStudentTeacher;
       }
       return true;

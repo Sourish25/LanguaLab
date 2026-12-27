@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AssessmentsView } from '../components/AssessmentsView';
 import { SkillDetailView } from '../components/SkillDetailView';
 import { StartupAdminConsole } from '../components/StartupAdminConsole';
 import { TeacherStudio } from '../components/TeacherStudio';
@@ -394,5 +395,75 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     expect(screen.getByText(/4/)).toBeInTheDocument();
     expect(screen.getAllByText(/Innovation and Creativity/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/A viral post claims/i)).not.toBeInTheDocument();
+  });
+
+  it('gives Admin a Set Assignment section and shows Admin assignments to both classroom and individual students', async () => {
+    const user = userEvent.setup();
+    const base = createInitialState();
+    const adminSession = {
+      role: 'admin' as const,
+      accessId: DEMO_ADMIN_ID,
+      displayName: 'CLSL Admin',
+      signedInAt: new Date().toISOString(),
+    };
+    const published: Array<Parameters<typeof AssessmentsView>[0]['state']['assignments'][number]> = [];
+
+    render(
+      <StartupAdminConsole
+        state={base}
+        session={adminSession}
+        activeTab="distribute"
+        onPublishAssignment={(a) => published.push(a)}
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: /Set CLSL Assignment/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Set Assignment$/i }));
+    await user.type(screen.getByLabelText(/Assignment Title/i), 'National Grammar Challenge');
+    await user.click(screen.getByRole('button', { name: /Publish Assignment/i }));
+
+    expect(published).toHaveLength(1);
+    expect(published[0].title).toBe('National Grammar Challenge');
+    expect(published[0].teacherId).toBe(DEMO_ADMIN_ID);
+    expect(published[0].teacherName).toBe('CLSL Admin');
+
+    // Verify both a classroom student (has teacher) and an individual student (no teacher) see it
+    const stateWithAdminAssignment = {
+      ...base,
+      assignments: [published[0], ...base.assignments],
+    };
+    const classroomView = render(
+      <AssessmentsView
+        state={stateWithAdminAssignment}
+        assignmentStatuses={new Map()}
+        studentTeacherId="TCH-00001-1"
+        onStartAssignment={() => undefined}
+        onOpenSkill={() => undefined}
+        onStartMistakeClearance={() => undefined}
+      />,
+    );
+    expect(
+      classroomView.getByRole('heading', { name: /National Grammar Challenge/i }),
+    ).toBeInTheDocument();
+
+    classroomView.rerender(
+      <AssessmentsView
+        state={stateWithAdminAssignment}
+        assignmentStatuses={new Map()}
+        studentTeacherId={undefined}
+        onStartAssignment={() => undefined}
+        onOpenSkill={() => undefined}
+        onStartMistakeClearance={() => undefined}
+      />,
+    );
+    expect(
+      classroomView.getByRole('heading', { name: /National Grammar Challenge/i }),
+    ).toBeInTheDocument();
   });
 });

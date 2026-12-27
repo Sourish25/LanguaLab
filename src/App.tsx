@@ -1666,7 +1666,11 @@ export function App() {
     updateState(
       (prev) => {
         const withAssignment = addAssignment(prev, assignment);
-        if (assignment.createdBy !== 'teacher' || !assignment.teacherId) {
+        if (
+          assignment.createdBy !== 'teacher' ||
+          !assignment.teacherId ||
+          /^ADM-/i.test(normalizeAccessId(assignment.teacherId))
+        ) {
           return withAssignment;
         }
         const dueLabel =
@@ -2517,6 +2521,12 @@ export function App() {
               onDeleteQuestion={handleDeleteQuestion}
               onUpsertTopicMaterial={handleUpsertTopicMaterial}
               onAddTopicQuestionSet={handleAddTopicQuestionSet}
+              onPublishAssignment={handlePublishAssignment}
+              onPublishAssignmentResults={handlePublishAssignmentResults}
+              onDeleteAssignment={handleDeleteAssignment}
+              onUpdateAssignmentDueDate={handleUpdateAssignmentDueDate}
+              onUpsertProgressionDeadline={handleUpsertProgressionDeadline}
+              onRemoveProgressionDeadline={handleRemoveProgressionDeadline}
               onAddWritingPrompt={handleAddWritingPrompt}
               onRemoveWritingPrompt={handleRemoveWritingPrompt}
               onAddSpeakingParagraph={handleAddSpeakingParagraph}

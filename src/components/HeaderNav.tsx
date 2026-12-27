@@ -24,7 +24,7 @@ export interface HeaderNavProps {
   session: UserSession;
   studentTab: StudentTab;
   teacherTab?: TeacherTab;
-  adminTab?: 'provisioning' | 'individual' | 'questions' | 'author' | 'upload' | 'bank';
+  adminTab?: 'provisioning' | 'individual' | 'questions' | 'distribute' | 'author' | 'upload' | 'bank';
   unresolvedMistakeCount: number;
   reminderCount: number;
   teacherBankCount: number;
@@ -40,7 +40,7 @@ export interface HeaderNavProps {
   onSearchChange: (query: string) => void;
   onSelectStudentTab: (tab: StudentTab) => void;
   onSelectTeacherTab: (tab: TeacherTab) => void;
-  onSelectAdminTab?: (tab: 'provisioning' | 'individual' | 'questions' | 'author' | 'upload' | 'bank') => void;
+  onSelectAdminTab?: (tab: 'provisioning' | 'individual' | 'questions' | 'distribute' | 'author' | 'upload' | 'bank') => void;
   onOpenReminders: () => void;
   onOpenProfile?: () => void;
   onExitTest: () => void;
@@ -376,6 +376,18 @@ export function HeaderNav({
                   >
                     <EditIcon size={16} />
                     <span>Set Questions</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={adminTab === 'distribute' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectAdminTab?.('distribute');
+                    }}
+                  >
+                    <AssessmentsIcon size={16} />
+                    <span>Set Assignment</span>
                   </button>
                   <button
                     type="button"

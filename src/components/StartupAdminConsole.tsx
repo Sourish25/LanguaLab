@@ -20,6 +20,9 @@ import type {
 } from '../domain/actions';
 import { playSound } from '../domain/soundFx';
 import type {
+  AllSkill,
+  Assignment,
+  Difficulty,
   LanguaLabState,
   Question,
   SpeakingParagraph,
@@ -36,6 +39,7 @@ export type AdminTabId =
   | 'provisioning'
   | 'individual'
   | 'questions'
+  | 'distribute'
   | 'author'
   | 'upload'
   | 'bank';
@@ -52,6 +56,17 @@ export interface StartupAdminConsoleProps {
   onDeleteQuestion?: (questionId: string) => void;
   onUpsertTopicMaterial?: (material: TopicMaterial) => void;
   onAddTopicQuestionSet?: (payload: { material?: TopicMaterial; questions: Question[] }) => void;
+  onPublishAssignment?: (assignment: Assignment) => void;
+  onPublishAssignmentResults?: (assignmentId: string) => void;
+  onDeleteAssignment?: (assignmentId: string) => void;
+  onUpdateAssignmentDueDate?: (assignmentId: string, dueDate?: string) => void;
+  onUpsertProgressionDeadline?: (payload: {
+    teacherId: string;
+    skill: AllSkill;
+    difficulty?: Difficulty;
+    dueDate?: string;
+  }) => void;
+  onRemoveProgressionDeadline?: (deadlineId: string) => void;
   onAddWritingPrompt?: (prompt: WritingPrompt) => void;
   onRemoveWritingPrompt?: (promptId: string) => void;
   onAddSpeakingParagraph?: (paragraph: SpeakingParagraph) => void;
@@ -129,6 +144,12 @@ export function StartupAdminConsole({
   onDeleteQuestion,
   onUpsertTopicMaterial,
   onAddTopicQuestionSet,
+  onPublishAssignment,
+  onPublishAssignmentResults,
+  onDeleteAssignment,
+  onUpdateAssignmentDueDate,
+  onUpsertProgressionDeadline,
+  onRemoveProgressionDeadline,
   onAddWritingPrompt,
   onRemoveWritingPrompt,
   onAddSpeakingParagraph,
@@ -878,7 +899,13 @@ export function StartupAdminConsole({
           activeTab={adminTab}
           searchQuery={searchQuery}
           onChangeTab={(next: TeacherTab) => {
-            if (next === 'questions' || next === 'author' || next === 'upload' || next === 'bank') {
+            if (
+              next === 'questions' ||
+              next === 'distribute' ||
+              next === 'author' ||
+              next === 'upload' ||
+              next === 'bank'
+            ) {
               setAdminTab(next);
             }
           }}
@@ -887,11 +914,12 @@ export function StartupAdminConsole({
           onDeleteQuestion={onDeleteQuestion ?? (() => undefined)}
           onUpsertTopicMaterial={onUpsertTopicMaterial ?? (() => undefined)}
           onAddTopicQuestionSet={onAddTopicQuestionSet ?? (() => undefined)}
-          onPublishAssignment={() => undefined}
-          onDeleteAssignment={() => undefined}
-          onUpdateAssignmentDueDate={() => undefined}
-          onUpsertProgressionDeadline={() => undefined}
-          onRemoveProgressionDeadline={() => undefined}
+          onPublishAssignment={onPublishAssignment ?? (() => undefined)}
+          onPublishAssignmentResults={onPublishAssignmentResults}
+          onDeleteAssignment={onDeleteAssignment ?? (() => undefined)}
+          onUpdateAssignmentDueDate={onUpdateAssignmentDueDate ?? (() => undefined)}
+          onUpsertProgressionDeadline={onUpsertProgressionDeadline ?? (() => undefined)}
+          onRemoveProgressionDeadline={onRemoveProgressionDeadline ?? (() => undefined)}
           onAddWritingPrompt={onAddWritingPrompt ?? (() => undefined)}
           onRemoveWritingPrompt={onRemoveWritingPrompt ?? (() => undefined)}
           onReviewWritingSubmission={() => undefined}
