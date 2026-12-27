@@ -504,7 +504,7 @@ export function HomeDashboard({
               <span className="streak-bento-icon is-correct" aria-hidden="true">
                 <TrophyIcon size={15} />
               </span>
-              <span className="bento-card-title">Correctness Streak</span>
+              <span className="bento-card-title">Correctness Prizing</span>
             </span>
             {onOpenLeaderboard && (
               <button

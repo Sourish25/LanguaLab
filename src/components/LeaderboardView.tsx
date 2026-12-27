@@ -21,7 +21,7 @@ export interface LeaderboardViewProps {
 
 const SORT_OPTIONS: Array<{ key: LeaderboardSortKey; label: string }> = [
   { key: 'daily', label: 'Daily Streak' },
-  { key: 'correct', label: 'Correctness Streak' },
+  { key: 'correct', label: 'Correctness Prizing' },
   { key: 'best-daily', label: 'Best Daily' },
   { key: 'best-correct', label: 'Best Correct' },
 ];
@@ -432,7 +432,7 @@ export function LeaderboardView({
                   <th scope="col">Student Name</th>
                   <th scope="col">Daily Streak</th>
                   <th scope="col">Best Daily</th>
-                  <th scope="col">Correctness Streak</th>
+                  <th scope="col">Correctness Prizing</th>
                   <th scope="col">Best Correct</th>
                   <th scope="col">Accuracy</th>
                 </tr>

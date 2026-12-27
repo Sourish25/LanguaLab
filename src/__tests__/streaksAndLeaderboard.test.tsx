@@ -163,7 +163,7 @@ describe('Daily Practice Streak, Correctness Streak & Leaderboard', () => {
     // Home streak strip visible for Demo Student
     const streakRegion = screen.getByLabelText(/Your practice and correctness streaks/i);
     expect(within(streakRegion).getByText(/DAILY DRILLING/i)).toBeInTheDocument();
-    expect(within(streakRegion).getByText(/Correctness Streak/i)).toBeInTheDocument();
+    expect(within(streakRegion).getByText(/Correctness Prizing/i)).toBeInTheDocument();
 
     // Jump to Leaderboard via button -> STU-00001-1-2 ranks #1 with 1 day daily & 3 correct
     await user.click(within(streakRegion).getByRole('button', { name: /View Leaderboard/i }));
@@ -173,8 +173,8 @@ describe('Daily Practice Streak, Correctness Streak & Leaderboard', () => {
     expect(within(boardRegion).getByText('STU-00001-1-1')).toBeInTheDocument();
     expect(within(boardRegion).getByText('You')).toBeInTheDocument();
 
-    // Sort by Correctness Streak
-    await user.click(screen.getByRole('button', { name: /^Correctness Streak$/i }));
+    // Sort by Correctness Prizing
+    await user.click(screen.getByRole('button', { name: /^Correctness Prizing$/i }));
     const rows = within(boardRegion).getAllByRole('row').slice(1);
     expect(rows[0].textContent).toContain('STU-00001-1-2');
     expect(rows[0].textContent).toContain('3');
