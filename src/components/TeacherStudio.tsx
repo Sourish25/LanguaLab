@@ -59,6 +59,7 @@ import type {
 } from '../types/domain';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
+  getLifeSkillCategoryForSection,
   getLifeSkillSectionsByCategory,
   LIFE_SKILL_CATEGORIES,
   LIFE_SKILL_SECTIONS,
@@ -218,6 +219,8 @@ export function TeacherStudio({
   const [authoringLifeSkills, setAuthoringLifeSkills] = useState(false);
   const [lsRefreshKey, setLsRefreshKey] = useState(0);
   const [skillFilter, setSkillFilter] = useState<'all' | AllSkill>('all');
+  const [lifeCategoryFilter, setLifeCategoryFilter] = useState<'none' | LifeSkillCategoryId>('none');
+  const [bankSectionFilter, setBankSectionFilter] = useState<string>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | Difficulty>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'seed' | 'teacher'>('all');
 
@@ -408,11 +411,18 @@ export function TeacherStudio({
 
   const resetFilters = () => {
     setSkillFilter('all');
+    setLifeCategoryFilter('none');
+    setBankSectionFilter('all');
     setDifficultyFilter('all');
     setSourceFilter('all');
   };
 
-  const hasActiveFilters = skillFilter !== 'all' || difficultyFilter !== 'all' || sourceFilter !== 'all';
+  const hasActiveFilters =
+    skillFilter !== 'all' ||
+    lifeCategoryFilter !== 'none' ||
+    bankSectionFilter !== 'all' ||
+    difficultyFilter !== 'all' ||
+    sourceFilter !== 'all';
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const selectedMcqSkills = useMemo(
@@ -432,6 +442,7 @@ export function TeacherStudio({
   }, [setTopicName, state.topicMaterials]);
 
   const filteredBank = useMemo(() => {
+    if (lifeCategoryFilter !== 'none') return [];
     if (skillFilter === 'writing' || skillFilter === 'speaking') return [];
     const normTeacher = normalizeAccessId(currentTeacherId);
     return state.bank.filter((q) => {
@@ -443,6 +454,12 @@ export function TeacherStudio({
         if (q.teacherId && normalizeAccessId(q.teacherId) !== normTeacher) return false;
       }
       if (skillFilter !== 'all' && q.skill !== skillFilter) return false;
+      if (bankSectionFilter !== 'all') {
+        const canonical = hasStructuredSections(q.skill)
+          ? resolveCanonicalSection(q.skill, getQuestionTopic(q))
+          : getQuestionTopic(q);
+        if (canonical.toLowerCase() !== bankSectionFilter.toLowerCase()) return false;
+      }
       if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
       if (sourceFilter !== 'all' && q.source !== sourceFilter) return false;
       if (normalizedQuery) {
@@ -466,7 +483,7 @@ export function TeacherStudio({
       }
       return true;
     });
-  }, [state.bank, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.bank, isAdminMode, currentTeacherId, skillFilter, lifeCategoryFilter, bankSectionFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredAssignments = useMemo(() => {
     const normTeacher = normalizeAccessId(currentTeacherId);
@@ -1660,6 +1677,7 @@ export function TeacherStudio({
   };
 
   const filteredWritingPrompts = useMemo(() => {
+    if (lifeCategoryFilter !== 'none') return [];
     if (skillFilter !== 'all' && skillFilter !== 'writing') return [];
     const normTeacher = normalizeAccessId(currentTeacherId);
     return (state.writingPrompts ?? []).filter((p) => {
@@ -1668,6 +1686,10 @@ export function TeacherStudio({
       } else {
         if (p.createdBy !== 'teacher') return false;
         if (p.teacherId && normalizeAccessId(p.teacherId) !== normTeacher) return false;
+      }
+      if (bankSectionFilter !== 'all') {
+        const canonical = resolveCanonicalSection('writing', p.section ?? p.topic);
+        if (canonical.toLowerCase() !== bankSectionFilter.toLowerCase()) return false;
       }
       const effDiff: Difficulty = p.difficulty ?? 'medium';
       const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
@@ -1679,7 +1701,7 @@ export function TeacherStudio({
       }
       return true;
     });
-  }, [state.writingPrompts, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.writingPrompts, isAdminMode, currentTeacherId, skillFilter, lifeCategoryFilter, bankSectionFilter, difficultyFilter, sourceFilter, normalizedQuery]);
 
   const filteredWritingSubmissions = useMemo(() => {
     const list = (state.writingSubmissions ?? []).filter(
@@ -1692,6 +1714,7 @@ export function TeacherStudio({
   }, [state.writingSubmissions, assignedStudentIdSet, normalizedQuery]);
 
   const filteredSpeakingParagraphs = useMemo(() => {
+    if (lifeCategoryFilter !== 'none') return [];
     if (skillFilter !== 'all' && skillFilter !== 'speaking') return [];
     const normTeacher = normalizeAccessId(currentTeacherId);
     return (state.speakingParagraphs ?? []).filter((p) => {
@@ -1700,6 +1723,10 @@ export function TeacherStudio({
       } else {
         if (p.createdBy !== 'teacher') return false;
         if (p.teacherId && normalizeAccessId(p.teacherId) !== normTeacher) return false;
+      }
+      if (bankSectionFilter !== 'all') {
+        const canonical = resolveCanonicalSection('speaking', p.section ?? p.topic);
+        if (canonical.toLowerCase() !== bankSectionFilter.toLowerCase()) return false;
       }
       const effDiff: Difficulty = p.difficulty ?? 'medium';
       const effSrc = p.createdBy === 'teacher' ? 'teacher' : 'seed';
@@ -1711,7 +1738,67 @@ export function TeacherStudio({
       }
       return true;
     });
-  }, [state.speakingParagraphs, isAdminMode, currentTeacherId, skillFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+  }, [state.speakingParagraphs, isAdminMode, currentTeacherId, skillFilter, lifeCategoryFilter, bankSectionFilter, difficultyFilter, sourceFilter, normalizedQuery]);
+
+  const filteredLifeSkillBankItems = useMemo(() => {
+    if (skillFilter !== 'all' && lifeCategoryFilter === 'none') return [];
+    const builtIn = isAdminMode
+      ? LIFE_SKILL_SECTIONS.flatMap((sec) => {
+          const cat = getLifeSkillCategoryForSection(sec.id);
+          return sec.questions.map((q) => ({
+            id: q.id,
+            categoryId: cat.id,
+            categoryLabel: cat.label,
+            sectionId: sec.id,
+            sectionLabel: sec.label,
+            prompt: q.prompt,
+            scenario: q.scenario,
+            difficulty: (q.difficulty ?? 'easy') as Difficulty,
+            source: 'clsl' as const,
+            authorLabel: 'CLSL',
+            isBuiltIn: true,
+          }));
+        })
+      : [];
+    const custom = customLifeSkillsForRole.map((item) => {
+      const cat = getLifeSkillCategoryForSection(item.sectionId);
+      const secLabel =
+        LIFE_SKILL_SECTIONS.find((s) => s.id === item.sectionId)?.label ?? item.sectionId;
+      return {
+        id: item.id,
+        categoryId: cat.id,
+        categoryLabel: cat.label,
+        sectionId: item.sectionId,
+        sectionLabel: secLabel,
+        prompt: item.prompt,
+        scenario: item.scenario,
+        difficulty: item.difficulty,
+        source: item.source,
+        authorLabel: item.source === 'clsl' ? 'CLSL' : item.teacherName || 'Teacher',
+        isBuiltIn: false,
+      };
+    });
+    return [...builtIn, ...custom].filter((item) => {
+      if (lifeCategoryFilter !== 'none' && item.categoryId !== lifeCategoryFilter) return false;
+      if (bankSectionFilter !== 'all' && item.sectionLabel !== bankSectionFilter) return false;
+      if (difficultyFilter !== 'all' && item.difficulty !== difficultyFilter) return false;
+      if (normalizedQuery) {
+        const hay = `${item.categoryLabel} ${item.sectionLabel} ${item.prompt} ${item.scenario} ${item.difficulty} life skills`.toLowerCase();
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [isAdminMode, customLifeSkillsForRole, skillFilter, lifeCategoryFilter, bankSectionFilter, difficultyFilter, normalizedQuery]);
+
+  const bankSectionOptions = useMemo(() => {
+    if (lifeCategoryFilter !== 'none') {
+      return getLifeSkillSectionsByCategory(lifeCategoryFilter).map((sec) => sec.label);
+    }
+    if (skillFilter !== 'all' && hasStructuredSections(skillFilter)) {
+      return [...getSkillSections(skillFilter)];
+    }
+    return [];
+  }, [skillFilter, lifeCategoryFilter]);
 
   const filteredSpeakingAttempts = useMemo(() => {
     const list = (state.speakingAttempts ?? []).filter(
@@ -1739,21 +1826,57 @@ export function TeacherStudio({
             <select
               id="teacher-filter-skill"
               className="filter-pill-select"
-              value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value as 'all' | AllSkill)}
+              value={lifeCategoryFilter !== 'none' ? `life:${lifeCategoryFilter}` : skillFilter}
+              onChange={(e) => {
+                const val = e.target.value;
+                setBankSectionFilter('all');
+                if (val.startsWith('life:')) {
+                  setSkillFilter('all');
+                  setLifeCategoryFilter(val.slice(5) as LifeSkillCategoryId);
+                } else {
+                  setLifeCategoryFilter('none');
+                  setSkillFilter(val as 'all' | AllSkill);
+                }
+              }}
             >
-              <option value="all">All</option>
-              <option value="grammar">Grammar</option>
-              <option value="vocabulary">Vocabulary</option>
-              <option value="listening">Listening</option>
-              <option value="reading">Reading</option>
-              <option value="writing">Writing</option>
-              <option value="speaking">Speaking</option>
+              <option value="all">All 9 Skills</option>
+              <optgroup label="English Communication Skills">
+                <option value="vocabulary">Vocabulary</option>
+                <option value="grammar">Grammar</option>
+                <option value="listening">Listening</option>
+                <option value="speaking">Speaking</option>
+                <option value="reading">Reading</option>
+                <option value="writing">Writing</option>
+              </optgroup>
+              <optgroup label="Life Skills">
+                <option value="life:thinking">Thinking</option>
+                <option value="life:feeling">Feeling</option>
+                <option value="life:collaboration">Collaborating</option>
+              </optgroup>
             </select>
           </label>
 
           {activeTab === 'bank' && (
             <>
+              <label className="filter-pill-wrap" htmlFor="teacher-filter-section">
+                <span className="filter-pill-prefix">Sub-Section:</span>
+                <select
+                  id="teacher-filter-section"
+                  className="filter-pill-select"
+                  value={bankSectionFilter}
+                  disabled={bankSectionOptions.length === 0}
+                  onChange={(e) => setBankSectionFilter(e.target.value)}
+                >
+                  <option value="all">
+                    {bankSectionOptions.length === 0 ? 'Select a skill' : 'All Sub-Sections'}
+                  </option>
+                  {bankSectionOptions.map((sec) => (
+                    <option key={sec} value={sec}>
+                      {sec}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="filter-pill-wrap" htmlFor="teacher-filter-difficulty">
                 <span className="filter-pill-prefix">Difficulty:</span>
                 <select
@@ -4284,7 +4407,7 @@ export function TeacherStudio({
             className="bento-card scroll-reveal"
             style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}
           >
-            {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 0 ? (
+            {filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length + filteredLifeSkillBankItems.length === 0 ? (
               <div className="empty-state-box">
                 <h3>No Questions Match Current Filters</h3>
                 <p className="muted-copy">
@@ -4308,7 +4431,7 @@ export function TeacherStudio({
                     {isAdminMode ? 'CLSL Default Question Bank' : 'My Question Bank'}
                   </h2>
                   <span className="bento-total-readout">
-                    <strong>{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length}</strong> Question{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length === 1 ? '' : 's'}
+                    <strong>{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length + filteredLifeSkillBankItems.length}</strong> Question{filteredBank.length + filteredWritingPrompts.length + filteredSpeakingParagraphs.length + filteredLifeSkillBankItems.length === 1 ? '' : 's'}
                   </span>
                 </div>
                 <table className="bank-clean-table">
@@ -4447,21 +4570,25 @@ export function TeacherStudio({
                       );
                     })}
 
-                    {skillFilter === 'all' && customLifeSkillsForRole.map((item) => {
-                      const secLabel = LIFE_SKILL_SECTIONS.find((s) => s.id === item.sectionId)?.label ?? item.sectionId;
-                      const diffLabel = item.difficulty.charAt(0).toUpperCase() + item.difficulty.slice(1);
+                    {filteredLifeSkillBankItems.map((item) => {
+                      const diffLabel =
+                        item.difficulty === 'easy'
+                          ? 'Foundational'
+                          : item.difficulty === 'medium'
+                            ? 'Independent'
+                            : 'Proficient';
                       return (
                         <tr key={item.id} className="bank-clean-row">
                           <td className="bank-clean-main">
                             <div className="bank-clean-meta">
                               <span className={`status-tag ${item.source === 'clsl' ? 'status-tag-neutral' : 'status-tag-passed'}`} style={{ fontSize: '0.7rem' }}>
-                                {item.source === 'clsl' ? 'CLSL' : item.teacherName || 'Teacher'}
+                                {item.authorLabel}
                               </span>
                               <span className="bank-skill-chip">
                                 <LifeSkillsIcon size={12} />
-                                <span>Life Skills</span>
+                                <span>{item.categoryLabel}</span>
                               </span>
-                              <span className="bank-meta-text">{secLabel}</span>
+                              <span className="bank-meta-text">{item.sectionLabel}</span>
                               <span className="bank-meta-dot" aria-hidden="true">·</span>
                               <span className="bank-meta-text">{diffLabel}</span>
                             </div>
@@ -4473,16 +4600,22 @@ export function TeacherStudio({
                             </div>
                           </td>
                           <td className="bank-clean-actions">
-                            <button
-                              type="button"
-                              className="topic-clean-btn bank-btn-danger"
-                              onClick={() => {
-                                removeCustomLifeSkillsQuestion(item.id);
-                                setLsRefreshKey((k) => k + 1);
-                              }}
-                            >
-                              Delete
-                            </button>
+                            {item.isBuiltIn ? (
+                              <span className="status-tag status-tag-neutral" style={{ fontSize: '0.72rem' }}>
+                                Built-in
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="topic-clean-btn bank-btn-danger"
+                                onClick={() => {
+                                  removeCustomLifeSkillsQuestion(item.id);
+                                  setLsRefreshKey((k) => k + 1);
+                                }}
+                              >
+                                Delete
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );

@@ -353,4 +353,46 @@ describe('Admin Set Questions / Question Bank, Teacher ownership scoping, and CL
     expect(screen.getByText(/1 item you set for your students across 7 skills/i)).toBeInTheDocument();
     expect(screen.getByText(/0 scenario questions across Thinking, Feeling, and Collaborating/i)).toBeInTheDocument();
   });
+
+  it('shows all 9 skills including built-in Life Skills and a sub-section filter in Admin Question Bank', async () => {
+    const user = userEvent.setup();
+    const base = createInitialState();
+    const adminSession = {
+      role: 'admin' as const,
+      accessId: DEMO_ADMIN_ID,
+      displayName: 'CLSL Admin',
+      signedInAt: new Date().toISOString(),
+    };
+
+    render(
+      <StartupAdminConsole
+        state={base}
+        session={adminSession}
+        activeTab="bank"
+        onRegisterInstitute={() => ({ ok: true })}
+        onIssueTeacher={() => ({ ok: false, error: 'noop' })}
+        onAllocateStudents={() => ({ ok: false, error: 'noop' })}
+        onResetPassword={() => ({ ok: true })}
+        onUpdateLabel={() => ({ ok: true })}
+        onRevokeCredential={() => ({ ok: true })}
+      />,
+    );
+
+    const skillSelect = screen.getByLabelText(/Skill:/i);
+    const sectionSelect = screen.getByLabelText(/Sub-Section:/i);
+    expect(skillSelect).toBeInTheDocument();
+    expect(sectionSelect).toBeDisabled();
+
+    // Built-in Life Skills questions are now visible in Admin Question Bank!
+    expect(screen.getAllByText(/Critical Thinking/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Built-in/i).length).toBeGreaterThan(0);
+
+    // Selecting Thinking enables sub-sections right next to Skill
+    await user.selectOptions(skillSelect, 'life:thinking');
+    expect(sectionSelect).not.toBeDisabled();
+    await user.selectOptions(sectionSelect, 'Innovation and Creativity');
+    expect(screen.getByText(/4/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Innovation and Creativity/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/A viral post claims/i)).not.toBeInTheDocument();
+  });
 });
