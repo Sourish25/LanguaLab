@@ -158,7 +158,7 @@ export function AboutUsDialog({
               }}
             >
               <SupportIcon size={15} />
-              <span>Contact Support</span>
+              <span>Contact Us</span>
             </button>
             <button
               type="button"

@@ -33,7 +33,7 @@ export function SiteCornerControls({
         }}
       >
         <SupportIcon size={16} />
-        <span>Contact Support</span>
+        <span>Contact Us</span>
       </button>
     </div>
   );

@@ -1132,9 +1132,6 @@ export function StartupAdminConsole({
                 <h2 id="individual-dir-heading" style={{ margin: 0 }}>
                   Individual Students ({visibleIndividualStudents.length})
                 </h2>
-                <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                  Independent accounts (STU-00000-0-N) with no teacher. Details report directly to CLSL Admin.
-                </p>
               </div>
               <div className="row-wrap" style={{ gap: '8px' }}>
                 <button
@@ -1161,11 +1158,7 @@ export function StartupAdminConsole({
               </div>
             </div>
 
-            {visibleIndividualStudents.length === 0 ? (
-              <p className="muted-copy" style={{ fontSize: '0.85rem', margin: '4px 0 0' }}>
-                No individual student accounts created yet. Click &ldquo;+ Add Individual&rdquo; to generate {nextIndividualIdPreview}.
-              </p>
-            ) : (
+            {visibleIndividualStudents.length > 0 && (
               <ul className="section-breakdown-list" aria-label="Individual student accounts">
                 {visibleIndividualStudents.map((stu) => (
                   <li

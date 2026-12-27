@@ -10,6 +10,29 @@ export interface ContactSupportDialogProps {
 }
 
 const SUPPORT_EMAIL = 'support@langualab.edu';
+const FEEDBACK_STORAGE_KEY = 'clsl:user-feedback:v1';
+
+type ContactMode = 'support' | 'feedback';
+
+interface SavedFeedbackEntry {
+  id: string;
+  contact: string;
+  category: string;
+  rating: number;
+  message: string;
+  submittedAt: string;
+}
+
+function saveFeedbackEntry(entry: SavedFeedbackEntry): void {
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    const existing = Array.isArray(list) ? (list as SavedFeedbackEntry[]) : [];
+    window.localStorage.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify([entry, ...existing].slice(0, 100)));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 export function ContactSupportDialog({
   open,
@@ -17,14 +40,18 @@ export function ContactSupportDialog({
   onClose,
 }: ContactSupportDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [mode, setMode] = useState<ContactMode>('support');
   const [contactIdOrEmail, setContactIdOrEmail] = useState(session?.accessId ?? '');
   const [category, setCategory] = useState('account');
+  const [feedbackCategory, setFeedbackCategory] = useState('general');
+  const [rating, setRating] = useState<number>(5);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
   useEffect(() => {
     if (open) {
+      setMode('support');
       setContactIdOrEmail(session?.accessId ?? '');
       setNotice(null);
       setCopiedEmail(false);
@@ -69,6 +96,30 @@ export function ContactSupportDialog({
     event.preventDefault();
     const cleanContact = contactIdOrEmail.trim();
     const cleanMsg = message.trim();
+
+    if (mode === 'feedback') {
+      if (cleanMsg.length < 5) {
+        playSound('error');
+        setNotice({ ok: false, text: 'Please write a short feedback note (at least 5 characters).' });
+        return;
+      }
+      saveFeedbackEntry({
+        id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        contact: cleanContact || 'Anonymous',
+        category: feedbackCategory,
+        rating,
+        message: cleanMsg,
+        submittedAt: new Date().toISOString(),
+      });
+      playSound('success');
+      setNotice({
+        ok: true,
+        text: `Thank you for your feedback (${rating}/5, ${feedbackCategory}). Your message has been recorded.`,
+      });
+      setMessage('');
+      return;
+    }
+
     if (!cleanContact) {
       playSound('error');
       setNotice({ ok: false, text: 'Enter your Access ID or email so support can reach you.' });
@@ -111,17 +162,17 @@ export function ContactSupportDialog({
             </div>
             <div>
               <h2 id="support-dialog-heading" style={{ fontSize: '1.35rem' }}>
-                Contact Support
+                Contact Us
               </h2>
               <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                Get help with sign-in, assignments, audio playback, or classroom IDs.
+                Reach out for support or share feedback to help improve CLSL.
               </p>
             </div>
           </div>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            aria-label="Close Contact Support"
+            aria-label="Close Contact Us"
             onClick={() => {
               playSound('click');
               onClose();
@@ -132,25 +183,58 @@ export function ContactSupportDialog({
           </button>
         </div>
 
-        <div className="support-direct-box">
-          <div>
-            <span className="meta-label">Support Email</span>
-            <strong style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: '0.92rem' }}>
-              {SUPPORT_EMAIL}
-            </strong>
-            <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-              Mon to Sat, 9:00 AM to 6:00 PM IST
-            </span>
-          </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyEmail}>
-            {copiedEmail ? 'Copied Email' : 'Copy Email'}
+        <div className="row-wrap" role="tablist" aria-label="Contact Us options" style={{ gap: '8px' }}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'support'}
+            className={`btn btn-sm ${mode === 'support' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              playSound('select');
+              setMode('support');
+              setNotice(null);
+            }}
+          >
+            Support
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'feedback'}
+            className={`btn btn-sm ${mode === 'feedback' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => {
+              playSound('select');
+              setMode('feedback');
+              setNotice(null);
+            }}
+          >
+            Feedback
           </button>
         </div>
+
+        {mode === 'support' && (
+          <div className="support-direct-box">
+            <div>
+              <span className="meta-label">Support Email</span>
+              <strong style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: '0.92rem' }}>
+                {SUPPORT_EMAIL}
+              </strong>
+              <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                Mon to Sat, 9:00 AM to 6:00 PM IST
+              </span>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyEmail}>
+              {copiedEmail ? 'Copied Email' : 'Copy Email'}
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="stack-md" noValidate>
           <div className="responsive-two-col">
             <div className="field-group">
-              <label htmlFor="support-contact">Access ID or Email</label>
+              <label htmlFor="support-contact">
+                {mode === 'feedback' ? 'Access ID or Email (Optional)' : 'Access ID or Email'}
+              </label>
               <input
                 id="support-contact"
                 type="text"
@@ -161,29 +245,72 @@ export function ContactSupportDialog({
                   setContactIdOrEmail(e.target.value);
                 }}
                 placeholder="e.g., STU-00001-1-1 or you@school.edu"
-                required
+                required={mode === 'support'}
               />
             </div>
 
-            <div className="field-group">
-              <label htmlFor="support-category">Issue Type</label>
-              <select
-                id="support-category"
-                className="field-control"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              >
-                <option value="account">Account or Password Reset</option>
-                <option value="assignment">Assignments or Live Timer</option>
-                <option value="media">Listening Video or Microphone</option>
-                <option value="reports">Teacher Studio or Excel Export</option>
-                <option value="other">Other Question</option>
-              </select>
-            </div>
+            {mode === 'support' ? (
+              <div className="field-group">
+                <label htmlFor="support-category">Issue Type</label>
+                <select
+                  id="support-category"
+                  className="field-control"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  <option value="account">Account or Password Reset</option>
+                  <option value="assignment">Assignments or Live Timer</option>
+                  <option value="media">Listening Video or Microphone</option>
+                  <option value="reports">Teacher Studio or Excel Export</option>
+                  <option value="other">Other Question</option>
+                </select>
+              </div>
+            ) : (
+              <div className="field-group">
+                <label htmlFor="feedback-category">Feedback Topic</label>
+                <select
+                  id="feedback-category"
+                  className="field-control"
+                  value={feedbackCategory}
+                  onChange={(e) => setFeedbackCategory(e.target.value)}
+                >
+                  <option value="general">General Experience</option>
+                  <option value="feature">Feature Suggestion</option>
+                  <option value="content">Questions &amp; Content</option>
+                  <option value="design">UI &amp; Design</option>
+                  <option value="bug">Bug Report</option>
+                </select>
+              </div>
+            )}
           </div>
 
+          {mode === 'feedback' && (
+            <div className="field-group">
+              <label htmlFor="feedback-rating">Experience Rating</label>
+              <div id="feedback-rating" className="row-wrap" role="radiogroup" aria-label="Experience rating" style={{ gap: '6px' }}>
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={rating === value}
+                    className={`btn btn-sm ${rating === value ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      playSound('select');
+                      setRating(value);
+                    }}
+                  >
+                    {value}/5
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="field-group">
-            <label htmlFor="support-message">How can we help?</label>
+            <label htmlFor="support-message">
+              {mode === 'feedback' ? 'Share your feedback' : 'How can we help?'}
+            </label>
             <textarea
               id="support-message"
               className="field-control"
@@ -193,7 +320,11 @@ export function ContactSupportDialog({
                 setNotice(null);
                 setMessage(e.target.value);
               }}
-              placeholder="Tell us what happened and which page or skill you were using..."
+              placeholder={
+                mode === 'feedback'
+                  ? 'Tell us what you like or what we should improve...'
+                  : 'Tell us what happened and which page or skill you were using...'
+              }
               required
             />
           </div>
@@ -219,7 +350,7 @@ export function ContactSupportDialog({
               Cancel
             </button>
             <button type="submit" className="btn btn-primary btn-sm">
-              Send Support Request
+              {mode === 'feedback' ? 'Send Feedback' : 'Send Support Request'}
             </button>
           </div>
         </form>
