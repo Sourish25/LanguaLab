@@ -199,7 +199,7 @@ describe('Question Bank Edit Action & Session Storage', () => {
     saveSession(adminSession);
     expect(loadSession()).toEqual({
       ...adminSession,
-      instituteId: 'LANGUALAB',
+      instituteId: 'ECLSL',
       teacherCode: '1',
     });
   });
@@ -336,6 +336,8 @@ describe('Question Bank Edit Action & Session Storage', () => {
     }
 
     // Authenticated Startup Admin provisioning workflow
+    expect(DEMO_ADMIN_ID).toBe('ADM-ECLSL-1');
+    expect(DEMO_ADMIN_PASSWORD).toBe('123456');
     const adminAuth = authenticateAccessCredential(
       base.accessIds,
       DEMO_ADMIN_ID,

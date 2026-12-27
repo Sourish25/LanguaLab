@@ -1,9 +1,9 @@
 import type { AccessCredential, AppRole, InstituteRecord } from '../types/domain';
 
-export const DEMO_ADMIN_ID = 'ADM-LANGUALAB-1';
+export const DEMO_ADMIN_ID = 'ADM-ECLSL-1';
 // Strip offline demo passwords from cloud production bundles (Supabase Auth verifies live logins).
 export const DEMO_ADMIN_PASSWORD =
-  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : 'Admin#LanguaLab1';
+  import.meta.env.PROD && import.meta.env.VITE_SUPABASE_URL ? '' : '123456';
 export const DEFAULT_INSTITUTE_ID = '00001';
 export const INDIVIDUAL_INSTITUTE_ID = '00000';
 export const INDIVIDUAL_TEACHER_CODE = '0';
@@ -234,7 +234,7 @@ export const DEFAULT_ACCESS_IDS: readonly AccessCredential[] = [
   {
     id: DEMO_ADMIN_ID,
     role: 'admin',
-    instituteId: 'LANGUALAB',
+    instituteId: 'ECLSL',
     teacherCode: '1',
     label: 'Startup Admin',
     passwordHash: DEMO_ADMIN_PASSWORD ? hashPassword(DEMO_ADMIN_PASSWORD, DEMO_ADMIN_ID) : '',

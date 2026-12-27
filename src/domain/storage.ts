@@ -144,6 +144,8 @@ export function loadWorkspaceState(): LoadStateResult {
     for (const item of rawLoadedAccessIds) {
       const parsedCred = parseAccessId(item.id);
       if (!parsedCred || parsedCred.role !== item.role) continue;
+      // Migrate legacy default admin ID ADM-LANGUALAB-1 to ADM-ECLSL-1.
+      if (parsedCred.role === 'admin' && parsedCred.id === 'ADM-LANGUALAB-1') continue;
       const passwordHash =
         typeof item.passwordHash === 'string' && item.passwordHash.startsWith('sha256:')
           ? item.passwordHash

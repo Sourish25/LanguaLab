@@ -143,7 +143,7 @@ describe('LanguaLab End-to-End Workspace Integration', () => {
     expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
     expect(window.localStorage.getItem('langualab:session:v1')).toBeNull();
 
-    // Sign in as authenticated Startup Admin (ADM-LANGUALAB-1) to register an institute, issue a Teacher ID, and allocate Student IDs
+    // Sign in as authenticated Startup Admin (ADM-ECLSL-1) to register an institute, issue a Teacher ID, and allocate Student IDs
     await signInWithId(user, DEMO_ADMIN_ID, DEMO_ADMIN_PASSWORD);
     expect(screen.getByRole('heading', { level: 1, name: /Startup Provisioning Console/i })).toBeInTheDocument();
     expect(document.title).toBe('Startup Provisioning Console | CLSL');
