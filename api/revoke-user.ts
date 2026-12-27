@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const DEMO_PROTECTED_IDS = new Set([
-  'ADM-LANGUALAB-1',
+  'ADM-ECLSL-1',
   'TCH-00001-1',
   'STU-00001-1-1',
 ]);

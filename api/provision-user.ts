@@ -33,6 +33,7 @@ interface ParsedProvisionAccessId {
   teacherCode: string;
   studentCode: string | null;
   assignedTeacherId: string | null;
+  isIndividualStudent: boolean;
 }
 
 function parseProvisionAccessId(rawId: string): ParsedProvisionAccessId | null {
@@ -49,19 +50,22 @@ function parseProvisionAccessId(rawId: string): ParsedProvisionAccessId | null {
       teacherCode,
       studentCode: null,
       assignedTeacherId: null,
+      isIndividualStudent: false,
     };
   }
 
   const studentMatch = /^STU-([A-Z0-9]{3,10})-([A-Z0-9]{1,8})-([A-Z0-9]{1,8})$/.exec(id);
   if (studentMatch) {
     const [, instituteId, teacherCode, studentCode] = studentMatch;
+    const isIndividualStudent = instituteId === '00000' && teacherCode === '0';
     return {
       role: 'student',
       id,
       instituteId,
       teacherCode,
       studentCode,
-      assignedTeacherId: `TCH-${instituteId}-${teacherCode}`,
+      assignedTeacherId: isIndividualStudent ? null : `TCH-${instituteId}-${teacherCode}`,
+      isIndividualStudent,
     };
   }
 
@@ -222,6 +226,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       body.assignedTeacherId !== null &&
       body.assignedTeacherId !== ''
     ) {
+      if (parsedId.isIndividualStudent) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Individual student accounts (STU-00000-0-N) cannot specify assignedTeacherId.',
+        });
+      }
       if (
         typeof body.assignedTeacherId !== 'string' ||
         normalizeAccessId(body.assignedTeacherId) !== parsedId.assignedTeacherId
@@ -296,6 +306,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(403).json({ ok: false, error: 'Teachers can only provision student accounts.' });
       }
       if (
+        parsedId.isIndividualStudent ||
         parsedId.assignedTeacherId !== callerAccessId ||
         parsedId.instituteId !== callerInstitute ||
         parsedId.teacherCode !== callerTeacherCode
@@ -337,13 +348,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     let resolvedInstitute = instituteRow;
     if (!resolvedInstitute) {
-      if (callerProfile.role === 'admin' && role === 'teacher') {
+      if (callerProfile.role === 'admin' && (role === 'teacher' || parsedId.isIndividualStudent)) {
         const { error: createInstErr } = await adminClient.from('institutes').upsert(
           {
             id: parsedId.instituteId,
-            name: `Institute ${parsedId.instituteId}`,
-            purchased_teacher_seats: 5,
-            purchased_student_seats: 100,
+            name: parsedId.isIndividualStudent
+              ? 'CLSL Individual Learners'
+              : `Institute ${parsedId.instituteId}`,
+            purchased_teacher_seats: parsedId.isIndividualStudent ? 0 : 10,
+            purchased_student_seats: 1000,
           },
           { onConflict: 'id', ignoreDuplicates: true },
         );
@@ -382,7 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
         }
       }
-    } else {
+    } else if (!parsedId.isIndividualStudent) {
       const { data: parentTeacher, error: parentErr } = await adminClient
         .from('profiles')
         .select('access_id, role, institute_id, teacher_code, student_seat_limit')

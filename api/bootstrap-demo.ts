@@ -73,7 +73,7 @@ function resolveDemoPassword(role: DemoSeedSpec['role'], id: string): string {
     const fromEnv = (process.env.DEMO_ADMIN_PASSWORD ?? '').trim();
     if (fromEnv) return fromEnv;
     // Never recreate a missing production admin account from a hardcoded source password.
-    return IS_PROD_CLOUD ? '' : 'Admin#LanguaLab1';
+    return IS_PROD_CLOUD ? '' : '123456';
   }
   if (id === 'TCH-00001-2') {
     return (process.env.DEMO_TEACHER_2_PASSWORD ?? '').trim() || (IS_PROD_CLOUD ? '' : 'Teacher#00002');
@@ -89,7 +89,7 @@ function resolveDemoPassword(role: DemoSeedSpec['role'], id: string): string {
 
 const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
   {
-    id: 'ADM-LANGUALAB-1',
+    id: 'ADM-ECLSL-1',
     role: 'admin',
     instituteId: '00001',
     teacherCode: '1',
@@ -97,7 +97,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     assignedTeacherId: null,
     studentSeatLimit: null,
     label: 'Startup Admin',
-    password: resolveDemoPassword('admin', 'ADM-LANGUALAB-1'),
+    password: resolveDemoPassword('admin', 'ADM-ECLSL-1'),
     isDemo: true,
   },
   {
@@ -107,7 +107,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     teacherCode: '1',
     studentCode: null,
     assignedTeacherId: null,
-    studentSeatLimit: 25,
+    studentSeatLimit: 100,
     label: 'Demo Teacher',
     password: resolveDemoPassword('teacher', 'TCH-00001-1'),
     isDemo: true,
@@ -119,7 +119,7 @@ const DEMO_ACCOUNTS: readonly DemoSeedSpec[] = [
     teacherCode: '2',
     studentCode: null,
     assignedTeacherId: null,
-    studentSeatLimit: 25,
+    studentSeatLimit: 100,
     label: 'Teacher 00001-2',
     password: resolveDemoPassword('teacher', 'TCH-00001-2'),
     isDemo: false,
