@@ -5,7 +5,10 @@ export type SoundEffectName =
   | 'error'
   | 'start'
   | 'signin'
-  | 'signout';
+  | 'signout'
+  | 'powerup'
+  | 'react'
+  | 'rankup';
 
 const SOUND_PREF_KEY = 'langualab:sound:v1';
 
@@ -242,6 +245,43 @@ export function playSound(effect: SoundEffectName): void {
           attack: 0.012,
           gain: 0.015,
         });
+        break;
+      case 'powerup':
+        scheduleTone(ctx, {
+          freq: 440,
+          endFreq: 660,
+          filterFreq: 1800,
+          startOffset: 0,
+          duration: 0.12,
+          attack: 0.008,
+          gain: 0.022,
+        });
+        scheduleTone(ctx, {
+          freq: 660,
+          endFreq: 880,
+          filterFreq: 1800,
+          startOffset: 0.07,
+          duration: 0.16,
+          attack: 0.01,
+          gain: 0.018,
+        });
+        break;
+      case 'react':
+        scheduleTone(ctx, {
+          freq: 520,
+          endFreq: 620,
+          filterFreq: 1600,
+          startOffset: 0,
+          duration: 0.06,
+          attack: 0.005,
+          gain: 0.015,
+        });
+        break;
+      case 'rankup':
+        scheduleTone(ctx, { freq: 392, filterFreq: 1600, startOffset: 0, duration: 0.16, attack: 0.01, gain: 0.02 });
+        scheduleTone(ctx, { freq: 493.88, filterFreq: 1600, startOffset: 0.08, duration: 0.18, attack: 0.01, gain: 0.02 });
+        scheduleTone(ctx, { freq: 587.33, filterFreq: 1600, startOffset: 0.16, duration: 0.22, attack: 0.01, gain: 0.022 });
+        scheduleTone(ctx, { freq: 783.99, filterFreq: 1800, startOffset: 0.24, duration: 0.36, attack: 0.012, gain: 0.024 });
         break;
     }
   } catch {

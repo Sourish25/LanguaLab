@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LifeSkillCategoryId } from './data/lifeSkills';
-import { AboutUsDialog } from './components/AboutUsView';
+import { AboutUsPage } from './components/AboutUsPage';
 import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ContactSupportDialog } from './components/ContactSupportDialog';
@@ -317,6 +317,11 @@ function filterStateByTombstones(
   };
 }
 
+function isAboutRoute(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/about' || clean === '/about-us';
+}
+
 export function App() {
   const localTombstonesRef = useRef<WorkspaceTombstones>(loadLocalTombstones());
   const [{ state, storageWarning }, setWorkspace] = useState(() => {
@@ -357,7 +362,47 @@ export function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [quickAnnounceOpen, setQuickAnnounceOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' && isAboutRoute(window.location.pathname),
+  );
+
+  const openAboutPage = useCallback(() => {
+    setAboutOpen(true);
+    try {
+      if (typeof window !== 'undefined' && !isAboutRoute(window.location.pathname)) {
+        window.history.pushState({ page: 'about' }, '', '/about');
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0 });
+      }
+    } catch {
+      // Ignore history API restrictions.
+    }
+  }, []);
+
+  const closeAboutPage = useCallback(() => {
+    const wasAbout = typeof window !== 'undefined' && isAboutRoute(window.location.pathname);
+    setAboutOpen(false);
+    try {
+      if (wasAbout) {
+        window.history.pushState({ page: 'app' }, '', '/');
+        if (typeof window.scrollTo === 'function') {
+          window.scrollTo({ top: 0 });
+        }
+      }
+    } catch {
+      // Ignore history API restrictions.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handlePopState = () => {
+      setAboutOpen(isAboutRoute(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [supportOpen, setSupportOpen] = useState(false);
   const [idlePlayground, setIdlePlayground] = useState<{ active: boolean; studentLabel?: string }>({
     active: false,
@@ -1228,6 +1273,7 @@ export function App() {
     setPendingClearancePrompt({ open: false });
     setPendingExitAction(null);
     setIdlePlayground({ active: false });
+    closeAboutPage();
     sessionRef.current = normalizedSession;
     void hydrateFromCloud({ background: false, skipProfileCheck: true });
   };
@@ -2156,6 +2202,26 @@ export function App() {
     return match.rank as 1 | 2 | 3;
   }, [session?.role, session?.accessId, state, activeCredential?.assignedTeacherId]);
 
+  if (aboutOpen) {
+    return (
+      <>
+        <AboutUsPage
+          isSignedIn={session !== null}
+          activeDisplayName={session?.displayName}
+          activeAccessId={session?.accessId}
+          onNavigateToLogin={closeAboutPage}
+          onReturnToWorkspace={closeAboutPage}
+          onOpenSupport={() => setSupportOpen(true)}
+        />
+        <ContactSupportDialog
+          open={supportOpen}
+          session={session}
+          onClose={() => setSupportOpen(false)}
+        />
+      </>
+    );
+  }
+
   if (session === null) {
     return (
       <>
@@ -2194,15 +2260,11 @@ export function App() {
           <LoginScreen
             state={state}
             onSignIn={handleSignIn}
+            onOpenAbout={openAboutPage}
           />
         )}
         <SiteCornerControls
-          onOpenAbout={() => setAboutOpen(true)}
-          onOpenSupport={() => setSupportOpen(true)}
-        />
-        <AboutUsDialog
-          open={aboutOpen}
-          onClose={() => setAboutOpen(false)}
+          onOpenAbout={openAboutPage}
           onOpenSupport={() => setSupportOpen(true)}
         />
         <ContactSupportDialog
@@ -2911,13 +2973,7 @@ export function App() {
       </ConfirmDialog>
 
       <SiteCornerControls
-        onOpenAbout={() => setAboutOpen(true)}
-        onOpenSupport={() => setSupportOpen(true)}
-      />
-
-      <AboutUsDialog
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
+        onOpenAbout={openAboutPage}
         onOpenSupport={() => setSupportOpen(true)}
       />
 

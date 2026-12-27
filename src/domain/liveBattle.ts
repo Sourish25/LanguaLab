@@ -8,6 +8,7 @@ import {
 } from '../data/lifeSkills';
 import { READING_BATTLE_PACKS } from '../data/liveBattlePassages';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import type { ArenaFormat, BattleFeedEvent } from './battleGamification';
 import type {
   AccessCredential,
   BattleSkill,
@@ -66,9 +67,11 @@ export interface LiveBattleRoom {
   status: 'waiting' | 'countdown' | 'active' | 'finished';
   createdAt: number;
   startedAt?: number;
+  arenaFormat?: ArenaFormat;
   host: BattlePlayerSnapshot;
   guest?: BattlePlayerSnapshot;
   rematch?: LiveBattleRematchState;
+  feed?: BattleFeedEvent[];
 }
 
 export interface RandomQueueEntry {
@@ -453,6 +456,23 @@ function mergeRematchState(
   };
 }
 
+function mergeBattleFeed(
+  base?: BattleFeedEvent[],
+  incoming?: BattleFeedEvent[],
+): BattleFeedEvent[] | undefined {
+  if ((!base || base.length === 0) && (!incoming || incoming.length === 0)) return undefined;
+  const map = new Map<string, BattleFeedEvent>();
+  for (const item of base ?? []) {
+    if (item?.id) map.set(item.id, item);
+  }
+  for (const item of incoming ?? []) {
+    if (item?.id) map.set(item.id, item);
+  }
+  return Array.from(map.values())
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-16);
+}
+
 /** Merges two snapshots of the same battle room monotonically so concurrent answers never clobber each other. */
 export function mergeLiveBattleRooms(
   base: LiveBattleRoom | null | undefined,
@@ -472,13 +492,17 @@ export function mergeLiveBattleRooms(
       ? Math.min(base.startedAt, incoming.startedAt)
       : (incoming.startedAt ?? base.startedAt);
   const rematch = mergeRematchState(base.rematch, incoming.rematch);
+  const arenaFormat = incoming.arenaFormat ?? base.arenaFormat;
+  const feed = mergeBattleFeed(base.feed, incoming.feed);
   return {
     ...incoming,
     status,
     ...(typeof startedAt === 'number' ? { startedAt } : {}),
+    ...(arenaFormat ? { arenaFormat } : {}),
     host,
     ...(guest ? { guest } : {}),
     ...(rematch ? { rematch } : {}),
+    ...(feed ? { feed } : {}),
   };
 }
 

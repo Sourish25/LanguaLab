@@ -18,6 +18,7 @@ import { LoginLettersBackdrop } from './LoginLettersBackdrop';
 export interface LoginScreenProps {
   state: LanguaLabState;
   onSignIn: (session: UserSession) => void;
+  onOpenAbout?: () => void;
 }
 
 interface LoginErrorState {
@@ -27,7 +28,7 @@ interface LoginErrorState {
 
 const HOLD_REQUIRED_MS = 1000;
 
-export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
+export function LoginScreen({ state, onSignIn, onOpenAbout }: LoginScreenProps) {
   const [accessIdInput, setAccessIdInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -262,6 +263,18 @@ export function LoginScreen({ state, onSignIn }: LoginScreenProps) {
             <span className="brand-sub">Communication and Life Skills Lab</span>
           </div>
         </div>
+        {onOpenAbout && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm login-about-btn"
+            onClick={() => {
+              playSound('click');
+              onOpenAbout();
+            }}
+          >
+            About &amp; Buy IDs
+          </button>
+        )}
       </header>
 
       <main id="main-content" className="login-hero-grid" tabIndex={-1}>

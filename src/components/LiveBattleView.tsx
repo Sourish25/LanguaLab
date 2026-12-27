@@ -25,6 +25,33 @@ import {
   type BattlePlayerSnapshot,
   type LiveBattleRoom,
 } from '../domain/liveBattle';
+import {
+  applyCompletedBattleToProfile,
+  computeArenaPoints,
+  computeHeadToHeadRecord,
+  countFastLocks,
+  FAST_LOCK_THRESHOLD_MS,
+  getArenaFormatMeta,
+  getSkillArenaTheme,
+  loadArenaProfile,
+  pickFiftyFiftyEliminations,
+  type ArenaFormat,
+  type ArenaPlayerProfile,
+  type BattleFeedEvent,
+  type BattleXpBreakdown,
+  type PowerUpType,
+  type ReactionCode,
+} from '../domain/battleGamification';
+import {
+  ArenaMatchFormatSelector,
+  ArenaProfileBanner,
+  BattlePowerUpBar,
+  BattleProgressPips,
+  BattleReactionStrip,
+  BattleResultsXpCard,
+  BattleShotClock,
+  VictoryConfetti,
+} from './BattleArenaWidgets';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { playSound } from '../domain/soundFx';
 import type {
@@ -105,11 +132,28 @@ export function LiveBattleView({
   const [arenaInSession, setArenaInSession] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
   const [selectedLifeCategory, setSelectedLifeCategory] = useState<LifeSkillCategoryId>('thinking');
+  const [arenaFormat, setArenaFormat] = useState<ArenaFormat>('classic');
   const [rematchSkill, setRematchSkill] = useState<BattleSkill>('vocabulary');
   const [phase, setPhase] = useState<BattlePhase>('lobby');
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [lobbyError, setLobbyError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const [arenaProfile, setArenaProfile] = useState<ArenaPlayerProfile>(() => loadArenaProfile(playerId));
+  const [powerUpsUsed, setPowerUpsUsed] = useState<Record<PowerUpType, boolean>>({
+    fiftyFifty: false,
+    timeBoost: false,
+    doublePoints: false,
+  });
+  const [eliminatedByQ, setEliminatedByQ] = useState<Record<number, number[]>>({});
+  const [doubleBoostIndex, setDoubleBoostIndex] = useState<number | null>(null);
+  const [frozenIndices, setFrozenIndices] = useState<number[]>([]);
+  const [reactionCooldown, setReactionCooldown] = useState(false);
+  const [blitzRemainingSec, setBlitzRemainingSec] = useState(15);
+  const [blitzTotalSec, setBlitzTotalSec] = useState(15);
+  const [lastMatchBreakdown, setLastMatchBreakdown] = useState<BattleXpBreakdown | null>(null);
+  const [lastFeedSeenId, setLastFeedSeenId] = useState<string | null>(null);
+  const [localFeedEvent, setLocalFeedEvent] = useState<BattleFeedEvent | null>(null);
 
   const [room, setRoom] = useState<LiveBattleRoom | null>(null);
   const [myRole, setMyRole] = useState<'host' | 'guest'>('host');
@@ -126,15 +170,35 @@ export function LiveBattleView({
   const [elapsedMs, setElapsedMs] = useState(0);
   const battleStartRef = useRef<number>(0);
   const questionStartRef = useRef<number>(0);
+  const blitzDeadlineRef = useRef<number>(0);
   const botTimersRef = useRef<number[]>([]);
   const recordedRoomRef = useRef<string | null>(null);
+  const rewardedRoomRef = useRef<string | null>(null);
   const randomTimerRef = useRef<number | null>(null);
+  const cooldownTimerRef = useRef<number | null>(null);
   const activeRoomCodeRef = useRef<string | null>(null);
   const activeRoomRef = useRef<LiveBattleRoom | null>(null);
   const opponentSnapshotRef = useRef<BattlePlayerSnapshot | null>(null);
   const myRoleRef = useRef<'host' | 'guest'>('host');
   const launchedRematchCodeRef = useRef<string | null>(null);
   const applyIncomingRoomRef = useRef<(incoming: LiveBattleRoom) => void>(() => undefined);
+  const autoAdvanceRef = useRef<() => void>(() => undefined);
+
+  const resetArenaRoundState = (nextFormat: ArenaFormat = arenaFormat) => {
+    setPowerUpsUsed({ fiftyFifty: false, timeBoost: false, doublePoints: false });
+    setEliminatedByQ({});
+    setDoubleBoostIndex(null);
+    setFrozenIndices([]);
+    setReactionCooldown(false);
+    setLastMatchBreakdown(null);
+    setLastFeedSeenId(null);
+    setLocalFeedEvent(null);
+    rewardedRoomRef.current = null;
+    const shotSec = getArenaFormatMeta(nextFormat).shotClockSec ?? 15;
+    setBlitzTotalSec(shotSec);
+    setBlitzRemainingSec(shotSec);
+    blitzDeadlineRef.current = Date.now() + shotSec * 1000;
+  };
 
   activeRoomCodeRef.current = room?.code ?? null;
   activeRoomRef.current = room;
@@ -159,8 +223,15 @@ export function LiveBattleView({
     return () => {
       clearBotTimers();
       clearRandomTimer();
+      if (cooldownTimerRef.current !== null) {
+        window.clearTimeout(cooldownTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    setArenaProfile(loadArenaProfile(playerId));
+  }, [playerId]);
 
   const startPeerRematch = (merged: LiveBattleRoom) => {
     const rematch = merged.rematch;
@@ -198,6 +269,7 @@ export function LiveBattleView({
       status: 'active',
       createdAt: now,
       startedAt: now,
+      arenaFormat: merged.arenaFormat ?? arenaFormat,
       host: nextHost,
       guest: nextGuest,
     };
@@ -211,6 +283,7 @@ export function LiveBattleView({
     activeRoomCodeRef.current = nextRoom.code;
     setSelectedSkill(nextRoom.skill);
     setRematchSkill(nextRoom.skill);
+    if (nextRoom.arenaFormat) setArenaFormat(nextRoom.arenaFormat);
     setRoom(nextRoom);
     const nextOpp = myRoleRef.current === 'host' ? nextGuest : nextHost;
     opponentSnapshotRef.current = nextOpp;
@@ -223,6 +296,7 @@ export function LiveBattleView({
     setForceRevealResults(false);
     setLobbyError(null);
     recordedRoomRef.current = null;
+    resetArenaRoundState(nextRoom.arenaFormat ?? arenaFormat);
     battleStartRef.current = now;
     questionStartRef.current = now;
     setElapsedMs(0);
@@ -238,6 +312,14 @@ export function LiveBattleView({
     if (other) {
       opponentSnapshotRef.current = other;
       setOpponentSnapshot(other);
+    }
+
+    const latestFeed = merged.feed && merged.feed.length > 0 ? merged.feed[merged.feed.length - 1] : null;
+    if (latestFeed && latestFeed.id !== lastFeedSeenId) {
+      setLastFeedSeenId(latestFeed.id);
+      if (latestFeed.senderId !== playerId) {
+        playSound(latestFeed.kind === 'powerup' ? 'powerup' : 'react');
+      }
     }
 
     if (
@@ -266,6 +348,8 @@ export function LiveBattleView({
           setPlayerQuestionMs([]);
           setForceRevealResults(false);
           recordedRoomRef.current = null;
+          if (merged.arenaFormat) setArenaFormat(merged.arenaFormat);
+          resetArenaRoundState(merged.arenaFormat ?? arenaFormat);
           const now = Date.now();
           battleStartRef.current = now;
           questionStartRef.current = now;
@@ -332,14 +416,22 @@ export function LiveBattleView({
     return () => window.clearInterval(intervalId);
   }, [phase, room?.code, selectedSkill, playerId, opponentSnapshot?.finished, opponentSnapshot?.isBot]);
 
-  // Live stopwatch timer during battle
+  // Live stopwatch timer + Speed Blitz shot clock during battle
   useEffect(() => {
     if (phase !== 'battle') return;
+    const activeFmt = room?.arenaFormat ?? arenaFormat;
     const interval = window.setInterval(() => {
       setElapsedMs(Math.max(0, Date.now() - battleStartRef.current));
+      if (activeFmt === 'blitz') {
+        const leftMs = Math.max(0, blitzDeadlineRef.current - Date.now());
+        setBlitzRemainingSec(leftMs / 1000);
+        if (leftMs <= 0) {
+          autoAdvanceRef.current();
+        }
+      }
     }, 250);
     return () => window.clearInterval(interval);
-  }, [phase]);
+  }, [phase, room?.arenaFormat, arenaFormat]);
 
   const startSimulatedOpponent = (
     activePacket: BattlePacket,
@@ -372,6 +464,34 @@ export function LiveBattleView({
           updatedAt: Date.now(),
         };
         setOpponentSnapshot(snap);
+        if (idx === 0) {
+          setLocalFeedEvent({
+            id: `ai-gl-${Date.now()}`,
+            senderId: opponent.id,
+            senderName: opponent.name,
+            kind: 'reaction',
+            code: 'gl',
+            createdAt: Date.now(),
+          });
+        } else if (idx === 2) {
+          setLocalFeedEvent({
+            id: `ai-whoa-${Date.now()}`,
+            senderId: opponent.id,
+            senderName: opponent.name,
+            kind: 'reaction',
+            code: 'whoa',
+            createdAt: Date.now(),
+          });
+        } else if (idx === plan.length - 1) {
+          setLocalFeedEvent({
+            id: `ai-gg-${Date.now()}`,
+            senderId: opponent.id,
+            senderName: opponent.name,
+            kind: 'reaction',
+            code: 'gg',
+            createdAt: Date.now(),
+          });
+        }
       }, cumulativeDelay);
       botTimersRef.current.push(timerId);
     });
@@ -383,10 +503,12 @@ export function LiveBattleView({
     dequeueRandomEntry(activeRoom.code);
     const rival = pickRandomOpponent(accessIds, playerId);
     const botSnap = makeSnapshot(rival.id, `${rival.name} (AI)`, true);
+    const effectiveFmt = activeRoom.arenaFormat ?? arenaFormat;
     const updatedRoom: LiveBattleRoom = {
       ...activeRoom,
       status: 'active',
       startedAt: Date.now(),
+      arenaFormat: effectiveFmt,
       guest: botSnap,
     };
     saveLiveBattleRoom(updatedRoom);
@@ -402,6 +524,7 @@ export function LiveBattleView({
     setPlayerQuestionMs([]);
     setForceRevealResults(false);
     recordedRoomRef.current = null;
+    resetArenaRoundState(effectiveFmt);
     const now = Date.now();
     battleStartRef.current = now;
     questionStartRef.current = now;
@@ -430,6 +553,7 @@ export function LiveBattleView({
       seed,
       status: 'waiting',
       createdAt: Date.now(),
+      arenaFormat,
       host: makeSnapshot(playerId, playerName),
     };
     saveLiveBattleRoom(newRoom, { isCreate: true });
@@ -463,7 +587,9 @@ export function LiveBattleView({
     saveLiveBattleRoom(activeRoom);
     dequeueRandomEntry(activeRoom.code);
 
+    const effectiveFmt = activeRoom.arenaFormat ?? arenaFormat;
     setSelectedSkill(activeRoom.skill);
+    setArenaFormat(effectiveFmt);
     setRoom(activeRoom);
     setMyRole('guest');
     setOpponentSnapshot(activeRoom.host);
@@ -474,6 +600,7 @@ export function LiveBattleView({
     setPlayerQuestionMs([]);
     setForceRevealResults(false);
     recordedRoomRef.current = null;
+    resetArenaRoundState(effectiveFmt);
     const now = Date.now();
     battleStartRef.current = now;
     questionStartRef.current = now;
@@ -535,6 +662,7 @@ export function LiveBattleView({
       seed,
       status: 'waiting',
       createdAt: Date.now(),
+      arenaFormat,
       host: makeSnapshot(playerId, playerName),
     };
     saveLiveBattleRoom(queuedRoom, { isCreate: true });
@@ -631,13 +759,74 @@ export function LiveBattleView({
     setPhase('lobby');
   };
 
-  const handleConfirmAnswer = () => {
-    if (!packet || !room || selectedOption === null) return;
+  const pushFeedEvent = (kind: BattleFeedEvent['kind'], code: BattleFeedEvent['code']) => {
+    if (!room) return;
+    const event: BattleFeedEvent = {
+      id: `evt-${playerId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderId: playerId,
+      senderName: playerName,
+      kind,
+      code,
+      createdAt: Date.now(),
+    };
+    setLocalFeedEvent(event);
+    setLastFeedSeenId(event.id);
+    if (!opponentSnapshotRef.current?.isBot) {
+      const latestBase = activeRoomRef.current?.code === room.code ? activeRoomRef.current : room;
+      const nextFeed = [...(latestBase.feed ?? []), event].slice(-16);
+      const updatedRoom: LiveBattleRoom = { ...latestBase, feed: nextFeed };
+      activeRoomRef.current = updatedRoom;
+      setRoom(updatedRoom);
+      saveLiveBattleRoom(updatedRoom);
+    }
+  };
+
+  const handleSendReaction = (code: ReactionCode) => {
+    if (reactionCooldown || !room) return;
+    playSound('react');
+    pushFeedEvent('reaction', code);
+    setReactionCooldown(true);
+    if (cooldownTimerRef.current !== null) window.clearTimeout(cooldownTimerRef.current);
+    cooldownTimerRef.current = window.setTimeout(() => {
+      setReactionCooldown(false);
+    }, 1200);
+  };
+
+  const handleUsePowerUp = (type: PowerUpType) => {
+    if (!packet || !room || powerUpsUsed[type]) return;
+    const currentQuestion = packet.questions[currentIndex];
+    if (!currentQuestion) return;
+
+    playSound('powerup');
+    setPowerUpsUsed((prev) => ({ ...prev, [type]: true }));
+
+    if (type === 'fiftyFifty') {
+      const eliminated = pickFiftyFiftyEliminations(currentQuestion.correctIndex, room.seed, currentIndex);
+      setEliminatedByQ((prev) => ({ ...prev, [currentIndex]: eliminated }));
+      if (selectedOption !== null && eliminated.includes(selectedOption)) {
+        setSelectedOption(null);
+      }
+    } else if (type === 'timeBoost') {
+      setFrozenIndices((prev) => (prev.includes(currentIndex) ? prev : [...prev, currentIndex]));
+      if ((room.arenaFormat ?? arenaFormat) === 'blitz') {
+        blitzDeadlineRef.current = blitzDeadlineRef.current + 10_000;
+        setBlitzTotalSec((prev) => prev + 10);
+        setBlitzRemainingSec(Math.max(0, (blitzDeadlineRef.current - Date.now()) / 1000));
+      }
+    } else if (type === 'doublePoints') {
+      setDoubleBoostIndex(currentIndex);
+    }
+
+    pushFeedEvent('powerup', type);
+  };
+
+  const commitAnswer = (picked: -1 | 0 | 1 | 2 | 3) => {
+    if (!packet || !room) return;
     const question = packet.questions[currentIndex];
     if (!question) return;
 
     const spentMs = Math.max(200, Date.now() - questionStartRef.current);
-    const nextAnswers = [...playerAnswers, selectedOption];
+    const nextAnswers = [...playerAnswers, picked];
     const nextTimes = [...playerQuestionMs, spentMs];
     const correctSoFar = nextAnswers.reduce<number>(
       (sum, ans, idx) => sum + (ans === packet.questions[idx]?.correctIndex ? 1 : 0),
@@ -683,8 +872,22 @@ export function LiveBattleView({
     } else {
       playSound('click');
       questionStartRef.current = Date.now();
+      const shotSec = getArenaFormatMeta(mergedRoom.arenaFormat ?? arenaFormat).shotClockSec ?? 15;
+      setBlitzTotalSec(shotSec);
+      setBlitzRemainingSec(shotSec);
+      blitzDeadlineRef.current = Date.now() + shotSec * 1000;
       setCurrentIndex((prev) => prev + 1);
     }
+  };
+
+  const handleConfirmAnswer = () => {
+    if (selectedOption === null) return;
+    commitAnswer(selectedOption);
+  };
+
+  autoAdvanceRef.current = () => {
+    if (phase !== 'battle') return;
+    commitAnswer(selectedOption ?? -1);
   };
 
   // Support pressing Enter after selecting an MCQ option
@@ -730,6 +933,13 @@ export function LiveBattleView({
     if (recordedRoomRef.current === room.code) return;
     recordedRoomRef.current = room.code;
 
+    const resolvedOutcome = determineBattleOutcome(
+      playerSummary.score,
+      opponentSnapshot.correctCount,
+      playerSummary.totalMs,
+      opponentSnapshot.totalMs,
+    );
+
     const record: LiveBattleRecord = {
       id: `btl-${room.code}-${playerId}-${Date.now()}`,
       roomCode: room.code,
@@ -745,15 +955,35 @@ export function LiveBattleView({
       totalQuestions: packet.questions.length,
       playerTotalMs: playerSummary.totalMs,
       opponentTotalMs: opponentSnapshot.totalMs,
-      outcome: determineBattleOutcome(
-        playerSummary.score,
-        opponentSnapshot.correctCount,
-        playerSummary.totalMs,
-        opponentSnapshot.totalMs,
-      ),
+      outcome: resolvedOutcome,
       completedAt: new Date().toISOString(),
     };
     onRecordBattle(record);
+
+    if (rewardedRoomRef.current !== room.code) {
+      rewardedRoomRef.current = room.code;
+      const fastLocks = countFastLocks(playerQuestionMs, frozenIndices);
+      const usedDoubleHit =
+        doubleBoostIndex !== null &&
+        playerAnswers[doubleBoostIndex] === packet.questions[doubleBoostIndex]?.correctIndex;
+      const { profile: updatedProfile, breakdown } = applyCompletedBattleToProfile({
+        playerId,
+        skill: room.skill,
+        outcome: resolvedOutcome,
+        score: playerSummary.score,
+        totalQuestions: packet.questions.length,
+        playerTotalMs: playerSummary.totalMs,
+        fastLockCount: fastLocks,
+        arenaFormat: room.arenaFormat ?? arenaFormat,
+        usedDoubleHit,
+        totalBattlesAfter: battleHistory.length + 1,
+      });
+      setArenaProfile(updatedProfile);
+      setLastMatchBreakdown(breakdown);
+      if (breakdown.rankedUp) {
+        playSound('rankup');
+      }
+    }
   }, [
     phase,
     room,
@@ -763,6 +993,12 @@ export function LiveBattleView({
     playerId,
     playerName,
     playerSummary,
+    playerAnswers,
+    playerQuestionMs,
+    frozenIndices,
+    doubleBoostIndex,
+    arenaFormat,
+    battleHistory.length,
     session.accessId,
     onRecordBattle,
   ]);
@@ -798,6 +1034,7 @@ export function LiveBattleView({
     setSelectedOption(null);
     setForceRevealResults(false);
     launchedRematchCodeRef.current = null;
+    setArenaProfile(loadArenaProfile(playerId));
     setPhase('lobby');
   };
 
@@ -1055,6 +1292,8 @@ export function LiveBattleView({
       <section className="live-battle-view" aria-labelledby="live-battle-heading">
         {renderHubHeader()}
 
+        <ArenaProfileBanner profile={arenaProfile} />
+
         {/* All 7 skills divided side-by-side like Home: English Communication Skills + Life Skills */}
         <div className="panel-card battle-skill-panel">
           <div className="battle-step-header">
@@ -1104,6 +1343,13 @@ export function LiveBattleView({
                         </span>
                       </div>
                       <strong>{battleSkillLabel(skill)}</strong>
+                      {skill !== 'speaking' && (
+                        <span
+                          className={`arena-mode-tag${getSkillArenaTheme(skill).accent === 'orange' ? ' is-orange' : ''}`}
+                        >
+                          {getSkillArenaTheme(skill).modeName}
+                        </span>
+                      )}
                       <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
                         {battleSkillBlurb(skill)}
                       </span>
@@ -1299,6 +1545,8 @@ export function LiveBattleView({
             </div>
           </div>
         ) : (
+        <div className="stack-md">
+        <ArenaMatchFormatSelector value={arenaFormat} onChange={setArenaFormat} />
         <div className="battle-mode-grid">
           <div className="panel-card battle-mode-card">
             <div className="battle-step-header">
@@ -1356,6 +1604,7 @@ export function LiveBattleView({
             </div>
           </div>
         </div>
+        </div>
         )}
 
         {/* Recent battle history */}
@@ -1401,7 +1650,7 @@ export function LiveBattleView({
                   </div>
                   <div className="battle-history-meta">
                     <span className="battle-score-chip">
-                      {item.playerScore}/{item.totalQuestions} — {item.opponentScore}/{item.totalQuestions}
+                      {item.playerScore}/{item.totalQuestions} - {item.opponentScore}/{item.totalQuestions}
                     </span>
                     <span className="muted-copy">{formatClock(item.playerTotalMs)}</span>
                     <span className="battle-mini-code">{item.roomCode}</span>
@@ -1592,6 +1841,21 @@ export function LiveBattleView({
     const currentQuestion = packet.questions[currentIndex];
     const oppAnswered = opponentSnapshot?.answeredCount ?? 0;
     const totalQ = packet.questions.length;
+    const activeFmt = room.arenaFormat ?? arenaFormat;
+    const skillTheme = getSkillArenaTheme(room.skill);
+    const isFinalBossRound = activeFmt === 'double-stakes' && currentIndex === totalQ - 1;
+    const currentEliminated = eliminatedByQ[currentIndex] ?? [];
+    const feedFromRoom = room.feed && room.feed.length > 0 ? room.feed[room.feed.length - 1] : null;
+    const latestFeedEvent =
+      localFeedEvent && (!feedFromRoom || localFeedEvent.createdAt >= feedFromRoom.createdAt)
+        ? localFeedEvent
+        : feedFromRoom;
+    const paceLabel =
+      playerAnswers.length > oppAnswered
+        ? 'LEADING'
+        : playerAnswers.length < oppAnswered
+          ? 'BEHIND'
+          : 'TIED';
 
     return (
       <section className="live-battle-view" aria-label="Live battle match">
@@ -1602,16 +1866,16 @@ export function LiveBattleView({
               <strong>{playerName}</strong>
               <span className="battle-fighter-tag">You · {playerAnswers.length}/{totalQ}</span>
             </div>
-            <div className="battle-progress-track">
-              <div
-                className="battle-progress-fill is-lime"
-                style={{ width: `${(playerAnswers.length / totalQ) * 100}%` }}
-              />
-            </div>
+            <BattleProgressPips total={totalQ} answered={playerAnswers.length} tone="lime" />
           </div>
 
           <div className="battle-center-meta">
             <span className="battle-vs-badge">VS</span>
+            <span
+              className={`arena-pace-chip${paceLabel === 'LEADING' ? ' is-leading' : paceLabel === 'BEHIND' ? ' is-behind' : ''}`}
+            >
+              {paceLabel}
+            </span>
             <span className="battle-timer-pill">
               <TimerIcon size={14} /> {formatClock(elapsedMs)}
             </span>
@@ -1625,14 +1889,23 @@ export function LiveBattleView({
               </span>
               <strong>{opponentSnapshot?.name ?? 'Opponent'}</strong>
             </div>
-            <div className="battle-progress-track">
-              <div
-                className="battle-progress-fill is-orange"
-                style={{ width: `${(oppAnswered / totalQ) * 100}%` }}
-              />
-            </div>
+            <BattleProgressPips total={totalQ} answered={oppAnswered} tone="orange" />
           </div>
         </div>
+
+        {/* Live reaction bar & opponent power-up/emote feed */}
+        <BattleReactionStrip
+          onSend={handleSendReaction}
+          cooldownActive={reactionCooldown}
+          latestEvent={latestFeedEvent}
+          selfId={playerId}
+        />
+
+        {isFinalBossRound && (
+          <div className="arena-final-round-banner" role="status">
+            Final Round · 2X Arena Points Active
+          </div>
+        )}
 
         {/* Reading uses strictly 1 paragraph beside/above the 5 MCQs */}
         <div className={`battle-arena-layout${packet.passage ? ' has-passage' : ''}`}>
@@ -1651,13 +1924,32 @@ export function LiveBattleView({
 
           <div className="panel-card battle-question-card">
             <div className="battle-question-head">
-              <span className="status-tag status-tag-passed">
-                {battleSkillLabel(room.skill)}
-              </span>
+              <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                <span className="status-tag status-tag-passed">
+                  {battleSkillLabel(room.skill)}
+                </span>
+                <span className={`arena-tier-chip${skillTheme.accent === 'orange' ? ' is-orange' : ' is-lime'}`}>
+                  {skillTheme.modeName}
+                </span>
+                {doubleBoostIndex === currentIndex && (
+                  <span className="arena-tier-chip is-lime">2X Boost Active</span>
+                )}
+                {frozenIndices.includes(currentIndex) && activeFmt !== 'blitz' && (
+                  <span className="arena-tier-chip is-lime">Speed Bonus Locked</span>
+                )}
+              </div>
               <span className="battle-q-counter">
                 Question {currentIndex + 1} of {totalQ}
               </span>
             </div>
+
+            {activeFmt === 'blitz' && (
+              <BattleShotClock
+                remainingSec={blitzRemainingSec}
+                totalSec={blitzTotalSec}
+                isBoosted={frozenIndices.includes(currentIndex)}
+              />
+            )}
 
             {currentQuestion && (
               <>
@@ -1667,26 +1959,41 @@ export function LiveBattleView({
                   {currentQuestion.options.map((opt, idx) => {
                     const optIndex = idx as 0 | 1 | 2 | 3;
                     const checked = selectedOption === optIndex;
+                    const isEliminated = currentEliminated.includes(optIndex);
                     return (
                       <label
                         key={optIndex}
-                        className={`mcq-option-label battle-mcq-option${checked ? ' is-selected' : ''}`}
+                        className={`mcq-option-label battle-mcq-option${checked ? ' is-selected' : ''}${isEliminated ? ' is-eliminated' : ''}`}
                       >
                         <input
                           type="radio"
                           name={`battle-q-${currentIndex}`}
                           checked={checked}
+                          disabled={isEliminated}
                           onChange={() => {
+                            if (isEliminated) return;
                             playSound('select');
                             setSelectedOption(optIndex);
                           }}
                         />
                         <span className="battle-option-badge">{OPTION_LETTERS[optIndex]}</span>
-                        <span className="battle-option-text">{opt}</span>
+                        <span className="battle-option-text">
+                          {opt}
+                          {isEliminated ? ' (Eliminated)' : ''}
+                        </span>
                       </label>
                     );
                   })}
                 </fieldset>
+
+                <BattlePowerUpBar
+                  used={powerUpsUsed}
+                  activeDoubleOnThisQ={doubleBoostIndex === currentIndex}
+                  activeFreezeOnThisQ={frozenIndices.includes(currentIndex)}
+                  hasEliminationsOnThisQ={currentEliminated.length > 0}
+                  disabled={false}
+                  onUse={handleUsePowerUp}
+                />
 
                 <div className="battle-question-footer">
                   <button
@@ -1698,7 +2005,9 @@ export function LiveBattleView({
                   </button>
                   <div className="battle-next-cluster">
                     <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                      {selectedOption !== null ? 'Press Enter or click Next' : 'Answers reveal after battle'}
+                      {selectedOption !== null
+                        ? 'Press Enter or click Next'
+                        : 'Lock in under 8s for +SPEED bonus'}
                     </span>
                     <button
                       type="button"
@@ -1749,6 +2058,7 @@ export function LiveBattleView({
             <div
               className={`panel-card battle-result-hero is-${outcome ?? 'draw'}`}
             >
+              {outcome === 'win' && <VictoryConfetti />}
               <div className="battle-result-badge-row">
                 <span className="status-tag status-tag-passed">
                   {battleSkillLabel(room.skill)} · {room.code}
@@ -1964,6 +2274,45 @@ export function LiveBattleView({
               })()}
             </div>
 
+            {(() => {
+              const activeFmt = room.arenaFormat ?? arenaFormat;
+              const myPoints = computeArenaPoints({
+                answers: playerAnswers,
+                correctIndices: packet.questions.map((q) => q.correctIndex),
+                questionMs: playerQuestionMs,
+                arenaFormat: activeFmt,
+                doubleBoostIndex,
+                frozenIndices,
+              });
+              const oppAvgMs = Math.max(
+                2000,
+                Math.round((opponentSnapshot?.totalMs ?? 30000) / Math.max(1, packet.questions.length)),
+              );
+              const oppPoints = computeArenaPoints({
+                answers: opponentSnapshot?.answers ?? [],
+                correctIndices: packet.questions.map((q) => q.correctIndex),
+                questionMs: packet.questions.map(() => oppAvgMs),
+                arenaFormat: activeFmt,
+                doubleBoostIndex: null,
+              });
+              const h2h = computeHeadToHeadRecord(
+                myHistory,
+                opponentSnapshot?.id,
+                opponentSnapshot?.name,
+              );
+              if (!lastMatchBreakdown) return null;
+              return (
+                <BattleResultsXpCard
+                  breakdown={lastMatchBreakdown}
+                  arenaPoints={myPoints.totalPoints}
+                  opponentArenaPoints={oppPoints.totalPoints}
+                  opponentName={opponentSnapshot?.name ?? 'Opponent'}
+                  h2h={h2h}
+                  profile={arenaProfile}
+                />
+              );
+            })()}
+
             <div className="panel-card battle-review-panel">
               <h2>Full 5-Question Breakdown</h2>
               <div className="battle-review-list">
@@ -1975,6 +2324,10 @@ export function LiveBattleView({
                   const oppText =
                     oppPick !== -1 ? `${OPTION_LETTERS[oppPick]}. ${q.options[oppPick]}` : 'Pending';
                   const isCorrect = myPick === q.correctIndex;
+                  const wasFast = (playerQuestionMs[idx] ?? 99999) <= FAST_LOCK_THRESHOLD_MS || frozenIndices.includes(idx);
+                  const wasDoubled = doubleBoostIndex === idx;
+                  const wasFifty = Boolean(eliminatedByQ[idx]?.length);
+                  const wasFinalBoss = (room.arenaFormat ?? arenaFormat) === 'double-stakes' && idx === packet.questions.length - 1;
                   return (
                     <div
                       key={q.id}
@@ -1987,6 +2340,10 @@ export function LiveBattleView({
                         >
                           {isCorrect ? 'Correct' : 'Incorrect'}
                         </span>
+                        {wasFast && isCorrect && <span className="arena-tier-chip is-lime">FAST</span>}
+                        {wasDoubled && <span className="arena-tier-chip is-orange">2X Boost</span>}
+                        {wasFinalBoss && <span className="arena-tier-chip is-orange">Final 2X</span>}
+                        {wasFifty && <span className="arena-tier-chip">50/50</span>}
                         <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
                           {formatClock(playerQuestionMs[idx] ?? 0)}
                         </span>

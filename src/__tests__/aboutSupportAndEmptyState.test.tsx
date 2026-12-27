@@ -10,24 +10,31 @@ async function signInAsStudent(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /^Sign In$/i }));
 }
 
-describe('About Us, Contact Us & Redesigned Empty Assignments State', () => {
+describe('About Us Page, ID Ordering, Contact Us & Redesigned Empty Assignments State', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
   });
 
-  it('keeps About Us (bottom-left) and Contact Us (bottom-right) with Support and Feedback accessible on Login and inside Student workspace', async () => {
+  it('opens the separate About Us page at /about from Login, supports Contact Us + Feedback, returns to Sign In, and keeps workspace access', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    // Visible on Login screen
+    // Login screen exposes About & Buy IDs and bottom-left About Us corner button
+    expect(screen.getByRole('button', { name: /About & Buy IDs/i })).toBeInTheDocument();
     const cornerLayer = screen.getByLabelText(/Site information and support/i);
     await user.click(within(cornerLayer).getByRole('button', { name: /^About Us$/i }));
+
+    // Dedicated full page (not a dialog) at /about
+    expect(window.location.pathname).toBe('/about');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /How CLSL Works/i })).toBeInTheDocument();
     expect(screen.getByText(/Master 7 Skills Including Life Skills/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Buy IDs for Individuals or Institutes/i })).toBeInTheDocument();
 
-    // Jump directly from About Us to Contact Us
-    const aboutDialog = screen.getByRole('dialog');
-    await user.click(within(aboutDialog).getByRole('button', { name: /Contact Us/i }));
+    // Open Contact Us directly from the About Us page header
+    const header = screen.getByRole('banner');
+    await user.click(within(header).getByRole('button', { name: /^Contact Us$/i }));
     expect(screen.getByRole('heading', { name: /^Contact Us$/i })).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Access ID or Email/i), 'student@school.edu');
     await user.type(screen.getByLabelText(/How can we help\?/i), 'Unable to play a listening video on my browser.');
@@ -48,10 +55,20 @@ describe('About Us, Contact Us & Redesigned Empty Assignments State', () => {
 
     await user.click(screen.getByRole('button', { name: /Close Contact Us/i }));
 
-    // Sign in and verify controls remain accessible + redesigned No Assignments Shared Yet card
+    // Return to Login using Sign In button in header
+    await user.click(within(header).getByRole('button', { name: /^Sign In$/i }));
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByRole('heading', { name: /^Sign In$/i })).toBeInTheDocument();
+
+    // Sign in and verify controls remain accessible + Back to Workspace from About Us
     await signInAsStudent(user);
     expect(screen.getByRole('button', { name: /^About Us$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Contact Us$/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^About Us$/i }));
+    expect(window.location.pathname).toBe('/about');
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: /^Back to Workspace$/i }));
+    expect(window.location.pathname).toBe('/');
 
     const nav = screen.getByRole('navigation', { name: /Student workspace/i });
     await user.click(within(nav).getByRole('button', { name: /Assignments/i }));
@@ -59,5 +76,48 @@ describe('About Us, Contact Us & Redesigned Empty Assignments State', () => {
     expect(screen.getByText(/All Caught Up/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Explore Skill Lab/i }));
     expect(screen.getByRole('heading', { name: /Skill Lab/i })).toBeInTheDocument();
+  });
+
+  it('loads directly at /about and submits Individual and Institute ID purchase requests', async () => {
+    const user = userEvent.setup({ delay: null });
+    window.history.replaceState({}, '', '/about');
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: /Build Stronger/i })).toBeInTheDocument();
+
+    // Buy Individual ID (annual, qty 2)
+    await user.click(screen.getByRole('button', { name: /Buy Individual ID/i }));
+    await user.type(screen.getByLabelText(/Full Name/i), 'Riya Verma');
+    const qtyInput = screen.getByLabelText(/Number of Individual IDs/i);
+    await user.clear(qtyInput);
+    await user.type(qtyInput, '2');
+    await user.type(screen.getByLabelText(/Email or WhatsApp Number/i), 'riya@example.com');
+    const summary = screen.getByLabelText(/Order summary/i);
+    expect(within(summary).getByText(/2 Student IDs/i)).toBeInTheDocument();
+    expect(within(summary).getByText(/₹4,998/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Submit ID Purchase Request/i }));
+    expect(screen.getByText(/We have prepared your ID order/i)).toBeInTheDocument();
+    expect(screen.getByText(/CLSL-ORD-/i)).toBeInTheDocument();
+
+    // Switch to Institute pack and submit
+    await user.click(screen.getByRole('button', { name: /Request Institute IDs/i }));
+    await user.type(screen.getByLabelText(/Institute \/ School Name/i), 'Sunrise Public School');
+    const teacherInput = screen.getByLabelText(/Number of Teachers/i);
+    await user.clear(teacherInput);
+    await user.type(teacherInput, '4');
+    const seatsInput = screen.getByLabelText(/Students per Teacher/i);
+    await user.clear(seatsInput);
+    await user.type(seatsInput, '50');
+    expect(within(screen.getByLabelText(/Order summary/i)).getByText(/1 Admin \+ 4 Teachers \+ 200 Students/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Submit ID Purchase Request/i }));
+    const orders = JSON.parse(window.localStorage.getItem('clsl:id-orders:v1') ?? '[]');
+    expect(orders).toHaveLength(2);
+    expect(orders[0].planId).toBe('institute');
+    expect(orders[0].teacherCount).toBe(4);
+    expect(orders[0].studentsPerTeacher).toBe(50);
+    expect(orders[1].planId).toBe('individual');
+    expect(orders[1].individualCount).toBe(2);
   });
 });

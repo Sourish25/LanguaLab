@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/about-page.css';
+import './styles/battle-gamification.css';
 import './styles/mobile/index.css';
 import './styles/theme-light/index.css';
 
