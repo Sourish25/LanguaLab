@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import App from '../App';
+import { App } from '../App';
 import { DictionaryPage } from '../components/DictionaryPage';
+import { getWordOfTheDay } from '../data/wordOfTheDay';
 import { DEMO_STUDENT_ID, DEMO_STUDENT_PASSWORD } from '../domain/accessIds';
 import {
   getLocalDictionaryEntry,
@@ -93,6 +94,34 @@ describe('The Lexicon (Dictionary Page)', () => {
     fireEvent.keyDown(topInput, { key: 'Enter' });
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 1, name: 'Lucid' })).toBeInTheDocument();
+    });
+  });
+
+  it('shows today’s Word of the Day in the top-right pill and opens it inside The Lexicon', async () => {
+    const user = userEvent.setup({ delay: null });
+    const today = getWordOfTheDay();
+    render(<DictionaryPage onGoHome={() => {}} />);
+
+    const pill = screen.getByTestId('lexicon-wotd-pill');
+    expect(pill).toBeInTheDocument();
+    expect(pill.textContent).toContain('Word of the Day');
+    expect(pill.textContent).toContain(today.entry.word);
+
+    await user.click(pill);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { level: 1, name: today.entry.word }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('lexicon-wotd-eyebrow')).toBeInTheDocument();
+    expect(screen.getByTestId('lexicon-wotd-thought')).toBeInTheDocument();
+    expect(screen.getByTestId('dictionary-page').textContent ?? '').not.toContain('\u2014');
+
+    // Clicking a synonym clears the Word of the Day framing
+    const synBtn = screen.getByRole('button', { name: today.entry.synonyms[0] });
+    await user.click(synBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId('lexicon-wotd-eyebrow')).not.toBeInTheDocument();
     });
   });
 

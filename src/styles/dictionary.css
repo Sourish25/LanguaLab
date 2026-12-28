@@ -71,6 +71,7 @@
 
 .lexicon-home-btn:focus-visible,
 .lexicon-search-trigger:focus-visible,
+.lexicon-wotd-pill:focus-visible,
 .lexicon-open-btn:focus-visible,
 .lexicon-az-btn:focus-visible,
 .lexicon-index-btn:focus-visible,
@@ -88,6 +89,87 @@
   align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.lexicon-wotd-pill {
+  min-block-size: 42px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  max-width: min(320px, calc(100vw - 130px));
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.lexicon-wotd-pill-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-lime-text);
+  white-space: nowrap;
+}
+
+.lexicon-wotd-pill-word {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .lexicon-wotd-pill:hover {
+    border-color: var(--accent-lime);
+    background: var(--bg-card-hover);
+  }
+}
+
+.lexicon-wotd-eyebrow {
+  margin: 0 0 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent-lime-text);
+}
+
+.lexicon-wotd-thought {
+  margin: 0;
+  padding: 22px 0 4px;
+  border-bottom: 1px solid var(--lexicon-rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lexicon-wotd-quote {
+  margin: 0;
+  font-size: 0.98rem;
+  font-style: italic;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.lexicon-wotd-author {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-orange-text);
+}
+
+.lexicon-wotd-author cite {
+  font-style: normal;
 }
 
 .lexicon-top-search-form {
@@ -908,6 +990,7 @@
 @media (hover: hover) {
   :root[data-theme='light'] .lexicon-home-btn:hover,
   :root[data-theme='light'] .lexicon-search-trigger:hover,
+  :root[data-theme='light'] .lexicon-wotd-pill:hover,
   :root[data-theme='light'] .lexicon-chip.is-synonym:hover,
   :root[data-theme='light'] .lexicon-quick-word:hover {
     border-color: var(--accent-lime-text);
@@ -932,6 +1015,24 @@
 @media (max-width: 768px) {
   .lexicon-topbar {
     padding: 14px 18px;
+  }
+
+  .lexicon-wotd-pill {
+    min-block-size: 44px;
+    padding: 8px 14px;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    line-height: 1.2;
+  }
+
+  .lexicon-wotd-pill-label {
+    font-size: 0.62rem;
+  }
+
+  .lexicon-wotd-pill-word {
+    font-size: 0.88rem;
   }
 
   .lexicon-main {

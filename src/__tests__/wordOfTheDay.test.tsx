@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   formatArchiveDateLabel,
@@ -15,7 +15,6 @@ import {
 } from '../data/wordOfTheDayUsage';
 import { createInitialState } from '../data/seedBank';
 import { SkillDetailView } from '../components/SkillDetailView';
-import { WordOfTheDayCard } from '../components/WordOfTheDayCard';
 
 const ALLOWED_CONTEXTS = new Set<WordUsageContext>([
   'Academic',
@@ -149,124 +148,8 @@ describe('Vocabulary Word of the Day', () => {
     expect(olderLabel).not.toContain('Yesterday');
   });
 
-  it('supports day-by-day archive browsing up to 30 days back and blocks future dates', () => {
-    const cancelSpy = vi.fn();
-    const originalSpeech = window.speechSynthesis;
-    Object.defineProperty(window, 'speechSynthesis', {
-      configurable: true,
-      value: {
-        cancel: cancelSpy,
-        speak: vi.fn(),
-      },
-    });
-
-    try {
-      const baseDate = new Date(2027, 0, 5, 9, 0, 0); // Jan 5, 2027 -> crosses into Dec 2026
-      const { rerender, unmount } = render(<WordOfTheDayCard date={baseDate} />);
-
-      const card = screen.getByTestId('word-of-the-day-card');
-      const body = screen.getByTestId('wotd-body');
-      const expandBtn = screen.getByRole('button', { name: 'Expand Word of the Day' });
-      const todayData = getWordOfTheDay(baseDate);
-
-      // Minimized by default, with the word still visible
-      expect(card).toHaveClass('is-collapsed');
-      expect(body).toHaveClass('is-collapsed');
-      expect(body).toHaveAttribute('aria-hidden', 'true');
-      expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByRole('heading', { name: todayData.entry.word })).toBeVisible();
-      expect(screen.getByRole('button', { name: `Pronounce ${todayData.entry.word}` })).toBeVisible();
-
-      // Expand to access archive navigation and full details
-      fireEvent.click(expandBtn);
-      const minimizeBtn = screen.getByRole('button', { name: 'Minimize Word of the Day' });
-      expect(card).not.toHaveClass('is-collapsed');
-      expect(body).not.toHaveClass('is-collapsed');
-      expect(body).toHaveAttribute('aria-hidden', 'false');
-      expect(minimizeBtn).toHaveAttribute('aria-expanded', 'true');
-
-      const prevBtn = screen.getByRole('button', { name: 'Previous day' });
-      const todayBtn = screen.getByRole('button', { name: 'Today' });
-      const nextBtn = screen.getByRole('button', { name: 'Next day' });
-      const dateLabel = screen.getByTestId('wotd-date-label');
-
-      // Initial state: Today
-      expect(card.textContent).toContain(todayData.entry.word);
-      expect(card.textContent).toContain(todayData.thought.text);
-      expect(card.textContent).toContain(todayData.thought.author);
-      expect(dateLabel.textContent).toContain('Today,');
-      expect(todayBtn).toBeDisabled();
-      expect(nextBtn).toBeDisabled();
-      expect(prevBtn).toBeEnabled();
-
-      // Step back 1 day -> Yesterday
-      fireEvent.click(prevBtn);
-      const yesterdayData = getWordOfTheDay(getArchiveDate(baseDate, 1));
-      expect(cancelSpy).toHaveBeenCalled();
-      expect(card.textContent).toContain(yesterdayData.entry.word);
-      expect(card.textContent).toContain(yesterdayData.thought.text);
-      expect(dateLabel.textContent).toContain('Yesterday,');
-      expect(card.textContent).toContain('Archive · 1d ago');
-      expect(todayBtn).toBeEnabled();
-      expect(nextBtn).toBeEnabled();
-
-      // Walk to the oldest allowed day (30 days ago)
-      const seenWords = new Set<string>([todayData.entry.word, yesterdayData.entry.word]);
-      const seenQuotes = new Set<string>([todayData.thought.text, yesterdayData.thought.text]);
-      for (let step = 2; step <= MAX_WOTD_ARCHIVE_DAYS; step += 1) {
-        fireEvent.click(prevBtn);
-        const dayData = getWordOfTheDay(getArchiveDate(baseDate, step));
-        seenWords.add(dayData.entry.word);
-        seenQuotes.add(dayData.thought.text);
-        expect(card.textContent).toContain(dayData.entry.word);
-      }
-      expect(seenWords.size).toBe(MAX_WOTD_ARCHIVE_DAYS + 1);
-      expect(seenQuotes.size).toBe(MAX_WOTD_ARCHIVE_DAYS + 1);
-      expect(prevBtn).toBeDisabled();
-      expect(nextBtn).toBeEnabled();
-      expect(card.textContent).toContain(`Archive · ${MAX_WOTD_ARCHIVE_DAYS}d ago`);
-
-      // Step forward 1 day -> 29 days ago
-      fireEvent.click(nextBtn);
-      const day29Data = getWordOfTheDay(getArchiveDate(baseDate, MAX_WOTD_ARCHIVE_DAYS - 1));
-      expect(card.textContent).toContain(day29Data.entry.word);
-      expect(prevBtn).toBeEnabled();
-
-      // Jump straight back to Today
-      fireEvent.click(todayBtn);
-      expect(card.textContent).toContain(todayData.entry.word);
-      expect(dateLabel.textContent).toContain('Today,');
-      expect(todayBtn).toBeDisabled();
-      expect(nextBtn).toBeDisabled();
-      expect(prevBtn).toBeEnabled();
-      // Re-rendering with a new Date instance on the SAME calendar day keeps archive offset
-      fireEvent.click(prevBtn);
-      expect(card.textContent).toContain(yesterdayData.entry.word);
-      rerender(<WordOfTheDayCard date={new Date(2027, 0, 5, 18, 30, 0)} />);
-      expect(card.textContent).toContain(yesterdayData.entry.word);
-      expect(card.textContent).toContain('Archive · 1d ago');
-
-      // Re-rendering with a DIFFERENT calendar day resets back to Today for that date
-      const nextBase = new Date(2027, 0, 6, 9, 0, 0);
-      rerender(<WordOfTheDayCard date={nextBase} />);
-      expect(card.textContent).toContain(getWordOfTheDay(nextBase).entry.word);
-      expect(dateLabel.textContent).toContain('Today,');
-
-      // Unmounting cancels active speechSynthesis
-      cancelSpy.mockClear();
-      unmount();
-      expect(cancelSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      Object.defineProperty(window, 'speechSynthesis', {
-        configurable: true,
-        value: originalSpeech,
-      });
-    }
-  });
-
-  it('renders Word of the Day at the top of the Vocabulary tab and omits it on Grammar', () => {
+  it('does not render Word of the Day on the Vocabulary or Grammar tabs (moved to The Lexicon)', () => {
     const state = createInitialState();
-    const { entry, thought } = getWordOfTheDay(new Date());
 
     const { rerender } = render(
       <SkillDetailView
@@ -279,54 +162,8 @@ describe('Vocabulary Word of the Day', () => {
       />,
     );
 
-    const card = screen.getByTestId('word-of-the-day-card');
-    expect(card).toBeInTheDocument();
-    expect(card).toHaveClass('is-collapsed');
-    expect(screen.getByRole('heading', { name: entry.word })).toBeVisible();
-    expect(screen.getByRole('button', { name: new RegExp(`Pronounce ${entry.word}`, 'i') })).toBeVisible();
+    expect(screen.queryByTestId('word-of-the-day-card')).not.toBeInTheDocument();
 
-    // Expand card to verify full editorial details
-    fireEvent.click(screen.getByRole('button', { name: 'Expand Word of the Day' }));
-    expect(card).not.toHaveClass('is-collapsed');
-    expect(card.textContent).toContain(entry.word);
-    expect(card.textContent).toContain(entry.meaning);
-    expect(card.textContent).toContain(entry.pronunciation);
-    expect(card.textContent).toContain(entry.phonetic);
-    expect(card.textContent).toContain(entry.syllables);
-    expect(card.textContent).toContain(entry.synonyms[0]);
-    expect(card.textContent).toContain(entry.antonyms[0]);
-
-    // Explicitly excludes Etymology and Notes sections
-    const sectionLabels = Array.from(
-      card.querySelectorAll('.wotd-section-label'),
-    ).map((el) => el.textContent?.trim().toLowerCase() ?? '');
-    expect(sectionLabels.some((label) => label.includes('etymology'))).toBe(false);
-    expect(sectionLabels.some((label) => label.includes('notes'))).toBe(false);
-
-    const sentencesSection = screen.getByTestId('wotd-sentences-section');
-    expect(sentencesSection.textContent).toContain('Sentences');
-    expect(sentencesSection.textContent).toContain(entry.example);
-    expect(sentencesSection.querySelectorAll('li').length).toBeGreaterThanOrEqual(3);
-    expect(sentencesSection.querySelectorAll('.wotd-context-tag').length).toBeGreaterThanOrEqual(3);
-
-    const applicationSection = screen.getByTestId('wotd-application-section');
-    expect(applicationSection.textContent).toContain('Application');
-    expect(applicationSection.textContent).toContain('Try it:');
-
-    const thoughtSection = screen.getByTestId('wotd-thought-section');
-    expect(thoughtSection.textContent).toContain('Thought for Today');
-    expect(thoughtSection.textContent).toContain(thought.text);
-    expect(thoughtSection.textContent).toContain(thought.author);
-
-    expect(screen.getByTestId('wotd-archive-nav')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: new RegExp(`Pronounce ${entry.word}`, 'i') })).toBeInTheDocument();
-
-    // Can minimize back down while keeping the word visible
-    fireEvent.click(screen.getByRole('button', { name: 'Minimize Word of the Day' }));
-    expect(card).toHaveClass('is-collapsed');
-    expect(screen.getByRole('heading', { name: entry.word })).toBeVisible();
-
-    // Does not render on Grammar tab
     rerender(
       <SkillDetailView
         state={state}

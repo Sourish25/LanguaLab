@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { getWordOfTheDay } from '../data/wordOfTheDay';
 import {
   fetchDictionaryEntry,
   fetchLetterWords,
@@ -48,7 +49,9 @@ function prefersReducedMotion(): boolean {
 export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
   const [view, setView] = useState<LexiconView>('home');
   const [previousView, setPreviousView] = useState<'home' | 'browse'>('home');
+  const [isViewingWotd, setIsViewingWotd] = useState(false);
   const [activeLetter, setActiveLetter] = useState<string>('A');
+  const todayWotd = useMemo(() => getWordOfTheDay(), []);
   const [letterWords, setLetterWords] = useState<DictionaryBrowseItem[]>(() =>
     getLocalWordsByLetter('A'),
   );
@@ -205,7 +208,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
   }, []);
 
   const openWord = useCallback(
-    (rawWord: string, originEl?: HTMLElement | null) => {
+    (rawWord: string, originEl?: HTMLElement | null, options?: { isWotd?: boolean }) => {
       const clean = rawWord.trim();
       if (!clean) return;
       playSound('select');
@@ -228,6 +231,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
         setEntry(instantLocal);
         setNotFoundState(null);
         setEntryLoading(!instantLocal);
+        setIsViewingWotd(Boolean(options?.isWotd));
         setView('word');
         setSuggestionsOpen(false);
         setSearchOpen(false);
@@ -283,6 +287,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
   const handleBackFromWord = () => {
     playSound('click');
     stopSpeech();
+    setIsViewingWotd(false);
     if (previousView === 'browse') {
       setView('browse');
     } else {
@@ -396,7 +401,23 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
             <span>Home</span>
           </button>
 
-          {view !== 'home' && (
+          {view === 'home' ? (
+            <button
+              type="button"
+              className="lexicon-wotd-pill"
+              data-testid="lexicon-wotd-pill"
+              aria-label={`Word of the Day: ${todayWotd.entry.word}`}
+              onClick={(e) => {
+                const wordEl = e.currentTarget.querySelector(
+                  '.lexicon-wotd-pill-word',
+                ) as HTMLElement | null;
+                openWord(todayWotd.entry.word, wordEl ?? e.currentTarget, { isWotd: true });
+              }}
+            >
+              <span className="lexicon-wotd-pill-label">Word of the Day</span>
+              <span className="lexicon-wotd-pill-word">{todayWotd.entry.word}</span>
+            </button>
+          ) : (
             <div className="lexicon-topbar-right" ref={activeSearchContainerRef}>
               {searchOpen ? (
                 <form className="lexicon-top-search-form" onSubmit={handleSearchSubmit}>
@@ -604,6 +625,11 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
             </button>
 
             <div className="lexicon-word-hero">
+              {isViewingWotd && (
+                <p className="lexicon-wotd-eyebrow" data-testid="lexicon-wotd-eyebrow">
+                  Word of the Day · {todayWotd.dateLabel}
+                </p>
+              )}
               <h1 id="lexicon-word-heading" ref={wordTitleRef} className="lexicon-word-title">
                 {displayTitle}
               </h1>
@@ -748,6 +774,22 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
                       </div>
                     )}
                   </div>
+                )}
+
+                {isViewingWotd && (
+                  <figure
+                    className="lexicon-wotd-thought"
+                    aria-label="A Thought for Today"
+                    data-testid="lexicon-wotd-thought"
+                  >
+                    <span className="lexicon-section-label">A Thought for Today</span>
+                    <blockquote className="lexicon-wotd-quote">
+                      “{todayWotd.thought.text}”
+                    </blockquote>
+                    <figcaption className="lexicon-wotd-author">
+                      <cite>{todayWotd.thought.author}</cite>
+                    </figcaption>
+                  </figure>
                 )}
 
                 <footer className="lexicon-source-footer">

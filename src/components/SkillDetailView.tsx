@@ -11,7 +11,6 @@ import { ArrowLeftIcon, MistakeIcon, SkillIcon } from './Icons';
 import { BROADSHEET_DISPATCHES, type ReadingSectionName } from '../data/readingBroadsheet';
 import { ListeningDictationStudio } from './ListeningDictationStudio';
 import { ReadingBroadsheetHub } from './ReadingBroadsheetHub';
-import { WordOfTheDayCard } from './WordOfTheDayCard';
 
 function formatPaceSeconds(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '--';
@@ -315,8 +314,6 @@ export function SkillDetailView({
           </button>
         </div>
       </div>
-
-      {skill === 'vocabulary' && <WordOfTheDayCard />}
 
       {skill === 'listening' && (
         <ListeningDictationStudio
