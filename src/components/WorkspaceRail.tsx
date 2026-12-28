@@ -1,7 +1,7 @@
 import { playSound } from '../domain/soundFx';
 import type { ThemeMode } from '../domain/theme';
 import type { AppRole } from '../types/domain';
-import { ArrowUpIcon, BellIcon, MoonIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './Icons';
+import { ArrowUpIcon, BellIcon, MoonIcon, PlannerIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './Icons';
 
 export interface WorkspaceRailProps {
   role: AppRole;
@@ -11,6 +11,7 @@ export interface WorkspaceRailProps {
   canScrollTop: boolean;
   onToggleSound: () => void;
   onToggleTheme: (origin?: { x: number; y: number }) => void;
+  onOpenPlanner?: () => void;
   onScrollTop: () => void;
   onQuickAction: () => void;
 }
@@ -23,6 +24,7 @@ export function WorkspaceRail({
   canScrollTop,
   onToggleSound,
   onToggleTheme,
+  onOpenPlanner,
   onScrollTop,
   onQuickAction,
 }: WorkspaceRailProps) {
@@ -66,6 +68,21 @@ export function WorkspaceRail({
             </span>
           </span>
         </button>
+
+        {onOpenPlanner && (
+          <button
+            type="button"
+            className="rail-icon-btn"
+            aria-label="Course Planner"
+            title="Course Planner (Only for Reference)"
+            onClick={() => {
+              playSound('click');
+              onOpenPlanner();
+            }}
+          >
+            <PlannerIcon size={18} />
+          </button>
+        )}
 
         <button
           type="button"

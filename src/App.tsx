@@ -2440,7 +2440,6 @@ export function App() {
         )}
         <SiteCornerControls
           onOpenAbout={openAboutPage}
-          onOpenPlanner={openPlannerPage}
           onOpenSupport={openContactPage}
         />
       </>
@@ -2497,6 +2496,7 @@ export function App() {
           canScrollTop={isScrolled}
           onToggleSound={handleToggleSound}
           onToggleTheme={handleToggleTheme}
+          onOpenPlanner={openPlannerPage}
           onScrollTop={handleScrollToTop}
           onQuickAction={handleQuickAction}
         />
@@ -3157,7 +3157,6 @@ export function App() {
 
       <SiteCornerControls
         onOpenAbout={openAboutPage}
-        onOpenPlanner={openPlannerPage}
         onOpenSupport={openContactPage}
       />
     </div>

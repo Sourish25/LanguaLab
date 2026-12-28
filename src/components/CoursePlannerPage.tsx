@@ -176,17 +176,17 @@ export function CoursePlannerPage({
         {/* Hero summary */}
         <section className="planner-hero" aria-labelledby="planner-heading">
           <span className="status-tag status-tag-passed" style={{ alignSelf: 'flex-start' }}>
-            Only for Reference · 6 Months · 24 Weekly Objectives
+            Only for Reference · 6 Months · 25 Weekly Objectives
           </span>
           <h1 id="planner-heading">CLSL 6-Month Course Planner</h1>
           <p className="planner-hero-sub">
-            All CLSL modules mapped across 6 months (24 weeks) from Foundational to Independent to Proficient.
+            All CLSL modules mapped across 6 months (25 weeks) from Foundational to Independent to Proficient.
             Every Grammar, Vocabulary, Listening, Speaking, Reading, Writing, and Life Skills topic appears with clear weekly goals and checkpoints.
           </p>
           <div className="planner-stats-grid">
             <div className="planner-stat-card">
               <span className="planner-stat-value">6 Months</span>
-              <span className="planner-stat-label">24 weekly milestones</span>
+              <span className="planner-stat-label">25 weekly milestones</span>
             </div>
             <div className="planner-stat-card">
               <span className="planner-stat-value">3 Levels</span>
@@ -295,7 +295,7 @@ export function CoursePlannerPage({
         {visibleWeeksByMonth.length === 0 ? (
           <div className="empty-state-box">
             <h3>No Weeks Match Selected Filters</h3>
-            <p className="muted-copy">Reset Month, Level, or Skill filters to see the full 24-week roadmap.</p>
+            <p className="muted-copy">Reset Month, Level, or Skill filters to see the full 25-week roadmap.</p>
           </div>
         ) : (
           visibleWeeksByMonth.map(({ monthMeta, weeks }) => (
@@ -371,7 +371,7 @@ export function CoursePlannerPage({
               Complete Material Index · Only for Reference
             </span>
             <h2 id="planner-coverage-heading" style={{ margin: 0, fontSize: '1.28rem' }}>
-              Topic &amp; Section Coverage Across All 24 Weeks
+              Topic &amp; Section Coverage Across All 25 Weeks
             </h2>
             <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
               Quick lookup showing which weeks cover every Grammar, Vocabulary, Listening, Speaking, Reading, Writing, and Life Skills section in CLSL.

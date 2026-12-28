@@ -81,7 +81,7 @@ export const PLANNER_MONTHS: readonly PlannerMonthMeta[] = [
     title: 'Month 6: Synthesis & Capstone Readiness',
     level: 'Proficient',
     focus: 'Full-speed multi-accent listening, phonetics mastery, showcase debates, mocks, and error-free revision.',
-    weeksLabel: 'Weeks 21 to 24',
+    weeksLabel: 'Weeks 21 to 25',
   },
 ];
 
@@ -479,6 +479,22 @@ export const PLANNER_WEEKS: readonly PlannerWeek[] = [
     ],
     checkpoint: 'Complete Capstone showcase and review progress summary across all 9 skill areas.',
   },
+  {
+    week: 25,
+    month: 6,
+    level: 'Proficient',
+    title: 'Final Review, Feedback & Next-Step Plan',
+    objective: 'Close out all teacher remarks, confirm zero unresolved mistakes across every skill, and build a lasting self-study rhythm.',
+    hoursEstimate: '5 to 6 hrs',
+    items: [
+      { skill: 'Listening', topic: 'Custom & Proficient Replay Check', detail: 'Revisit 1 teacher audio lesson or Proficient clip without transcript' },
+      { skill: 'Speaking', topic: 'Learn Phonetics & Pronunciation Recap', detail: 'Quick final check on tricky stress, silent letters, and UK/US contrasts' },
+      { skill: 'Writing', topic: 'Feedback Revision Pass', detail: 'Revise your strongest Essay, Report, or Email using teacher comments' },
+      { skill: 'Reading', topic: 'Personal Broadsheet Pick', detail: 'Read 1 Essay or Case Study of choice and summarize 3 key takeaways' },
+      { skill: 'Practice', topic: 'Final Zero-Mistake Sweep', detail: 'Confirm Mistakes cleared, review Leaderboard & Correctness Prizing, and set post-course goals' },
+    ],
+    checkpoint: 'Finish Week 25 reflection checklist and archive your completed 25-week study plan.',
+  },
 ];
 
 export const PLANNER_COVERAGE_MATRIX: readonly PlannerCoverageRow[] = [
@@ -512,14 +528,14 @@ export const PLANNER_COVERAGE_MATRIX: readonly PlannerCoverageRow[] = [
       { name: 'Conversations', weeks: 'W2, W6, W10, W21' },
       { name: 'Sounds & Minimal Pairs', weeks: 'W3, W7, W14' },
       { name: 'News & Global Briefs', weeks: 'W11, W15, W17, W21' },
-      { name: 'Academic & Lectures', weeks: 'W13, W18, W19, W24' },
+      { name: 'Academic & Lectures', weeks: 'W13, W18, W19, W24, W25' },
       { name: 'Video MCQ Lessons', weeks: 'W4, W12, W20' },
     ],
   },
   {
     skill: 'Speaking',
     sections: [
-      { name: 'Learn Phonetics', weeks: 'W1, W6, W11, W21' },
+      { name: 'Learn Phonetics', weeks: 'W1, W6, W11, W21, W25' },
       { name: 'Speaking Practice & Tiles', weeks: 'W2, W8, W16' },
       { name: 'Dialogues', weeks: 'W3, W22' },
       { name: 'Monologue', weeks: 'W5, W24' },
@@ -534,7 +550,7 @@ export const PLANNER_COVERAGE_MATRIX: readonly PlannerCoverageRow[] = [
       { name: 'General Paragraphs', weeks: 'W1, W5' },
       { name: 'News-Based Paragraphs', weeks: 'W7, W11, W16, W22' },
       { name: 'Case Study', weeks: 'W9, W16, W19, W24' },
-      { name: 'Essay', weeks: 'W13, W17, W24' },
+      { name: 'Essay', weeks: 'W13, W17, W24, W25' },
     ],
   },
   {
@@ -545,7 +561,7 @@ export const PLANNER_COVERAGE_MATRIX: readonly PlannerCoverageRow[] = [
       { name: 'Application Writing', weeks: 'W12, W22' },
       { name: 'Article Writing', weeks: 'W14, W21' },
       { name: 'Report Writing', weeks: 'W18, W22' },
-      { name: 'Essay Writing', weeks: 'W20, W24' },
+      { name: 'Essay Writing', weeks: 'W20, W24, W25' },
     ],
   },
   {

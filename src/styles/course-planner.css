@@ -316,19 +316,6 @@
   white-space: nowrap;
 }
 
-/* Corner left pill group for About Us + Course Planner */
-.site-corner-left-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.site-corner-planner:hover {
-  border-color: var(--accent-lime);
-  color: var(--accent-lime-text);
-}
-
 @media (max-width: 640px) {
   .planner-page-main {
     padding: 18px 12px 72px;
@@ -341,22 +328,5 @@
   .planner-month-section,
   .planner-coverage-card {
     padding: 14px;
-  }
-
-  .site-corner-left-group {
-    gap: 6px;
-  }
-}
-
-@media (max-width: 480px) {
-  .site-corner-layer {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .site-corner-btn {
-    padding: 0 10px;
-    font-size: 0.74rem;
-    min-block-size: 38px;
   }
 }
