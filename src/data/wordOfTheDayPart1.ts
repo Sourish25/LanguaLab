@@ -10,6 +10,10 @@ export interface WordOfTheDayEntry {
   syllableCount: number;
   example: string;
   sentences?: string[];
+  usageExamples?: Array<{
+    context: 'Academic' | 'News' | 'Workplace' | 'Everyday';
+    sentence: string;
+  }>;
   application?: string;
 }
 

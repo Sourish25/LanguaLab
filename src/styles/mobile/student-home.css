@@ -485,12 +485,34 @@
 
   .wotd-top-row {
     gap: 10px;
-    align-items: center;
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .wotd-eyebrow {
     gap: 6px 8px;
     min-width: 0;
+  }
+
+  .wotd-top-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .wotd-archive-nav {
+    flex: 1 1 210px;
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  .wotd-nav-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    min-block-size: 44px;
+    padding: 0 8px;
+    font-size: 0.74rem;
   }
 
   .wotd-date {
@@ -500,7 +522,8 @@
   .wotd-pronounce-btn {
     min-block-size: 44px;
     padding: 0 14px;
-    flex-shrink: 0;
+    flex: 1 1 132px;
+    justify-content: center;
     background: #101010;
     border-color: #b8f25a;
     color: #b8f25a;
@@ -569,6 +592,24 @@
     font-size: 0.88rem;
     line-height: 1.45;
     overflow-wrap: break-word;
+  }
+
+  .wotd-usage-item {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .wotd-context-tag {
+    min-inline-size: 0;
+    margin-top: 0;
+  }
+
+  .wotd-thought-block {
+    padding: 12px;
+  }
+
+  .wotd-thought-quote {
+    font-size: 0.9rem;
   }
 
   .wotd-rel-grid {

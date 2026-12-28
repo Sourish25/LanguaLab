@@ -8543,11 +8543,8 @@ dialog.modal-dialog.profile-dialog:not([open]) {
 .wotd-card {
   padding: 24px 26px;
   border-radius: var(--radius-card);
-  border: 1px solid rgba(184, 242, 90, 0.32);
-  background:
-    radial-gradient(circle at 0% 0%, rgba(184, 242, 90, 0.1), transparent 52%),
-    radial-gradient(circle at 100% 100%, rgba(255, 138, 30, 0.07), transparent 48%),
-    rgba(16, 18, 16, 0.95);
+  border: 1px solid rgba(184, 242, 90, 0.34);
+  background: #141414;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -8559,6 +8556,8 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .wotd-eyebrow {
@@ -8566,6 +8565,61 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+.wotd-archive-badge {
+  border: 1px solid rgba(255, 138, 30, 0.48);
+  background: rgba(255, 138, 30, 0.14);
+  color: #ffb870;
+}
+
+.wotd-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wotd-archive-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #101010;
+}
+
+.wotd-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 32px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.wotd-nav-btn:hover:not(:disabled) {
+  border-color: rgba(184, 242, 90, 0.36);
+  background: #1a1f14;
+  color: #b8f25a;
+}
+
+.wotd-nav-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.wotd-nav-today {
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0;
+  color: var(--accent-lime-text);
 }
 
 .wotd-date {
@@ -8586,11 +8640,12 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   align-items: center;
   gap: 7px;
   border-color: rgba(184, 242, 90, 0.4);
+  background: #101010;
   color: var(--accent-lime-text);
 }
 
 .wotd-pronounce-btn.is-speaking {
-  background: rgba(184, 242, 90, 0.18);
+  background: #1d2610;
   border-color: var(--accent-lime);
 }
 
@@ -8638,7 +8693,7 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   padding: 11px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
-  background: rgba(10, 12, 10, 0.65);
+  background: #101010;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -8677,7 +8732,11 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   padding: 14px 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
-  background: rgba(12, 14, 12, 0.55);
+  background: #101010;
+}
+
+.wotd-card .wotd-meaning-block.is-definition {
+  border-left: 3px solid #b8f25a;
 }
 
 .wotd-meaning {
@@ -8688,11 +8747,78 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   font-weight: 500;
 }
 
+.wotd-application-text {
+  font-size: 0.92rem;
+  line-height: 1.52;
+}
+
+.wotd-try-it {
+  font-size: 0.84rem;
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+
+.wotd-usage-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.wotd-usage-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+}
+
+.wotd-context-tag {
+  flex-shrink: 0;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-control);
+  background: #191919;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  min-inline-size: 82px;
+  text-align: center;
+}
+
+.wotd-context-tag.is-everyday {
+  border-color: rgba(184, 242, 90, 0.36);
+  background: #18210d;
+  color: #b8f25a;
+}
+
+.wotd-context-tag.is-academic {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: #1b1b1b;
+  color: #f3f4ef;
+}
+
+.wotd-context-tag.is-news,
+.wotd-context-tag.is-workplace {
+  border-color: rgba(255, 138, 30, 0.4);
+  background: #23160a;
+  color: #ffb870;
+}
+
 .wotd-example {
   margin: 0;
   font-size: 0.92rem;
   font-style: italic;
   color: var(--text-muted);
+}
+
+.wotd-usage-item .wotd-example {
+  color: var(--text-primary);
+  font-style: normal;
 }
 
 .wotd-rel-grid {
@@ -8731,6 +8857,38 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   border-color: rgba(255, 138, 30, 0.38);
   background: rgba(255, 138, 30, 0.09);
   color: #ffb870;
+}
+
+.wotd-thought-block {
+  margin: 2px 0 0;
+  padding: 14px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 3px solid #ff8a1e;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: #101010;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wotd-thought-quote {
+  margin: 0;
+  font-size: 0.94rem;
+  font-style: italic;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.wotd-thought-author {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffb870;
+}
+
+.wotd-thought-author cite {
+  font-style: normal;
 }
 
 @media (max-width: 820px) {

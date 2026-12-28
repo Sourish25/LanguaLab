@@ -444,10 +444,43 @@
   border-color: rgba(59, 102, 0, 0.28);
 }
 
+:root[data-theme='light'] .wotd-top-row {
+  border-bottom-color: var(--border-subtle);
+}
+
+:root[data-theme='light'] .wotd-archive-badge {
+  border-color: rgba(181, 74, 0, 0.35);
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .wotd-archive-nav {
+  border-color: var(--border-control);
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .wotd-nav-btn {
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .wotd-nav-btn:hover:not(:disabled) {
+  border-color: rgba(59, 102, 0, 0.35);
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .wotd-nav-today {
+  border-left-color: var(--border-subtle);
+  border-right-color: var(--border-subtle);
+  color: var(--accent-lime-text);
+}
+
 :root[data-theme='light'] .wotd-date,
 :root[data-theme='light'] .wotd-word,
 :root[data-theme='light'] .wotd-meta-chip strong,
-:root[data-theme='light'] .wotd-meaning {
+:root[data-theme='light'] .wotd-meaning,
+:root[data-theme='light'] .wotd-usage-item .wotd-example,
+:root[data-theme='light'] .wotd-thought-quote {
   color: var(--text-primary);
 }
 
@@ -483,6 +516,35 @@
   background: var(--bg-card-hover);
 }
 
+:root[data-theme='light'] .wotd-card .wotd-meaning-block.is-definition {
+  border-left-color: #3B6600;
+}
+
+:root[data-theme='light'] .wotd-context-tag {
+  border-color: var(--border-control);
+  background: #E8EBE3;
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .wotd-context-tag.is-everyday {
+  border-color: rgba(59, 102, 0, 0.35);
+  background: #EBF8D3;
+  color: #3B6600;
+}
+
+:root[data-theme='light'] .wotd-context-tag.is-academic {
+  border-color: rgba(17, 20, 14, 0.18);
+  background: #FFFFFF;
+  color: #11140E;
+}
+
+:root[data-theme='light'] .wotd-context-tag.is-news,
+:root[data-theme='light'] .wotd-context-tag.is-workplace {
+  border-color: rgba(181, 74, 0, 0.36);
+  background: #FFF0E2;
+  color: #B54A00;
+}
+
 :root[data-theme='light'] .wotd-ipa {
   color: var(--accent-lime-text) !important;
 }
@@ -501,6 +563,16 @@
   border-color: rgba(181, 74, 0, 0.35);
   background: var(--accent-orange-soft);
   color: var(--accent-orange-text);
+}
+
+:root[data-theme='light'] .wotd-thought-block {
+  border-top-color: var(--border-subtle);
+  border-left-color: #B54A00;
+  background: var(--bg-card-hover);
+}
+
+:root[data-theme='light'] .wotd-thought-author {
+  color: #B54A00;
 }
 
 :root[data-theme='light'] .syllable-stressed {

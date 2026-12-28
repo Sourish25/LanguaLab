@@ -267,6 +267,24 @@
     box-shadow: none;
   }
 
+  :root[data-theme='light'] .wotd-archive-nav {
+    background: #F3F4EF;
+    border-color: rgba(17, 20, 14, 0.14);
+  }
+
+  :root[data-theme='light'] .wotd-nav-btn {
+    color: #11140E;
+  }
+
+  :root[data-theme='light'] .wotd-nav-today {
+    color: #3B6600;
+  }
+
+  :root[data-theme='light'] .wotd-thought-block {
+    background: #F3F4EF;
+    border-left-color: #B54A00;
+  }
+
   :root[data-theme='light'] .wotd-pronounce-btn {
     background: #F3F4EF;
     border-color: #4C7F00;
