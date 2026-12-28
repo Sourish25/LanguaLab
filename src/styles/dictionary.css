@@ -590,6 +590,107 @@
   color: var(--text-muted);
 }
 
+.lexicon-letter-heading-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px 18px;
+}
+
+.lexicon-prefix-toggle {
+  min-block-size: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.lexicon-prefix-toggle:hover,
+.lexicon-prefix-toggle.is-active {
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .lexicon-prefix-toggle:hover,
+:root[data-theme='light'] .lexicon-prefix-toggle.is-active {
+  border-color: #3B6600;
+  color: #2E5200;
+}
+
+.lexicon-prefix-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--lexicon-rule);
+}
+
+.lexicon-prefix-btn {
+  min-block-size: 32px;
+  min-inline-size: 42px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--lexicon-rule-strong);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 130ms ease, background-color 130ms ease, color 130ms ease;
+}
+
+.lexicon-prefix-btn:hover {
+  border-color: var(--accent-lime);
+  color: var(--text-primary);
+}
+
+.lexicon-prefix-btn.is-active {
+  border-color: var(--accent-lime);
+  background: var(--accent-lime);
+  color: #0b0e08;
+}
+
+:root[data-theme='light'] .lexicon-prefix-btn.is-active {
+  border-color: #3B6600;
+}
+
+.lexicon-load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 28px 0 12px;
+}
+
+.lexicon-load-more-btn {
+  min-block-size: 42px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.lexicon-load-more-btn:hover {
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text);
+}
+
+:root[data-theme='light'] .lexicon-load-more-btn:hover {
+  border-color: #3B6600;
+  color: #2E5200;
+}
+
 .lexicon-index-list {
   list-style: none;
   margin: 0;
@@ -932,9 +1033,56 @@
 
 .lexicon-source-footer {
   padding-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   color: var(--text-muted);
+}
+
+.lexicon-not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.lexicon-cambridge-link {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-control);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.lexicon-cambridge-link:hover {
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text);
+}
+
+.lexicon-cambridge-link:focus-visible {
+  outline: 2px solid var(--accent-lime);
+  outline-offset: 2px;
+}
+
+:root[data-theme='light'] .lexicon-cambridge-link:hover {
+  border-color: #3B6600;
+  color: #2E5200;
+}
+
+:root[data-theme='light'] .lexicon-cambridge-link:focus-visible {
+  outline-color: #3B6600;
 }
 
 /* View Transition when opening/closing The Lexicon from the rail book icon */

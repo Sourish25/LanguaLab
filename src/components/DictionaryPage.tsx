@@ -4,10 +4,12 @@ import { getWordOfTheDay } from '../data/wordOfTheDay';
 import {
   fetchDictionaryEntry,
   fetchLetterWords,
+  getCambridgeDictionaryUrl,
   getLocalDictionaryEntry,
   getLocalDictionaryLetters,
   getLocalSuggestions,
   getLocalWordsByLetter,
+  getTwoLetterPrefixes,
   playWordPronunciation,
   searchDictionarySuggestions,
   type DictionaryBrowseItem,
@@ -37,6 +39,7 @@ interface WordMorphOrigin {
 
 const LETTERS = getLocalDictionaryLetters();
 const QUICK_TRY_WORDS = ['Ephemeral', 'Lucid', 'Resilient'];
+const BROWSE_PAGE_SIZE = 100;
 
 function prefersReducedMotion(): boolean {
   return (
@@ -51,6 +54,9 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
   const [previousView, setPreviousView] = useState<'home' | 'browse'>('home');
   const [isViewingWotd, setIsViewingWotd] = useState(false);
   const [activeLetter, setActiveLetter] = useState<string>('A');
+  const [activePrefix, setActivePrefix] = useState<string>('');
+  const [prefixOpen, setPrefixOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(BROWSE_PAGE_SIZE);
   const todayWotd = useMemo(() => getWordOfTheDay(), []);
   const [letterWords, setLetterWords] = useState<DictionaryBrowseItem[]>(() =>
     getLocalWordsByLetter('A'),
@@ -112,14 +118,17 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
-  // Load merged local + public A-Z entries when browsing a letter.
+  const browseKey = activePrefix || activeLetter;
+
+  // Load merged local + public A-Z (or 2-letter prefix) entries when browsing.
   useEffect(() => {
     if (view !== 'browse') return undefined;
-    const localImmediate = getLocalWordsByLetter(activeLetter);
+    const localImmediate = getLocalWordsByLetter(browseKey);
     setLetterWords(localImmediate);
+    setVisibleLimit(BROWSE_PAGE_SIZE);
     setLetterLoading(true);
     const controller = new AbortController();
-    fetchLetterWords(activeLetter, controller.signal)
+    fetchLetterWords(browseKey, controller.signal)
       .then((items) => {
         if (!controller.signal.aborted) {
           setLetterWords(items);
@@ -132,7 +141,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
         }
       });
     return () => controller.abort();
-  }, [view, activeLetter]);
+  }, [view, browseKey]);
 
   // Debounced live autocomplete suggestions.
   useEffect(() => {
@@ -343,10 +352,21 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
   };
 
   const displayTitle = entry?.word ?? selectedWord;
-  const wordCountLabel = useMemo(
-    () => `${letterWords.length} ${letterWords.length === 1 ? 'word' : 'words'}`,
-    [letterWords.length],
+  const twoLetterPrefixes = useMemo(
+    () => getTwoLetterPrefixes(activeLetter),
+    [activeLetter],
   );
+  const visibleLetterWords = useMemo(
+    () => letterWords.slice(0, visibleLimit),
+    [letterWords, visibleLimit],
+  );
+  const remainingWords = Math.max(0, letterWords.length - visibleLetterWords.length);
+  const wordCountLabel = useMemo(() => {
+    if (letterWords.length > visibleLetterWords.length) {
+      return `Showing ${visibleLetterWords.length} of ${letterWords.length} words`;
+    }
+    return `${letterWords.length} ${letterWords.length === 1 ? 'word' : 'words'}`;
+  }, [letterWords.length, visibleLetterWords.length]);
 
   const renderSuggestions = (isTopBar: boolean) => {
     if (!suggestionsOpen || !query.trim() || suggestions.length === 0) return null;
@@ -565,6 +585,8 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
                   onClick={() => {
                     playSound('click');
                     setActiveLetter(letter);
+                    setActivePrefix('');
+                    setVisibleLimit(BROWSE_PAGE_SIZE);
                     setLetterWords(getLocalWordsByLetter(letter));
                   }}
                 >
@@ -574,41 +596,110 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
             </nav>
 
             <div className="lexicon-letter-header">
-              <h1 id="lexicon-letter-heading" className="lexicon-letter-title">
-                {activeLetter}
-              </h1>
+              <div className="lexicon-letter-heading-group">
+                <h1 id="lexicon-letter-heading" className="lexicon-letter-title">
+                  {activePrefix || activeLetter}
+                </h1>
+                <button
+                  type="button"
+                  className={`lexicon-prefix-toggle${prefixOpen || activePrefix ? ' is-active' : ''}`}
+                  aria-expanded={prefixOpen}
+                  onClick={() => {
+                    playSound('click');
+                    setPrefixOpen((prev) => !prev);
+                  }}
+                >
+                  {activePrefix ? `Prefix: ${activePrefix}` : 'More prefixes'}
+                </button>
+              </div>
               <span className="lexicon-letter-count">
-                {letterLoading ? 'Loading more words...' : wordCountLabel}
+                {letterLoading ? 'Loading words...' : wordCountLabel}
               </span>
             </div>
 
-            {letterWords.length === 0 ? (
-              <p className="lexicon-empty">
-                No entries loaded for {activeLetter} yet. Try searching above or choosing another letter.
-              </p>
-            ) : (
-              <ul className="lexicon-index-list" aria-label={`Words starting with ${activeLetter}`}>
-                {letterWords.map((item) => (
-                  <li key={item.word} className="lexicon-index-item">
+            {prefixOpen && (
+              <div className="lexicon-prefix-grid" role="group" aria-label={`Filter ${activeLetter} by starting letters`}>
+                <button
+                  type="button"
+                  className={`lexicon-prefix-btn${!activePrefix ? ' is-active' : ''}`}
+                  aria-pressed={!activePrefix}
+                  onClick={() => {
+                    playSound('click');
+                    setActivePrefix('');
+                    setVisibleLimit(BROWSE_PAGE_SIZE);
+                    setLetterWords(getLocalWordsByLetter(activeLetter));
+                  }}
+                >
+                  All {activeLetter}
+                </button>
+                {twoLetterPrefixes.map((prefix) => {
+                  const selected = activePrefix === prefix;
+                  return (
                     <button
+                      key={prefix}
                       type="button"
-                      className="lexicon-index-btn"
-                      onClick={(e) => {
-                        const titleEl = e.currentTarget.querySelector(
-                          '.lexicon-index-word',
-                        ) as HTMLElement | null;
-                        openWord(item.word, titleEl ?? e.currentTarget);
+                      className={`lexicon-prefix-btn${selected ? ' is-active' : ''}`}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        playSound('click');
+                        setActivePrefix(prefix);
+                        setVisibleLimit(BROWSE_PAGE_SIZE);
+                        setLetterWords(getLocalWordsByLetter(prefix));
                       }}
                     >
-                      <span className="lexicon-index-head">
-                        <span className="lexicon-index-word">{item.word}</span>
-                        <span className="lexicon-index-pos">{item.partOfSpeech}</span>
-                      </span>
-                      <span className="lexicon-index-gloss">{item.gloss}</span>
+                      {prefix}
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  );
+                })}
+              </div>
+            )}
+
+            {letterWords.length === 0 ? (
+              <p className="lexicon-empty">
+                {letterLoading
+                  ? `Loading words starting with ${activePrefix || activeLetter}...`
+                  : `No entries loaded for ${activePrefix || activeLetter} yet. Try searching above or choosing another prefix.`}
+              </p>
+            ) : (
+              <>
+                <ul className="lexicon-index-list" aria-label={`Words starting with ${activePrefix || activeLetter}`}>
+                  {visibleLetterWords.map((item) => (
+                    <li key={item.word} className="lexicon-index-item">
+                      <button
+                        type="button"
+                        className="lexicon-index-btn"
+                        onClick={(e) => {
+                          const titleEl = e.currentTarget.querySelector(
+                            '.lexicon-index-word',
+                          ) as HTMLElement | null;
+                          openWord(item.word, titleEl ?? e.currentTarget);
+                        }}
+                      >
+                        <span className="lexicon-index-head">
+                          <span className="lexicon-index-word">{item.word}</span>
+                          <span className="lexicon-index-pos">{item.partOfSpeech}</span>
+                        </span>
+                        <span className="lexicon-index-gloss">{item.gloss}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                {remainingWords > 0 && (
+                  <div className="lexicon-load-more-wrap">
+                    <button
+                      type="button"
+                      className="lexicon-load-more-btn"
+                      onClick={() => {
+                        playSound('click');
+                        setVisibleLimit((prev) => prev + BROWSE_PAGE_SIZE);
+                      }}
+                    >
+                      Load more words ({remainingWords} left)
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}
@@ -621,7 +712,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
               onClick={handleBackFromWord}
             >
               <ArrowLeftIcon size={14} />
-              <span>{previousView === 'browse' ? `Back to ${activeLetter}` : 'Back to The Lexicon'}</span>
+              <span>{previousView === 'browse' ? `Back to ${activePrefix || activeLetter}` : 'Back to The Lexicon'}</span>
             </button>
 
             <div className="lexicon-word-hero">
@@ -704,13 +795,23 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
                     </div>
                   </div>
                 )}
-                <button
-                  type="button"
-                  className="lexicon-open-btn is-secondary"
-                  onClick={() => handleOpenBrowse(notFoundState.word.charAt(0) || 'A')}
-                >
-                  Open Dictionary
-                </button>
+                <div className="lexicon-not-found-actions">
+                  <button
+                    type="button"
+                    className="lexicon-open-btn is-secondary"
+                    onClick={() => handleOpenBrowse(notFoundState.word.charAt(0) || 'A')}
+                  >
+                    Open Dictionary
+                  </button>
+                  <a
+                    href={getCambridgeDictionaryUrl(notFoundState.word)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lexicon-cambridge-link"
+                  >
+                    Open in Cambridge →
+                  </a>
+                </div>
               </div>
             )}
 
@@ -793,11 +894,21 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
                 )}
 
                 <footer className="lexicon-source-footer">
-                  {entry.source === 'bank'
-                    ? 'Entry from CLSL Word Bank'
-                    : entry.source === 'merged'
-                      ? 'Definitions via Free Dictionary API (Wiktionary) and CLSL Word Bank'
-                      : 'Definitions via Free Dictionary API (Wiktionary)'}
+                  <span>
+                    {entry.source === 'bank'
+                      ? 'Entry from CLSL Word Bank'
+                      : entry.source === 'merged'
+                        ? 'Definitions via Free Dictionary API (Wiktionary) and CLSL Word Bank'
+                        : 'Definitions via Free Dictionary API (Wiktionary)'}
+                  </span>
+                  <a
+                    href={getCambridgeDictionaryUrl(entry.word)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lexicon-cambridge-link"
+                  >
+                    Open in Cambridge →
+                  </a>
                 </footer>
               </div>
             )}

@@ -50,6 +50,18 @@ const MAX_CACHED_ENTRIES = 80;
 const REQUEST_TIMEOUT_MS = 6000;
 const CLEAN_WORD_RE = /^[a-z]{2,24}$/i;
 const VALID_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const BROWSE_FETCH_MAX = 1000;
+
+export function getCambridgeDictionaryUrl(word: string): string {
+  const slug = word.trim().toLowerCase().replace(/\s+/g, '-');
+  return `https://dictionary.cambridge.org/dictionary/english/${encodeURIComponent(slug)}`;
+}
+
+export function getTwoLetterPrefixes(letter: string): string[] {
+  const head = letter.trim().charAt(0).toUpperCase();
+  if (!head || !/^[A-Z]$/.test(head)) return [];
+  return VALID_LETTERS.map((second) => `${head}${second.toLowerCase()}`);
+}
 
 const IS_TEST_ENV =
   typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
@@ -397,9 +409,14 @@ export function getLocalDictionaryLetters(): readonly string[] {
   return VALID_LETTERS;
 }
 
-export function getLocalWordsByLetter(letter: string): DictionaryBrowseItem[] {
-  const key = letter.trim().charAt(0).toUpperCase();
-  return [...(LOCAL_BY_LETTER.get(key) ?? [])];
+export function getLocalWordsByLetter(letterOrPrefix: string): DictionaryBrowseItem[] {
+  const trimmed = letterOrPrefix.trim();
+  if (!trimmed) return [];
+  const head = trimmed.charAt(0).toUpperCase();
+  const bucket = LOCAL_BY_LETTER.get(head) ?? [];
+  if (trimmed.length === 1) return [...bucket];
+  const normPrefix = trimmed.toLowerCase();
+  return bucket.filter((item) => item.word.toLowerCase().startsWith(normPrefix));
 }
 
 export function getLocalDictionaryEntry(word: string): DictionaryEntry | null {
@@ -444,10 +461,15 @@ function getLocalSpellingSuggestions(word: string, limit = 5): string[] {
 }
 
 export async function fetchLetterWords(
-  letter: string,
+  letterOrPrefix: string,
   signal?: AbortSignal,
 ): Promise<DictionaryBrowseItem[]> {
-  const key = letter.trim().charAt(0).toUpperCase();
+  const raw = letterOrPrefix.trim();
+  if (!raw) return [];
+  const key =
+    raw.length === 1
+      ? raw.toUpperCase()
+      : `${raw.charAt(0).toUpperCase()}${raw.slice(1).toLowerCase()}`;
   const cached = letterCache.get(key);
   if (cached) return cached;
 
@@ -458,7 +480,7 @@ export async function fetchLetterWords(
 
   try {
     const data = await fetchJsonWithTimeout<Array<{ word?: string; defs?: string[] }>>(
-      `${DATAMUSE_API_BASE}?sp=${encodeURIComponent(key.toLowerCase())}*&md=dp&max=80`,
+      `${DATAMUSE_API_BASE}?sp=${encodeURIComponent(key.toLowerCase())}*&md=dp&max=${BROWSE_FETCH_MAX}`,
       signal,
     );
     const mergedMap = new Map<string, DictionaryBrowseItem>();
@@ -504,7 +526,7 @@ export async function searchDictionarySuggestions(
 
   try {
     const data = await fetchJsonWithTimeout<Array<{ word?: string; defs?: string[] }>>(
-      `${DATAMUSE_API_BASE}?sp=${encodeURIComponent(q)}*&md=dp&max=10`,
+      `${DATAMUSE_API_BASE}?sp=${encodeURIComponent(q)}*&md=dp&max=14`,
       signal,
     );
     const seen = new Set<string>(localMatches.map((m) => m.word.toLowerCase()));
@@ -522,7 +544,7 @@ export async function searchDictionarySuggestions(
         gloss: parsed.gloss,
         source: 'public',
       });
-      if (combined.length >= 8) break;
+      if (combined.length >= 10) break;
     }
     suggestionCache.set(q, combined);
     return combined;

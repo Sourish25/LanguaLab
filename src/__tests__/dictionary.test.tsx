@@ -6,9 +6,11 @@ import { DictionaryPage } from '../components/DictionaryPage';
 import { getWordOfTheDay } from '../data/wordOfTheDay';
 import { DEMO_STUDENT_ID, DEMO_STUDENT_PASSWORD } from '../domain/accessIds';
 import {
+  getCambridgeDictionaryUrl,
   getLocalDictionaryEntry,
   getLocalSuggestions,
   getLocalWordsByLetter,
+  getTwoLetterPrefixes,
 } from '../domain/dictionary';
 
 async function signInAsStudent(user: ReturnType<typeof userEvent.setup>) {
@@ -131,5 +133,35 @@ describe('The Lexicon (Dictionary Page)', () => {
     expect(local?.meanings[0].partOfSpeech).toBe('adjective');
     expect(local?.synonyms[0]).not.toBe('ephemeron');
     expect(local?.synonyms.some((s) => s.includes('_'))).toBe(false);
+  });
+
+  it('supports 2-letter prefix drilling and renders a Cambridge Dictionary link on word pages', async () => {
+    const user = userEvent.setup({ delay: null });
+    expect(getTwoLetterPrefixes('E')).toContain('Ep');
+    expect(getLocalWordsByLetter('Ep').every((w) => w.word.toLowerCase().startsWith('ep'))).toBe(true);
+    expect(getCambridgeDictionaryUrl('Ephemeral')).toBe(
+      'https://dictionary.cambridge.org/dictionary/english/ephemeral',
+    );
+
+    render(<DictionaryPage onGoHome={() => {}} />);
+    await user.click(screen.getByRole('button', { name: /^Open Dictionary$/i }));
+    await user.click(screen.getByRole('button', { name: 'E' }));
+    await user.click(screen.getByRole('button', { name: /More prefixes/i }));
+    await user.click(screen.getByRole('button', { name: 'Ep' }));
+    expect(screen.getByRole('heading', { name: 'Ep' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Ephemeral/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: 'Ephemeral' })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Back to Ep/i)).toBeInTheDocument();
+
+    const cambridgeLink = screen.getByRole('link', { name: /Open in Cambridge/i });
+    expect(cambridgeLink).toHaveAttribute(
+      'href',
+      'https://dictionary.cambridge.org/dictionary/english/ephemeral',
+    );
+    expect(cambridgeLink).toHaveAttribute('target', '_blank');
+    expect(cambridgeLink).toHaveAttribute('rel', 'noopener noreferrer');
   });
 });
