@@ -164,12 +164,15 @@ export function ListeningDictationStudio({
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const recRef = useRef<SpeechRecLike | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
   const shadowStartRef = useRef<number>(Date.now());
   const playbackRunIdRef = useRef(0);
   const pauseTimerRef = useRef<number | null>(null);
   const tickTimerRef = useRef<number | null>(null);
   const activeTurnIdxRef = useRef(0);
   const playbackStatusRef = useRef<PlaybackStatus>('idle');
+  const [studioDurationSec, setStudioDurationSec] = useState<number>(0);
+  const [audioErrorUrl, setAudioErrorUrl] = useState<string | null>(null);
 
   useEffect(() => {
     playbackStatusRef.current = playbackStatus;
@@ -211,11 +214,19 @@ export function ListeningDictationStudio({
 
   const effectiveAccent: DictationAccent = useMemo(() => {
     if (accentOverride) return accentOverride;
+    if (activeLesson?.audioAccent) return activeLesson.audioAccent;
     if (activeLesson) {
       return resolveLessonDefaultAccent(activeLesson.voiceProfileId, prefs.accent, activeLesson.id);
     }
     return prefs.accent;
   }, [accentOverride, activeLesson, prefs.accent]);
+
+  const useStudioAudioFile = useMemo(() => {
+    if (!activeLesson?.audioUrl) return false;
+    if (audioErrorUrl === activeLesson.audioUrl) return false;
+    if (!activeLesson.audioAccent) return true;
+    return effectiveAccent === activeLesson.audioAccent;
+  }, [activeLesson, audioErrorUrl, effectiveAccent]);
 
   const activeVoiceProfile = useMemo(
     () => getVoiceProfileMeta(activeLesson?.voiceProfileId),
@@ -273,6 +284,10 @@ export function ListeningDictationStudio({
 
   const activeVoiceSummary = useMemo(() => {
     if (!activeLesson) return 'Natural Voice';
+    if (useStudioAudioFile) {
+      const cast = activeLesson.audioVoices?.join(' & ');
+      return cast ? `Studio Neural MP3 · ${cast}` : 'Studio Neural MP3';
+    }
     const uniqueNames = new Set<string>();
     speakerVoiceMap.forEach((assignment) => {
       if (assignment.voice?.name) uniqueNames.add(assignment.voice.name);
@@ -287,7 +302,7 @@ export function ListeningDictationStudio({
       return speakerCount > 1 ? `${profileLabel}${first} (multi-pitch dialogue)` : `${profileLabel}${first}`;
     }
     return speakerCount > 1 ? `${profileLabel}${speakerCount} speakers` : `${profileLabel}Continuous natural pacing`;
-  }, [activeLesson, activeVoiceProfile, speakerVoiceMap]);
+  }, [activeLesson, activeVoiceProfile, speakerVoiceMap, useStudioAudioFile]);
 
   const clearTimers = useCallback(() => {
     if (pauseTimerRef.current !== null) {
@@ -303,6 +318,14 @@ export function ListeningDictationStudio({
   const stopAudio = useCallback(() => {
     playbackRunIdRef.current += 1;
     clearTimers();
+    if (audioElRef.current) {
+      try {
+        audioElRef.current.pause();
+        audioElRef.current.currentTime = 0;
+      } catch {
+        // Ignore media reset errors.
+      }
+    }
     try {
       window.speechSynthesis?.cancel();
     } catch {
@@ -344,9 +367,57 @@ export function ListeningDictationStudio({
     [],
   );
 
+  useEffect(() => {
+    if (audioElRef.current) {
+      audioElRef.current.playbackRate = prefs.speed;
+      if ('preservesPitch' in audioElRef.current) {
+        audioElRef.current.preservesPitch = true;
+      }
+    }
+  }, [prefs.speed, activeLesson?.id]);
+
   const playFullAudio = useCallback(
-    (opts?: { startIndex?: number; accent?: DictationAccent; speed?: DictationSpeed }) => {
+    (opts?: { startIndex?: number; accent?: DictationAccent; speed?: DictationSpeed; restartFile?: boolean }) => {
       if (!activeLesson || activeLesson.sentences.length === 0) return;
+
+      const useAccent = opts?.accent ?? effectiveAccent;
+      const useSpeed = opts?.speed ?? prefs.speed;
+      const shouldUseFile =
+        Boolean(activeLesson.audioUrl) &&
+        audioErrorUrl !== activeLesson.audioUrl &&
+        (!activeLesson.audioAccent || useAccent === activeLesson.audioAccent);
+
+      if (shouldUseFile && audioElRef.current) {
+        playbackRunIdRef.current += 1;
+        clearTimers();
+        try {
+          window.speechSynthesis?.cancel();
+        } catch {
+          // Ignore synthesis cancel errors.
+        }
+        const el = audioElRef.current;
+        el.playbackRate = useSpeed;
+        if ('preservesPitch' in el) el.preservesPitch = true;
+        if (opts?.restartFile) {
+          try {
+            el.currentTime = 0;
+          } catch {
+            // Ignore seek errors before metadata loads.
+          }
+          setElapsedSec(0);
+        }
+        setSpeechNotice(null);
+        setPlaybackStatus('playing');
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            setPlaybackStatus('idle');
+            setSpeechNotice('Click Play Full Audio to start studio playback in this browser.');
+          });
+        }
+        return;
+      }
+
       if (
         typeof window === 'undefined' ||
         !('speechSynthesis' in window) ||
@@ -358,8 +429,6 @@ export function ListeningDictationStudio({
         return;
       }
 
-      const useAccent = opts?.accent ?? effectiveAccent;
-      const useSpeed = opts?.speed ?? prefs.speed;
       const startIndex = Math.max(0, Math.min(activeLesson.sentences.length - 1, opts?.startIndex ?? 0));
 
       const voicesNow = availableVoices.length > 0 ? availableVoices : getBrowserVoices();
@@ -461,17 +530,21 @@ export function ListeningDictationStudio({
 
       speakTurn(startIndex);
     },
-    [activeLesson, availableVoices, clearTimers, effectiveAccent, prefs.speed, startProgressTicker],
+    [activeLesson, audioErrorUrl, availableVoices, clearTimers, effectiveAccent, prefs.speed, startProgressTicker],
   );
 
   const handlePauseOrResume = useCallback(() => {
     if (playbackStatus === 'playing') {
-      playbackRunIdRef.current += 1;
-      clearTimers();
-      try {
-        window.speechSynthesis?.cancel();
-      } catch {
-        // Ignore cancel errors.
+      if (useStudioAudioFile && audioElRef.current) {
+        audioElRef.current.pause();
+      } else {
+        playbackRunIdRef.current += 1;
+        clearTimers();
+        try {
+          window.speechSynthesis?.cancel();
+        } catch {
+          // Ignore cancel errors.
+        }
       }
       setPlaybackStatus('paused');
       playSound('click');
@@ -480,32 +553,42 @@ export function ListeningDictationStudio({
 
     if (playbackStatus === 'paused') {
       playSound('click');
-      playFullAudio({ startIndex: activeTurnIdxRef.current });
+      if (useStudioAudioFile && audioElRef.current) {
+        playFullAudio({ restartFile: false });
+      } else {
+        playFullAudio({ startIndex: activeTurnIdxRef.current });
+      }
       return;
     }
 
     playSound('start');
-    playFullAudio({ startIndex: 0 });
-  }, [clearTimers, playbackStatus, playFullAudio]);
+    playFullAudio({ startIndex: 0, restartFile: true });
+  }, [clearTimers, playbackStatus, playFullAudio, useStudioAudioFile]);
 
   const handleCycleSpeed = useCallback(() => {
     const nextSpeed = getNextPlaybackSpeed(prefs.speed);
     playSound('select');
     updatePrefs({ speed: nextSpeed });
+    if (useStudioAudioFile && audioElRef.current) {
+      audioElRef.current.playbackRate = nextSpeed;
+      return;
+    }
     if (playbackStatusRef.current === 'playing') {
       playFullAudio({ startIndex: activeTurnIdxRef.current, speed: nextSpeed });
     }
-  }, [playFullAudio, prefs.speed, updatePrefs]);
+  }, [playFullAudio, prefs.speed, updatePrefs, useStudioAudioFile]);
 
   const handleAccentChange = useCallback(
     (nextAccent: DictationAccent) => {
+      const wasPlaying = playbackStatusRef.current === 'playing';
+      stopAudio();
       setAccentOverride(nextAccent);
       updatePrefs({ accent: nextAccent });
-      if (playbackStatusRef.current === 'playing') {
-        playFullAudio({ startIndex: activeTurnIdxRef.current, accent: nextAccent });
+      if (wasPlaying) {
+        playFullAudio({ startIndex: 0, accent: nextAccent, restartFile: true });
       }
     },
-    [playFullAudio, updatePrefs],
+    [playFullAudio, stopAudio, updatePrefs],
   );
 
   // Keyboard shortcut: Alt+R replays the full audio from the start
@@ -557,6 +640,8 @@ export function ListeningDictationStudio({
     stopAudio();
     resetLessonTaskState();
     setAccentOverride(null);
+    setStudioDurationSec(0);
+    setAudioErrorUrl(null);
     setShowWarmup(lesson.keyPhrases.length > 0);
     setShowTranscript(false);
     if (lesson.comprehension.length === 0 && prefs.mode === 'quiz') {
@@ -715,9 +800,11 @@ export function ListeningDictationStudio({
   // ---- ACTIVE FULL-AUDIO LESSON PLAYER ----
   if (activeLesson) {
     const track = getTrackMeta(activeLesson.trackId);
+    const totalDisplayDurationSec =
+      useStudioAudioFile && studioDurationSec > 0 ? studioDurationSec : estimatedDurationSec;
     const progressPct =
-      estimatedDurationSec > 0
-        ? Math.min(100, Math.round((elapsedSec / estimatedDurationSec) * 100))
+      totalDisplayDurationSec > 0
+        ? Math.min(100, Math.round((elapsedSec / totalDisplayDurationSec) * 100))
         : 0;
     const hintSlots = buildHintSentence(fullLessonText, revealedHintWords);
     const hasAttempted = Boolean(quizSubmitted || gapResult || typeResult || shadowSubmitted || revealedFullType);
@@ -792,6 +879,40 @@ export function ListeningDictationStudio({
 
         {/* Unified Continuous Full-Audio Player */}
         <div className="listen-player-shell" aria-label="Full audio player">
+          {activeLesson.audioUrl && (
+            <audio
+              ref={audioElRef}
+              key={activeLesson.audioUrl}
+              src={activeLesson.audioUrl}
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) {
+                  setStudioDurationSec(dur);
+                }
+              }}
+              onTimeUpdate={(e) => {
+                if (useStudioAudioFile) {
+                  setElapsedSec(e.currentTarget.currentTime);
+                }
+              }}
+              onEnded={() => {
+                if (useStudioAudioFile) {
+                  setPlaybackStatus('ended');
+                  if (audioElRef.current && Number.isFinite(audioElRef.current.duration)) {
+                    setElapsedSec(audioElRef.current.duration);
+                  }
+                }
+              }}
+              onError={() => {
+                setAudioErrorUrl(activeLesson.audioUrl ?? null);
+                setPlaybackStatus('idle');
+                setSpeechNotice(
+                  'Studio MP3 could not load. Press Play Full Audio to use live browser speech, or switch accents.',
+                );
+              }}
+            />
+          )}
           <div className="listen-player-top">
             <div className="listen-transport-group">
               <button
@@ -807,7 +928,7 @@ export function ListeningDictationStudio({
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
                   playSound('click');
-                  playFullAudio({ startIndex: 0 });
+                  playFullAudio({ startIndex: 0, restartFile: true });
                 }}
               >
                 Replay
@@ -867,30 +988,58 @@ export function ListeningDictationStudio({
               <span className="listen-eq-bar" />
               <span className="listen-eq-bar" />
             </div>
-            <div
-              className="listen-progress-track"
-              role="progressbar"
-              aria-label="Audio playback progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progressPct}
-            >
-              <div className="listen-progress-fill" style={{ width: `${progressPct}%` }} />
-            </div>
+            {useStudioAudioFile ? (
+              <input
+                type="range"
+                className="listen-seek-slider"
+                aria-label="Audio playback progress"
+                min={0}
+                max={Math.max(1, Math.round(totalDisplayDurationSec))}
+                step={0.5}
+                value={Math.min(Math.round(totalDisplayDurationSec), elapsedSec)}
+                onChange={(e) => {
+                  const nextTime = Number(e.target.value);
+                  setElapsedSec(nextTime);
+                  if (audioElRef.current) {
+                    try {
+                      audioElRef.current.currentTime = nextTime;
+                    } catch {
+                      // Ignore seek errors before readyState.
+                    }
+                  }
+                }}
+              />
+            ) : (
+              <div
+                className="listen-progress-track"
+                role="progressbar"
+                aria-label="Audio playback progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progressPct}
+              >
+                <div className="listen-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
+            )}
             <span className="listen-time-readout">
-              {formatPlaybackTime(elapsedSec)} / {formatPlaybackTime(estimatedDurationSec)}
+              {formatPlaybackTime(elapsedSec)} / {formatPlaybackTime(totalDisplayDurationSec)}
             </span>
           </div>
 
           <div className="listen-player-meta">
             <span>
               {playbackStatus === 'playing'
-                ? `Playing full recording (${activeTurnIdx + 1}/${activeLesson.sentences.length}) · ${activeVoiceSummary}`
+                ? useStudioAudioFile
+                  ? `Playing studio audio · ${activeVoiceSummary}`
+                  : `Playing full recording (${activeTurnIdx + 1}/${activeLesson.sentences.length}) · ${activeVoiceSummary}`
                 : playbackStatus === 'paused'
                   ? `Paused · ${activeVoiceSummary}`
                   : playbackStatus === 'ended'
                     ? `Finished · ${speakerCount > 1 ? `${speakerCount} speakers` : 'Full clip ready to replay'}`
                     : `Full continuous audio · ${activeLesson.durationLabel} · ${activeVoiceSummary}`}
+              {activeLesson.audioLicense && useStudioAudioFile ? (
+                <span className="listen-license-note"> · {activeLesson.audioLicense}</span>
+              ) : null}
             </span>
             <div className="row-wrap" style={{ gap: '12px' }}>
               <label

@@ -42,6 +42,7 @@ export interface CreateCustomAudioLessonInput {
   summary: string;
   rawScript: string;
   rawKeyPhrases?: string;
+  audioUrl?: string;
   voiceProfileId: VoiceProfileId;
   comprehension?: ListeningComprehensionQuestion[];
   isAdmin: boolean;
@@ -64,6 +65,13 @@ export function createCustomListeningLesson(
 
   const parsedPhrases = parseKeyPhrasesText(input.rawKeyPhrases ?? '');
   const durationSec = estimateLessonDurationSeconds(sentences, 1);
+  const cleanAudioUrl = (input.audioUrl ?? '').trim();
+  if (cleanAudioUrl && !/^(\/audio\/|https?:\/\/)/i.test(cleanAudioUrl)) {
+    return {
+      ok: false,
+      error: 'Audio URL must start with https://, http://, or /audio/ (MP3/WAV/OGG).',
+    };
+  }
 
   const lesson: DictationLesson = {
     id,
@@ -75,6 +83,12 @@ export function createCustomListeningLesson(
       input.summary.trim() ||
       `Teacher-written audio script converted into natural multi-speaker playback (${formatDurationLabel(durationSec)}).`,
     durationLabel: formatDurationLabel(durationSec),
+    ...(cleanAudioUrl
+      ? {
+          audioUrl: cleanAudioUrl,
+          audioLicense: 'Direct Audio URL (Teacher Verified Free/Public Domain)',
+        }
+      : {}),
     voiceProfileId: input.voiceProfileId,
     source: input.isAdmin ? 'clsl' : 'teacher',
     ...(input.isAdmin || !input.teacherId

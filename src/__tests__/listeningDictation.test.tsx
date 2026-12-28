@@ -194,6 +194,8 @@ describe('CLSL Listening Studio engine and UI', () => {
     expect(screen.getByRole('heading', { name: firstLesson.title })).toBeInTheDocument();
     expect(screen.getByText(/Before You Listen: Key Phrases/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Play Full Audio/i })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: /Audio playback progress/i })).toBeInTheDocument();
+    expect(screen.getByText(/Apache-2\.0/i)).toBeInTheDocument();
     expect(screen.queryByText(/Sentence 1 of/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Slow 0\.7x/i })).not.toBeInTheDocument();
 
@@ -254,7 +256,7 @@ describe('CLSL Listening Studio engine and UI', () => {
     expect(screen.getByText(/Echo Accuracy:/i)).toBeInTheDocument();
   });
 
-  it('keeps all built-in lessons at 1 to 5 minutes with distinct voice profiles', () => {
+  it('keeps all built-in lessons at 1 to 5 minutes with distinct voice profiles and studio MP3 audio metadata', () => {
     const profileIds = new Set(DICTATION_LESSONS.map((l) => l.voiceProfileId));
     expect(profileIds.size).toBe(DICTATION_LESSONS.length);
 
@@ -262,6 +264,9 @@ describe('CLSL Listening Studio engine and UI', () => {
       const sec = estimateLessonDurationSeconds(lesson.sentences, 1);
       expect(sec, `${lesson.id} estimated ${sec}s`).toBeGreaterThanOrEqual(75);
       expect(sec, `${lesson.id} estimated ${sec}s`).toBeLessThanOrEqual(300);
+      expect(lesson.audioUrl).toBe(`/audio/listening/${lesson.id}.mp3`);
+      expect(lesson.audioLicense).toContain('Apache-2.0');
+      expect(lesson.audioVoices?.length).toBeGreaterThan(0);
     }
 
     const parsed = parseWrittenScriptToSentences(

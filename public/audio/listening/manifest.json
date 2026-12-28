@@ -1,0 +1,106 @@
+{
+  "ss-morning-bus": {
+    "url": "/audio/listening/ss-morning-bus.mp3",
+    "durationSec": 84.6,
+    "bytes": 508268,
+    "accent": "en-GB",
+    "voices": [
+      "bm_george"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "ss-library-key": {
+    "url": "/audio/listening/ss-library-key.mp3",
+    "durationSec": 99.6,
+    "bytes": 598412,
+    "accent": "en-US",
+    "voices": [
+      "af_heart"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "cv-study-group": {
+    "url": "/audio/listening/cv-study-group.mp3",
+    "durationSec": 98.3,
+    "bytes": 590204,
+    "accent": "en-US",
+    "voices": [
+      "af_bella",
+      "am_michael"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "cv-project-check": {
+    "url": "/audio/listening/cv-project-check.mp3",
+    "durationSec": 102.7,
+    "bytes": 616412,
+    "accent": "en-GB",
+    "voices": [
+      "bf_emma",
+      "bm_lewis"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "nb-urban-trees": {
+    "url": "/audio/listening/nb-urban-trees.mp3",
+    "durationSec": 105.7,
+    "bytes": 634988,
+    "accent": "en-GB",
+    "voices": [
+      "bf_alice"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "nb-battery-grid": {
+    "url": "/audio/listening/nb-battery-grid.mp3",
+    "durationSec": 170.8,
+    "bytes": 1025228,
+    "accent": "en-US",
+    "voices": [
+      "af_nicole",
+      "am_fenrir"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "ai-campus-tour": {
+    "url": "/audio/listening/ai-campus-tour.mp3",
+    "durationSec": 78.7,
+    "bytes": 472988,
+    "accent": "en-US",
+    "voices": [
+      "am_adam"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "ai-cognitive-load": {
+    "url": "/audio/listening/ai-cognitive-load.mp3",
+    "durationSec": 128.1,
+    "bytes": 769340,
+    "accent": "en-GB",
+    "voices": [
+      "bm_fable"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mp-vowels": {
+    "url": "/audio/listening/mp-vowels.mp3",
+    "durationSec": 69.5,
+    "bytes": 417548,
+    "accent": "en-US",
+    "voices": [
+      "af_sarah"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mp-silent-homophones": {
+    "url": "/audio/listening/mp-silent-homophones.mp3",
+    "durationSec": 93.5,
+    "bytes": 561836,
+    "accent": "en-GB",
+    "voices": [
+      "bf_isabella",
+      "bm_george"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  }
+}

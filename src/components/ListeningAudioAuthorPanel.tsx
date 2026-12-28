@@ -77,6 +77,7 @@ export function ListeningAudioAuthorPanel({
   const [scenario, setScenario] = useState('');
   const [summary, setSummary] = useState('');
   const [voiceProfileId, setVoiceProfileId] = useState<VoiceProfileId>('auto');
+  const [audioUrl, setAudioUrl] = useState('');
   const [rawScript, setRawScript] = useState('');
   const [rawKeyPhrases, setRawKeyPhrases] = useState('');
   const [mcqs, setMcqs] = useState<DraftMcq[]>([]);
@@ -242,6 +243,7 @@ export function ListeningAudioAuthorPanel({
       summary,
       rawScript,
       rawKeyPhrases,
+      audioUrl,
       voiceProfileId: chosenProfile,
       comprehension,
       isAdmin: isAdminMode,
@@ -266,6 +268,7 @@ export function ListeningAudioAuthorPanel({
     setTitle('');
     setScenario('');
     setSummary('');
+    setAudioUrl('');
     setRawScript('');
     setRawKeyPhrases('');
     setMcqs([]);
@@ -377,6 +380,21 @@ export function ListeningAudioAuthorPanel({
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="field-group">
+          <label htmlFor="audio-lesson-url">Optional Direct Free-to-Use Audio URL (.mp3 / .wav / .ogg)</label>
+          <input
+            id="audio-lesson-url"
+            type="url"
+            className="field-control"
+            value={audioUrl}
+            onChange={(e) => setAudioUrl(e.target.value)}
+            placeholder="https://archive.org/download/.../story.mp3"
+          />
+          <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.78rem' }}>
+            Attach only royalty-free or public-domain audio (for example: LibriVox / Internet Archive Public Domain MP3s, or locally rendered Kokoro-82M Apache-2.0 files). Leave blank to convert the script automatically into multi-speaker speech.
+          </p>
         </div>
 
         <div className="field-group">
