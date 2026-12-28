@@ -39,7 +39,7 @@ import {
 } from '../domain/listeningDictation';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
-import { ArrowLeftIcon, SkillIcon, SoundOnIcon, SpeakingIcon } from './Icons';
+import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon } from './Icons';
 
 interface SpeechRecLike {
   continuous: boolean;
@@ -101,17 +101,13 @@ function countLessonSpeakers(lesson: DictationLesson): number {
 export interface ListeningDictationStudioProps {
   studentKey: string;
   studentTeacherId?: string;
-  videoQuestionCount: number;
   searchQuery?: string;
-  onStartVideoMcq: () => void;
 }
 
 export function ListeningDictationStudio({
   studentKey,
   studentTeacherId,
-  videoQuestionCount,
   searchQuery = '',
-  onStartVideoMcq,
 }: ListeningDictationStudioProps) {
   const allLessons = useMemo(
     () => [
@@ -1712,40 +1708,6 @@ export function ListeningDictationStudio({
             </article>
           );
         })}
-
-        {/* Unified YouTube Video MCQ Track */}
-        <article className="skill-card">
-          <div className="skill-card-head">
-            <div className="skill-identity">
-              <div className="skill-icon-box">
-                <SkillIcon skill="listening" size={18} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1.04rem', margin: 0 }}>Video MCQ Lessons</h3>
-                <span className="skill-format-tag">
-                  YouTube · {videoQuestionCount} Questions
-                </span>
-              </div>
-            </div>
-            <span className="status-tag status-tag-passed">Interactive</span>
-          </div>
-          <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
-            Inline BBC Learning English, TED-Ed, and teacher-assigned YouTube lessons with MCQ comprehension checks.
-          </p>
-          <div style={{ marginTop: 'auto' }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={videoQuestionCount === 0}
-              onClick={() => {
-                playSound('start');
-                onStartVideoMcq();
-              }}
-            >
-              Start Video Lessons
-            </button>
-          </div>
-        </article>
       </div>
     </section>
   );

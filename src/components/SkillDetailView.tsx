@@ -319,9 +319,7 @@ export function SkillDetailView({
         <ListeningDictationStudio
           studentKey={studentKey}
           studentTeacherId={studentTeacherId}
-          videoQuestionCount={detail.totalCount}
           searchQuery={searchQuery}
-          onStartVideoMcq={() => onStartProgressivePractice('listening')}
         />
       )}
 

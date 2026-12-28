@@ -145,13 +145,10 @@ describe('CLSL Listening Studio engine and UI', () => {
     expect(quizScore.accuracyPercent).toBe(50);
   });
 
-  it('renders all 5 listening tracks plus Video MCQ Lessons and filters by Foundational/Independent/Proficient', () => {
-    const onStartVideo = vi.fn();
+  it('renders all 5 listening tracks without Video MCQ Lessons and filters by Foundational/Independent/Proficient', () => {
     render(
       <ListeningDictationStudio
         studentKey="STU-TEST"
-        videoQuestionCount={24}
-        onStartVideoMcq={onStartVideo}
       />,
     );
 
@@ -166,15 +163,12 @@ describe('CLSL Listening Studio engine and UI', () => {
     for (const track of DICTATION_TRACKS) {
       expect(screen.getByRole('heading', { name: track.label })).toBeInTheDocument();
     }
-    expect(screen.getByRole('heading', { name: /Video MCQ Lessons/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Video MCQ Lessons/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Proficient' }));
     expect(screen.getByRole('heading', { name: 'News & Global Briefs' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Academic & Lectures' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Short Stories' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Start Video Lessons/i }));
-    expect(onStartVideo).toHaveBeenCalledTimes(1);
   });
 
   it('plays full audio with a single speed toggle, keeps accent selector, and runs Comprehension, Echo Gap, Dictation Type, and Shadow Read', () => {
@@ -184,8 +178,6 @@ describe('CLSL Listening Studio engine and UI', () => {
     render(
       <ListeningDictationStudio
         studentKey="STU-ECHO"
-        videoQuestionCount={10}
-        onStartVideoMcq={vi.fn()}
       />,
     );
 
@@ -324,8 +316,6 @@ describe('CLSL Listening Studio engine and UI', () => {
       <ListeningDictationStudio
         studentKey="STU-1"
         studentTeacherId="TCH-00001-1"
-        videoQuestionCount={10}
-        onStartVideoMcq={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Open Conversations/i }));
@@ -338,8 +328,6 @@ describe('CLSL Listening Studio engine and UI', () => {
       <ListeningDictationStudio
         studentKey="STU-2"
         studentTeacherId="TCH-00001-2"
-        videoQuestionCount={10}
-        onStartVideoMcq={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Open Conversations/i }));
