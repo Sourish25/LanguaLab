@@ -12,7 +12,10 @@ import { getSkillSections, getWritingSection } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOverdue } from '../domain/time';
 import { checkWritingWordLimit, countWords, validateWritingSubmission } from '../domain/writingSpeaking';
-import { checkWritingWithAi } from '../lib/supabaseData';
+import {
+  evaluateWritingWithFreeApis,
+  type WritingEvalEngineMode,
+} from '../domain/writingEvaluator';
 import type { WritingAiFeedback, WritingPrompt, WritingSubmission } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, TimerIcon, WritingIcon } from './Icons';
 
@@ -74,6 +77,8 @@ export function WritingView({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiFeedback, setAiFeedback] = useState<WritingAiFeedback | null>(null);
+  const [aiFallbackNote, setAiFallbackNote] = useState<string | null>(null);
+  const [aiEngineMode, setAiEngineMode] = useState<WritingEvalEngineMode>('auto');
 
   const sessionStartRef = useRef<number>(Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -192,6 +197,9 @@ export function WritingView({
     lastDraftRef.current = '';
     setSubmitError(null);
     setLastSubmitted(null);
+    setAiError(null);
+    setAiFeedback(null);
+    setAiFallbackNote(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
@@ -211,6 +219,9 @@ export function WritingView({
     lastDraftRef.current = '';
     setSubmitError(null);
     setLastSubmitted(null);
+    setAiError(null);
+    setAiFeedback(null);
+    setAiFallbackNote(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
@@ -292,6 +303,8 @@ export function WritingView({
     setDraftText('');
     lastDraftRef.current = '';
     setAiFeedback(null);
+    setAiFallbackNote(null);
+    setAiError(null);
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
@@ -353,6 +366,7 @@ export function WritingView({
       setDraftText('');
       lastDraftRef.current = '';
       setAiFeedback(null);
+      setAiFallbackNote(null);
       setSubmitError(null);
       keystrokesRef.current = 0;
       burstInsertionsRef.current = 0;
@@ -1149,6 +1163,7 @@ export function WritingView({
                       lastDraftRef.current = nextValue;
                       setDraftText(nextValue);
                       if (submitError) setSubmitError(null);
+                      if (aiError) setAiError(null);
                     }}
                     placeholder={`Write your response here (${selectedPrompt.minWords} to ${selectedPrompt.maxWords} words)...`}
                   />
@@ -1186,50 +1201,68 @@ export function WritingView({
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
                   <button type="submit" className="btn btn-primary" disabled={liveExpired}>
                     Submit Writing Response
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={liveExpired || aiBusy || draftText.trim().length === 0}
-                    onClick={async () => {
-                      if (!selectedPrompt) return;
-                      setAiError(null);
-                      const check = validateWritingSubmission(
-                        draftText,
-                        selectedPrompt.minWords,
-                        selectedPrompt.maxWords,
-                      );
-                      if (!check.valid) {
-                        playSound('error');
-                        setSubmitError(check.message);
-                        return;
-                      }
-                      setSubmitError(null);
-                      setAiBusy(true);
-                      const { feedback, error } = await checkWritingWithAi({
-                        topic: selectedPrompt.topic,
-                        instructions: selectedPrompt.instructions,
-                        responseText: draftText,
-                        minWords: selectedPrompt.minWords,
-                        maxWords: selectedPrompt.maxWords,
-                        submissionId:
-                          lastSubmitted?.promptId === selectedPrompt.id ? lastSubmitted.id : undefined,
-                      });
-                      setAiBusy(false);
-                      if (error || !feedback) {
-                        playSound('error');
-                        setAiError(error ?? 'AI check unavailable.');
-                        return;
-                      }
-                      playSound('success');
-                      setAiFeedback(feedback);
-                    }}
-                  >
-                    {aiBusy ? 'Checking Essay...' : 'Check with AI'}
-                  </button>
+                  <div className="ai-engine-controls">
+                    <label className="visually-hidden" htmlFor="writing-ai-engine">
+                      Writing evaluation engine
+                    </label>
+                    <select
+                      id="writing-ai-engine"
+                      className="field-control ai-engine-select"
+                      value={aiEngineMode}
+                      disabled={liveExpired || aiBusy}
+                      onChange={(e) => setAiEngineMode(e.target.value as WritingEvalEngineMode)}
+                    >
+                      <option value="auto">Auto (Best Free AI)</option>
+                      <option value="languagetool">LanguageTool (Free API)</option>
+                      <option value="offline">Offline Rubric (Private)</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={liveExpired || aiBusy || draftText.trim().length === 0}
+                      onClick={async () => {
+                        if (!selectedPrompt) return;
+                        setAiError(null);
+                        setAiFallbackNote(null);
+                        if (countWords(draftText) < 3) {
+                          playSound('error');
+                          setAiError('Write at least 3 words before running evaluation.');
+                          return;
+                        }
+                        setSubmitError(null);
+                        setAiBusy(true);
+                        try {
+                          const { feedback, fallbackNote } = await evaluateWritingWithFreeApis(
+                            {
+                              topic: selectedPrompt.topic,
+                              instructions: selectedPrompt.instructions,
+                              responseText: draftText,
+                              minWords: selectedPrompt.minWords,
+                              maxWords: selectedPrompt.maxWords,
+                              section: getWritingSection(selectedPrompt),
+                              submissionId:
+                                lastSubmitted?.promptId === selectedPrompt.id ? lastSubmitted.id : undefined,
+                            },
+                            { engineMode: aiEngineMode },
+                          );
+                          playSound('success');
+                          setAiFeedback(feedback);
+                          setAiFallbackNote(fallbackNote ?? null);
+                        } catch {
+                          playSound('error');
+                          setAiError('Could not evaluate your draft right now. Please try again.');
+                        } finally {
+                          setAiBusy(false);
+                        }
+                      }}
+                    >
+                      {aiBusy ? 'Evaluating Draft...' : 'Evaluate & Suggest Improvements'}
+                    </button>
+                  </div>
                   {draftText.length > 0 && (
                     <button
                       type="button"
@@ -1240,6 +1273,7 @@ export function WritingView({
                         setSubmitError(null);
                         setAiError(null);
                         setAiFeedback(null);
+                        setAiFallbackNote(null);
                       }}
                     >
                       Clear Draft
@@ -1247,9 +1281,19 @@ export function WritingView({
                   )}
                 </div>
 
+                <p className="muted-copy" style={{ fontSize: '0.78rem', margin: 0 }}>
+                  Auto tries CLSL Gemini AI first, then free open-source LanguageTool + Dictionary API synonyms, and always falls back to the offline CLSL rubric. Choose Offline Rubric to keep your draft strictly in this browser.
+                </p>
+
                 {aiError && (
                   <p role="status" className="alert-inline-error">
                     {aiError}
+                  </p>
+                )}
+
+                {aiFallbackNote && (
+                  <p role="status" className="muted-copy" style={{ fontSize: '0.8rem', margin: 0 }}>
+                    {aiFallbackNote}
                   </p>
                 )}
 
@@ -1257,6 +1301,24 @@ export function WritingView({
                   <section className="ai-rubric-card" aria-label="AI writing feedback">
                     <div className="ai-rubric-head">
                       <div>
+                        <div className="ai-rubric-badges">
+                          {aiFeedback.providerLabel && (
+                            <span className="status-tag status-tag-neutral">
+                              {aiFeedback.providerLabel}
+                            </span>
+                          )}
+                          {aiFeedback.readinessBand && (
+                            <span
+                              className={`status-tag ${
+                                aiFeedback.readinessBand === 'Proficient'
+                                  ? 'status-tag-passed'
+                                  : 'status-tag-neutral'
+                              }`}
+                            >
+                              {aiFeedback.readinessBand}
+                            </span>
+                          )}
+                        </div>
                         <h3 className="ai-rubric-title">AI Writing Rubric</h3>
                         <p className="muted-copy" style={{ fontSize: '0.8rem' }}>
                           {aiFeedback.summary}
@@ -1284,6 +1346,31 @@ export function WritingView({
                       </div>
                     </div>
 
+                    {aiFeedback.readability && (
+                      <div className="ai-rubric-readability" aria-label="Writing readability snapshot">
+                        <div className="ai-readability-stat">
+                          <strong>{aiFeedback.readability.wordCount}</strong>
+                          <span>Words</span>
+                        </div>
+                        <div className="ai-readability-stat">
+                          <strong>{aiFeedback.readability.sentenceCount}</strong>
+                          <span>Sentences</span>
+                        </div>
+                        <div className="ai-readability-stat">
+                          <strong>{aiFeedback.readability.avgWordsPerSentence}</strong>
+                          <span>Avg / Sent</span>
+                        </div>
+                        <div className="ai-readability-stat">
+                          <strong>{aiFeedback.readability.uniqueWordPercent}%</strong>
+                          <span>Unique</span>
+                        </div>
+                        <div className="ai-readability-stat">
+                          <strong>{aiFeedback.readability.transitionCount}</strong>
+                          <span>Links</span>
+                        </div>
+                      </div>
+                    )}
+
                     {(aiFeedback.strengths.length > 0 || aiFeedback.improvements.length > 0) && (
                       <div className="ai-rubric-lists">
                         {aiFeedback.strengths.length > 0 && (
@@ -1309,9 +1396,23 @@ export function WritingView({
                       </div>
                     )}
 
+                    {aiFeedback.wordUpgrades && aiFeedback.wordUpgrades.length > 0 && (
+                      <div className="ai-rubric-corrections">
+                        <h4 className="ai-rubric-subhead">Vocabulary Upgrades</h4>
+                        {aiFeedback.wordUpgrades.map((u) => (
+                          <div key={`up-${u.word}`} className="ai-upgrade-row">
+                            <span>
+                              Repeated <strong>&ldquo;{u.word}&rdquo;</strong> ({u.count}x) {' -> '} try{' '}
+                              <strong>{u.alternatives.join(', ')}</strong>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {aiFeedback.corrections.length > 0 && (
                       <div className="ai-rubric-corrections">
-                        <h4 className="ai-rubric-subhead">Suggested Edits</h4>
+                        <h4 className="ai-rubric-subhead">Suggested Edits (type fixes into your draft)</h4>
                         {aiFeedback.corrections.map((c, idx) => (
                           <div key={`c-${idx}`} className="ai-correction-row">
                             <span className="ai-correction-pair">
@@ -1471,6 +1572,19 @@ export function WritingView({
                   >
                     {sub.responseText}
                   </p>
+                  {sub.aiFeedback && (
+                    <div className="ai-history-summary">
+                      <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                        <strong>
+                          AI Evaluation: {sub.aiFeedback.overallScore}/100
+                        </strong>
+                        <span className="status-tag status-tag-neutral">
+                          {sub.aiFeedback.providerLabel ?? sub.aiFeedback.model ?? 'CLSL Rubric'}
+                        </span>
+                      </div>
+                      <span className="muted-copy">{sub.aiFeedback.summary}</span>
+                    </div>
+                  )}
                   {sub.teacherFeedback && (
                     <div className="alert-inline-pass" style={{ fontSize: '0.86rem' }}>
                       <strong>Teacher Feedback:</strong> {sub.teacherFeedback}

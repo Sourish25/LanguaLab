@@ -9242,8 +9242,86 @@ body.is-dragging-letter * {
   color: var(--accent-lime);
 }
 
+.ai-engine-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-engine-select {
+  width: auto;
+  min-height: 40px;
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+
+.ai-rubric-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.ai-rubric-readability {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #141414;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-readability-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ai-readability-stat strong {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-readability-stat span {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ai-upgrade-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #161616;
+  border-left: 3px solid var(--accent-orange);
+  font-size: 0.82rem;
+}
+
+.ai-history-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 3px solid var(--accent-lime);
+  font-size: 0.82rem;
+}
+
 @media (max-width: 720px) {
   .ai-rubric-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-rubric-readability {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ai-rubric-lists {

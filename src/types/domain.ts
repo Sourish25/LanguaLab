@@ -347,6 +347,21 @@ export interface WritingAiCorrection {
   reason: string;
 }
 
+export interface WritingAiReadability {
+  wordCount: number;
+  sentenceCount: number;
+  avgWordsPerSentence: number;
+  uniqueWordPercent: number;
+  paragraphCount: number;
+  transitionCount: number;
+}
+
+export interface WritingWordUpgrade {
+  word: string;
+  count: number;
+  alternatives: string[];
+}
+
 export interface WritingAiFeedback {
   overallScore: number;
   grammarScore: number;
@@ -358,6 +373,11 @@ export interface WritingAiFeedback {
   improvements: string[];
   corrections: WritingAiCorrection[];
   model?: string;
+  providerLabel?: string;
+  readinessBand?: 'Foundational' | 'Independent' | 'Proficient';
+  readability?: WritingAiReadability;
+  wordUpgrades?: WritingWordUpgrade[];
+  sectionTips?: string[];
   checkedAt: string;
 }
 
