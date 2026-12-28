@@ -1,4 +1,8 @@
-import type { DictationSentence } from '../data/listeningDictation';
+import {
+  getVoiceProfileMeta,
+  type DictationSentence,
+  type VoiceProfileId,
+} from '../data/listeningDictation';
 import type { DictationAccent, DictationSpeed } from './listeningDictation';
 
 export interface VoiceLike {
@@ -53,10 +57,40 @@ const NATURAL_VOICE_HINTS = [
 const ROBOTIC_VOICE_HINTS = ['espeak', 'compact', 'festival', 'pico'];
 
 const SPEAKER_PITCH_PRESETS = [1.02, 0.89, 1.09, 0.94];
-const SPEAKER_RATE_PRESETS = [0.98, 1.01, 0.96, 1.02];
+const SPEAKER_RATE_PRESETS = [0.96, 1.0, 0.94, 1.01];
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was', 'one',
+  'our', 'out', 'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new', 'now', 'old',
+  'see', 'two', 'who', 'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use', 'that',
+  'with', 'have', 'this', 'will', 'your', 'from', 'they', 'been', 'good', 'just', 'like',
+  'more', 'only', 'some', 'than', 'them', 'then', 'very', 'when', 'what', 'were', 'also',
+  'into', 'about', 'there', 'their', 'would', 'could', 'should', 'because', 'after',
+  'before', 'while', 'which', 'where', 'these', 'those', 'really', 'still', 'going',
+]);
 
 function clamp(num: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, num));
+}
+
+export function hashLessonSeed(seed: string): number {
+  let h = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+export function resolveLessonDefaultAccent(
+  voiceProfileId?: VoiceProfileId,
+  fallback: DictationAccent = 'en-US',
+  lessonId = '',
+): DictationAccent {
+  const meta = getVoiceProfileMeta(voiceProfileId);
+  if (meta) return meta.accent;
+  const accents: DictationAccent[] = ['en-GB', 'en-US', 'en-IN', 'en-AU'];
+  if (lessonId) return accents[hashLessonSeed(lessonId) % accents.length];
+  return fallback;
 }
 
 export function scoreVoiceNaturalness(voice: VoiceLike, accent: DictationAccent): number {
@@ -82,7 +116,6 @@ export function scoreVoiceNaturalness(voice: VoiceLike, accent: DictationAccent)
     }
   }
 
-  // Slight preference for non-local neural/cloud browser voices when matched to accent.
   if (voice.localService === false && lang === target) {
     score += 12;
   }
@@ -115,6 +148,7 @@ export function assignSpeakerVoices<V extends VoiceLike>(
   sentences: readonly Pick<DictationSentence, 'speaker'>[],
   accent: DictationAccent,
   voices: readonly V[],
+  options?: { voiceProfileId?: VoiceProfileId; lessonId?: string },
 ): Map<string, SpeakerVoiceAssignment<V>> {
   const ranked = getRankedVoicesForAccent(accent, voices);
   const exactPrefix = accent.toLowerCase();
@@ -122,6 +156,14 @@ export function assignSpeakerVoices<V extends VoiceLike>(
     (v.lang || '').toLowerCase().replace('_', '-').startsWith(exactPrefix),
   );
   const pool = exactRanked.length > 0 ? exactRanked : ranked;
+  const profile = getVoiceProfileMeta(options?.voiceProfileId);
+  const seedOffset = profile
+    ? profile.voiceSlotOffset
+    : options?.lessonId
+      ? hashLessonSeed(options.lessonId)
+      : 0;
+  const basePitch = profile?.basePitch ?? 1.0;
+  const baseRate = profile?.baseRate ?? 0.96;
 
   const uniqueSpeakers: string[] = [];
   for (const s of sentences) {
@@ -133,19 +175,17 @@ export function assignSpeakerVoices<V extends VoiceLike>(
 
   const map = new Map<string, SpeakerVoiceAssignment<V>>();
   uniqueSpeakers.forEach((speaker, idx) => {
-    const voice = pool.length > 0 ? pool[idx % pool.length] : null;
-    const sameVoiceAsFirst =
-      idx > 0 && voice !== null && pool.length === 1;
-    const pitch = sameVoiceAsFirst
-      ? SPEAKER_PITCH_PRESETS[idx % SPEAKER_PITCH_PRESETS.length]
+    const voiceIndex = pool.length > 0 ? (seedOffset + idx) % pool.length : 0;
+    const voice = pool.length > 0 ? pool[voiceIndex] : null;
+    const sameVoiceOnly = idx > 0 && voice !== null && pool.length === 1;
+    const pitch = sameVoiceOnly
+      ? clamp(Number((SPEAKER_PITCH_PRESETS[idx % SPEAKER_PITCH_PRESETS.length] * basePitch).toFixed(2)), 0.82, 1.2)
       : uniqueSpeakers.length > 1
-        ? idx === 0
-          ? 1.01
-          : 0.94
-        : 1.0;
+        ? clamp(Number(((idx === 0 ? 1.02 : 0.93) * basePitch).toFixed(2)), 0.82, 1.2)
+        : clamp(Number(basePitch.toFixed(2)), 0.82, 1.2);
     const rateFactor = uniqueSpeakers.length > 1
-      ? SPEAKER_RATE_PRESETS[idx % SPEAKER_RATE_PRESETS.length]
-      : 0.97;
+      ? clamp(Number(((SPEAKER_RATE_PRESETS[idx % SPEAKER_RATE_PRESETS.length]) * (baseRate / 0.96)).toFixed(2)), 0.85, 1.08)
+      : clamp(Number(baseRate.toFixed(2)), 0.85, 1.08);
     map.set(speaker, { voice, pitch, rateFactor });
   });
 
@@ -184,7 +224,7 @@ export function getPauseAfterTurnMs(
 ): number {
   const curr = (currentSpeaker ?? 'Narrator').trim().toLowerCase();
   const next = (nextSpeaker ?? 'Narrator').trim().toLowerCase();
-  return curr !== next ? 460 : 270;
+  return curr !== next ? 520 : 320;
 }
 
 export function estimateTurnDurationSeconds(
@@ -192,8 +232,9 @@ export function estimateTurnDurationSeconds(
   speed: DictationSpeed,
 ): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
-  const effectiveWps = 2.45 * speed;
-  return Math.max(1.8, words / effectiveWps);
+  // Natural conversational pace (~137 words per minute) including gentle punctuation breathing.
+  const effectiveWps = 2.28 * speed;
+  return Math.max(2.0, words / effectiveWps);
 }
 
 export function estimateLessonDurationSeconds(
@@ -215,4 +256,101 @@ export function formatPlaybackTime(seconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatDurationLabel(seconds: number): string {
+  const safe = Math.max(1, Math.round(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) return `${secs} sec`;
+  if (secs === 0) return `${mins} min`;
+  return `${mins} min ${secs} sec`;
+}
+
+function pickFocusWords(text: string): string[] {
+  const rawTokens = text
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, ''))
+    .filter((w) => w.length >= 5 && /^[a-zA-Z]+$/.test(w));
+
+  const seen = new Set<string>();
+  const picked: string[] = [];
+  const sorted = [...rawTokens].sort((a, b) => b.length - a.length);
+  for (const w of sorted) {
+    const low = w.toLowerCase();
+    if (STOP_WORDS.has(low) || seen.has(low)) continue;
+    seen.add(low);
+    picked.push(low);
+    if (picked.length >= 2) break;
+  }
+  return picked;
+}
+
+export function parseWrittenScriptToSentences(
+  rawScript: string,
+  idPrefix = 'custom',
+): DictationSentence[] {
+  const cleaned = rawScript
+    .replace(/\r\n/g, '\n')
+    .replace(/\u2014/g, ', ')
+    .trim();
+  if (!cleaned) return [];
+
+  const rawBlocks = cleaned
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const turns: Array<{ speaker?: string; text: string }> = [];
+
+  for (const block of rawBlocks) {
+    const speakerMatch = block.match(/^([A-Za-z][A-Za-z0-9 .'-]{0,24}):\s+(.+)$/);
+    if (speakerMatch) {
+      const speaker = speakerMatch[1].trim();
+      const body = speakerMatch[2].trim();
+      const subSentences = body.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [body];
+      for (const s of subSentences) {
+        const trimmed = s.trim();
+        if (trimmed) turns.push({ speaker, text: trimmed });
+      }
+    } else {
+      const subSentences = block.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [block];
+      for (const s of subSentences) {
+        const trimmed = s.trim();
+        if (trimmed) turns.push({ text: trimmed });
+      }
+    }
+  }
+
+  return turns.map((turn, idx) => {
+    const focusWords = pickFocusWords(turn.text);
+    return {
+      id: `${idPrefix}-s-${idx + 1}`,
+      text: turn.text,
+      ...(turn.speaker ? { speaker: turn.speaker } : {}),
+      focusWords,
+      ipaFocus: turn.speaker ? `${turn.speaker} turn` : 'Connected speech',
+      earNote:
+        focusWords.length > 0
+          ? `Listen closely for stress and clear endings on "${focusWords.join('" and "')}".`
+          : 'Focus on natural phrasing, linking words, and pausing at punctuation.',
+    };
+  });
+}
+
+export function parseKeyPhrasesText(rawText: string): Array<{ phrase: string; meaning: string }> {
+  return rawText
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const sepMatch = line.match(/^(.+?)\s*(?:-|:|=)\s*(.+)$/);
+      if (sepMatch) {
+        return { phrase: sepMatch[1].trim(), meaning: sepMatch[2].trim() };
+      }
+      return { phrase: line, meaning: 'Key expression from the audio script' };
+    })
+    .slice(0, 6);
 }

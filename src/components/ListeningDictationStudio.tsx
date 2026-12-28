@@ -3,12 +3,13 @@ import {
   DICTATION_LESSONS,
   DICTATION_LEVELS,
   DICTATION_TRACKS,
-  getLessonsForTrack,
   getTrackMeta,
+  getVoiceProfileMeta,
   type DictationLesson,
   type DictationLevel,
   type DictationTrackId,
 } from '../data/listeningDictation';
+import { getVisibleCustomListeningLessons } from '../domain/customListeningLessons';
 import {
   assignSpeakerVoices,
   estimateLessonDurationSeconds,
@@ -16,6 +17,7 @@ import {
   formatPlaybackTime,
   getPauseAfterTurnMs,
   getTurnProsody,
+  resolveLessonDefaultAccent,
 } from '../domain/listeningAudio';
 import {
   buildEchoGapPrompt,
@@ -98,6 +100,7 @@ function countLessonSpeakers(lesson: DictationLesson): number {
 
 export interface ListeningDictationStudioProps {
   studentKey: string;
+  studentTeacherId?: string;
   videoQuestionCount: number;
   searchQuery?: string;
   onStartVideoMcq: () => void;
@@ -105,14 +108,23 @@ export interface ListeningDictationStudioProps {
 
 export function ListeningDictationStudio({
   studentKey,
+  studentTeacherId,
   videoQuestionCount,
   searchQuery = '',
   onStartVideoMcq,
 }: ListeningDictationStudioProps) {
+  const allLessons = useMemo(
+    () => [
+      ...getVisibleCustomListeningLessons({ assignedTeacherId: studentTeacherId }),
+      ...DICTATION_LESSONS,
+    ],
+    [studentTeacherId],
+  );
   const [progress, setProgress] = useState<DictationProgressState>(() =>
     loadDictationProgress(studentKey),
   );
   const [prefs, setPrefs] = useState<DictationPrefs>(() => loadDictationPrefs());
+  const [accentOverride, setAccentOverride] = useState<DictationAccent | null>(null);
   const [levelFilter, setLevelFilter] = useState<'all' | DictationLevel>('all');
   const [selectedTrackId, setSelectedTrackId] = useState<DictationTrackId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
@@ -193,8 +205,21 @@ export function ListeningDictationStudio({
   }, []);
 
   const activeLesson: DictationLesson | null = useMemo(
-    () => (activeLessonId ? DICTATION_LESSONS.find((l) => l.id === activeLessonId) ?? null : null),
-    [activeLessonId],
+    () => (activeLessonId ? allLessons.find((l) => l.id === activeLessonId) ?? null : null),
+    [activeLessonId, allLessons],
+  );
+
+  const effectiveAccent: DictationAccent = useMemo(() => {
+    if (accentOverride) return accentOverride;
+    if (activeLesson) {
+      return resolveLessonDefaultAccent(activeLesson.voiceProfileId, prefs.accent, activeLesson.id);
+    }
+    return prefs.accent;
+  }, [accentOverride, activeLesson, prefs.accent]);
+
+  const activeVoiceProfile = useMemo(
+    () => getVoiceProfileMeta(activeLesson?.voiceProfileId),
+    [activeLesson?.voiceProfileId],
   );
 
   const fullLessonText = useMemo(
@@ -232,9 +257,12 @@ export function ListeningDictationStudio({
   const speakerVoiceMap = useMemo(
     () =>
       activeLesson
-        ? assignSpeakerVoices(activeLesson.sentences, prefs.accent, availableVoices)
+        ? assignSpeakerVoices(activeLesson.sentences, effectiveAccent, availableVoices, {
+            voiceProfileId: activeLesson.voiceProfileId,
+            lessonId: activeLesson.id,
+          })
         : new Map(),
-    [activeLesson, prefs.accent, availableVoices],
+    [activeLesson, effectiveAccent, availableVoices],
   );
 
   const estimatedDurationSec = useMemo(
@@ -250,15 +278,16 @@ export function ListeningDictationStudio({
       if (assignment.voice?.name) uniqueNames.add(assignment.voice.name);
     });
     const speakerCount = countLessonSpeakers(activeLesson);
+    const profileLabel = activeVoiceProfile ? `${activeVoiceProfile.label} · ` : '';
     if (uniqueNames.size >= 2) {
-      return `${speakerCount} distinct voices`;
+      return `${profileLabel}${speakerCount} distinct voices`;
     }
     if (uniqueNames.size === 1) {
       const first = [...uniqueNames][0];
-      return speakerCount > 1 ? `${first} (multi-pitch dialogue)` : first;
+      return speakerCount > 1 ? `${profileLabel}${first} (multi-pitch dialogue)` : `${profileLabel}${first}`;
     }
-    return speakerCount > 1 ? `${speakerCount} speakers (browser voice)` : 'Continuous natural pacing';
-  }, [activeLesson, speakerVoiceMap]);
+    return speakerCount > 1 ? `${profileLabel}${speakerCount} speakers` : `${profileLabel}Continuous natural pacing`;
+  }, [activeLesson, activeVoiceProfile, speakerVoiceMap]);
 
   const clearTimers = useCallback(() => {
     if (pauseTimerRef.current !== null) {
@@ -329,12 +358,15 @@ export function ListeningDictationStudio({
         return;
       }
 
-      const useAccent = opts?.accent ?? prefs.accent;
+      const useAccent = opts?.accent ?? effectiveAccent;
       const useSpeed = opts?.speed ?? prefs.speed;
       const startIndex = Math.max(0, Math.min(activeLesson.sentences.length - 1, opts?.startIndex ?? 0));
 
       const voicesNow = availableVoices.length > 0 ? availableVoices : getBrowserVoices();
-      const voiceMap = assignSpeakerVoices(activeLesson.sentences, useAccent, voicesNow);
+      const voiceMap = assignSpeakerVoices(activeLesson.sentences, useAccent, voicesNow, {
+        voiceProfileId: activeLesson.voiceProfileId,
+        lessonId: activeLesson.id,
+      });
       const totalEstimated = estimateLessonDurationSeconds(activeLesson.sentences, useSpeed);
 
       let initialElapsed = 0;
@@ -429,7 +461,7 @@ export function ListeningDictationStudio({
 
       speakTurn(startIndex);
     },
-    [activeLesson, availableVoices, clearTimers, prefs.accent, prefs.speed, startProgressTicker],
+    [activeLesson, availableVoices, clearTimers, effectiveAccent, prefs.speed, startProgressTicker],
   );
 
   const handlePauseOrResume = useCallback(() => {
@@ -467,6 +499,7 @@ export function ListeningDictationStudio({
 
   const handleAccentChange = useCallback(
     (nextAccent: DictationAccent) => {
+      setAccentOverride(nextAccent);
       updatePrefs({ accent: nextAccent });
       if (playbackStatusRef.current === 'playing') {
         playFullAudio({ startIndex: activeTurnIdxRef.current, accent: nextAccent });
@@ -523,8 +556,12 @@ export function ListeningDictationStudio({
     playSound('start');
     stopAudio();
     resetLessonTaskState();
-    setShowWarmup(true);
+    setAccentOverride(null);
+    setShowWarmup(lesson.keyPhrases.length > 0);
     setShowTranscript(false);
+    if (lesson.comprehension.length === 0 && prefs.mode === 'quiz') {
+      updatePrefs({ mode: 'gap' });
+    }
     setActiveLessonId(lesson.id);
     setSelectedTrackId(lesson.trackId);
   };
@@ -703,6 +740,9 @@ export function ListeningDictationStudio({
               <span className="status-tag status-tag-passed">{track.label}</span>
               <span className="status-tag status-tag-neutral">{activeLesson.level}</span>
               <span className="status-tag status-tag-neutral">{activeLesson.scenario}</span>
+              <span className="status-tag status-tag-neutral">
+                {activeLesson.authorLabel ?? 'CLSL'}
+              </span>
               {lessonCompleted && <span className="status-tag status-tag-passed">Completed</span>}
             </div>
             <h2 style={{ fontSize: '1.38rem', margin: 0 }}>{activeLesson.title}</h2>
@@ -725,6 +765,7 @@ export function ListeningDictationStudio({
         </div>
 
         {/* Before You Listen: Scenario Key Phrases */}
+        {activeLesson.keyPhrases.length > 0 && (
         <div className="listen-warmup-box">
           <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '0.88rem' }}>Before You Listen: Key Phrases</strong>
@@ -747,6 +788,7 @@ export function ListeningDictationStudio({
             </div>
           )}
         </div>
+        )}
 
         {/* Unified Continuous Full-Audio Player */}
         <div className="listen-player-shell" aria-label="Full audio player">
@@ -801,7 +843,7 @@ export function ListeningDictationStudio({
               <select
                 id="echo-accent-select"
                 className="field-control listen-accent-select"
-                value={prefs.accent}
+                value={effectiveAccent}
                 onChange={(e) => handleAccentChange(e.target.value as DictationAccent)}
               >
                 {ACCENT_OPTIONS.map((opt) => (
@@ -881,7 +923,7 @@ export function ListeningDictationStudio({
 
         {/* Full-audio Practice Modes */}
         <div className="row-wrap" style={{ gap: '8px' }} role="tablist" aria-label="Listening exercise mode">
-          {MODE_OPTIONS.map((m) => {
+          {MODE_OPTIONS.filter((m) => m.id !== 'quiz' || activeLesson.comprehension.length > 0).map((m) => {
             const active = prefs.mode === m.id;
             return (
               <button
@@ -1327,11 +1369,15 @@ export function ListeningDictationStudio({
   // ---- TRACK LESSON LIST ----
   if (selectedTrackId) {
     const track = getTrackMeta(selectedTrackId);
-    const trackLessons = getLessonsForTrack(selectedTrackId).filter((l) => {
-      if (levelFilter !== 'all' && l.level !== levelFilter) return false;
-      if (!normalizedQuery) return true;
-      return `${l.title} ${l.summary} ${l.level} ${l.scenario}`.toLowerCase().includes(normalizedQuery);
-    });
+    const trackLessons = allLessons
+      .filter((l) => l.trackId === selectedTrackId)
+      .filter((l) => {
+        if (levelFilter !== 'all' && l.level !== levelFilter) return false;
+        if (!normalizedQuery) return true;
+        return `${l.title} ${l.summary} ${l.level} ${l.scenario} ${l.authorLabel ?? 'CLSL'}`
+          .toLowerCase()
+          .includes(normalizedQuery);
+      });
 
     return (
       <section className="panel-card stack-md" aria-label={`${track.label} listening lessons`}>
@@ -1379,7 +1425,7 @@ export function ListeningDictationStudio({
                       <div>
                         <h3 style={{ fontSize: '1.04rem', margin: 0 }}>{lesson.title}</h3>
                         <span className="skill-format-tag">
-                          {lesson.level} · {lesson.scenario} · {lesson.durationLabel}
+                          {lesson.authorLabel ?? 'CLSL'} · {lesson.level} · {lesson.scenario} · {lesson.durationLabel}
                         </span>
                       </div>
                     </div>
@@ -1438,7 +1484,7 @@ export function ListeningDictationStudio({
         <div className="row-wrap" style={{ gap: '6px' }}>
           <span className="status-tag status-tag-neutral">Streak: {progress.streakDays}d</span>
           <span className="status-tag status-tag-neutral">
-            Lessons: {progress.completedLessonIds.length}/{DICTATION_LESSONS.length}
+            Lessons: {progress.completedLessonIds.length}/{allLessons.length}
           </span>
           <span className="status-tag status-tag-neutral">
             Avg: {avgAccuracy !== null ? `${avgAccuracy}%` : '--'}
@@ -1469,7 +1515,7 @@ export function ListeningDictationStudio({
 
       <div className="skills-grid">
         {visibleTracks.map((track) => {
-          const lessons = getLessonsForTrack(track.id);
+          const lessons = allLessons.filter((l) => l.trackId === track.id);
           const doneCount = lessons.filter((l) => completedLessonSet.has(l.id)).length;
           const pct = lessons.length > 0 ? Math.round((doneCount / lessons.length) * 100) : 0;
           return (

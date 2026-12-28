@@ -77,6 +77,7 @@ import {
   UploadIcon,
 } from './Icons';
 import { LifeSkillsQuestionAuthorForm } from './LifeSkillsQuestionAuthorForm';
+import { ListeningAudioAuthorPanel } from './ListeningAudioAuthorPanel';
 import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
@@ -4243,6 +4244,12 @@ export function TeacherStudio({
               </div>
             </form>
             ) : (
+              <>
+              <ListeningAudioAuthorPanel
+                isAdminMode={isAdminMode}
+                teacherId={normalizeAccessId(currentTeacherId)}
+                teacherName={session.displayName}
+              />
               <form
                 onSubmit={handleSaveQuestionSet}
                 data-teacher-editor="true"
@@ -4648,6 +4655,7 @@ export function TeacherStudio({
                   </button>
                 </div>
               </form>
+              </>
             )}
           </div>
         )}

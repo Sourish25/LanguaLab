@@ -1,13 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ListeningAudioAuthorPanel } from '../components/ListeningAudioAuthorPanel';
 import { ListeningDictationStudio } from '../components/ListeningDictationStudio';
 import { SkillDetailView } from '../components/SkillDetailView';
 import { DICTATION_LESSONS, DICTATION_TRACKS } from '../data/listeningDictation';
 import { createInitialState } from '../data/seedBank';
 import {
   assignSpeakerVoices,
+  estimateLessonDurationSeconds,
   getPauseAfterTurnMs,
   getTurnProsody,
+  parseWrittenScriptToSentences,
 } from '../domain/listeningAudio';
 import {
   buildEchoGapPrompt,
@@ -199,11 +202,11 @@ describe('CLSL Listening Studio engine and UI', () => {
     fireEvent.click(speedBtn);
     expect(screen.getByRole('button', { name: /Change playback speed \(currently 1\.15x\)/i })).toBeInTheDocument();
 
-    // Accent switcher stays intact
+    // Accent switcher stays intact (and switches from lesson default UK to US cleanly)
     const accentSelect = screen.getByLabelText(/Select speaker accent/i) as HTMLSelectElement;
     expect(accentSelect).toBeInTheDocument();
-    fireEvent.change(accentSelect, { target: { value: 'en-GB' } });
-    expect(accentSelect.value).toBe('en-GB');
+    fireEvent.change(accentSelect, { target: { value: 'en-US' } });
+    expect(accentSelect.value).toBe('en-US');
 
     // Comprehension check works end-to-end
     for (const q of firstLesson.comprehension) {
@@ -211,7 +214,7 @@ describe('CLSL Listening Studio engine and UI', () => {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(escaped) }));
     }
     fireEvent.click(screen.getByRole('button', { name: /Check Answers/i }));
-    expect(screen.getByText(/Comprehension Score: 3\/3 \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Comprehension Score: ${firstLesson.comprehension.length}/${firstLesson.comprehension.length} \\(100%\\)`, 'i'))).toBeInTheDocument();
 
     // Transcript & Ear Notes toggle cleanly
     fireEvent.click(screen.getByRole('button', { name: /Show Transcript/i }));
@@ -249,6 +252,93 @@ describe('CLSL Listening Studio engine and UI', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /Score Echo/i }));
     expect(screen.getByText(/Echo Accuracy:/i)).toBeInTheDocument();
+  });
+
+  it('keeps all built-in lessons at 1 to 5 minutes with distinct voice profiles', () => {
+    const profileIds = new Set(DICTATION_LESSONS.map((l) => l.voiceProfileId));
+    expect(profileIds.size).toBe(DICTATION_LESSONS.length);
+
+    for (const lesson of DICTATION_LESSONS) {
+      const sec = estimateLessonDurationSeconds(lesson.sentences, 1);
+      expect(sec, `${lesson.id} estimated ${sec}s`).toBeGreaterThanOrEqual(75);
+      expect(sec, `${lesson.id} estimated ${sec}s`).toBeLessThanOrEqual(300);
+    }
+
+    const parsed = parseWrittenScriptToSentences(
+      'Maya: Good morning, could I book a room for Friday?\nDevon: Sure, room four is open at ten fifteen.',
+      't1',
+    );
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].speaker).toBe('Maya');
+    expect(parsed[1].speaker).toBe('Devon');
+    expect(parsed[0].focusWords.length).toBeGreaterThan(0);
+
+    const voices = [
+      { name: 'Voice One Natural', lang: 'en-GB', localService: false },
+      { name: 'Voice Two Natural', lang: 'en-GB', localService: false },
+      { name: 'Voice Three Natural', lang: 'en-GB', localService: false },
+    ];
+    const vA = assignSpeakerVoices([{ speaker: 'Narrator' }], 'en-GB', voices, { voiceProfileId: 'uk-warm' });
+    const vB = assignSpeakerVoices([{ speaker: 'Narrator' }], 'en-GB', voices, { voiceProfileId: 'uk-host' });
+    expect(vA.get('Narrator')?.voice?.name).not.toBe(vB.get('Narrator')?.voice?.name);
+  });
+
+  it('allows a teacher to convert a written script into an audio lesson scoped only to their students', () => {
+    const teacherView = render(
+      <ListeningAudioAuthorPanel
+        isAdminMode={false}
+        teacherId="TCH-00001-1"
+        teacherName="Prof. Nair"
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/Audio Lesson Title/i), {
+      target: { value: 'Clinic Appointment Call' },
+    });
+    fireEvent.change(screen.getByLabelText(/Written Script \(Required\)/i), {
+      target: {
+        value:
+          'Patient: Good morning, I need to reschedule my Friday check-up.\nReceptionist: No problem, we have an opening next Monday morning at nine thirty.',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add Comprehension MCQ/i }));
+    fireEvent.change(screen.getByLabelText(/Audio question 1 prompt/i), {
+      target: { value: 'When is the new opening?' },
+    });
+    fireEvent.change(screen.getByLabelText(/Audio question 1 option A/i), { target: { value: 'Monday at nine thirty' } });
+    fireEvent.change(screen.getByLabelText(/Audio question 1 option B/i), { target: { value: 'Friday at noon' } });
+    fireEvent.change(screen.getByLabelText(/Audio question 1 option C/i), { target: { value: 'Wednesday evening' } });
+    fireEvent.change(screen.getByLabelText(/Audio question 1 option D/i), { target: { value: 'Saturday morning' } });
+    fireEvent.click(screen.getByRole('button', { name: /Publish Audio Lesson/i }));
+
+    expect(screen.getByRole('status')).toHaveTextContent(/Published "Clinic Appointment Call"/i);
+    teacherView.unmount();
+
+    // Assigned student sees the teacher-authored lesson
+    const studentView = render(
+      <ListeningDictationStudio
+        studentKey="STU-1"
+        studentTeacherId="TCH-00001-1"
+        videoQuestionCount={10}
+        onStartVideoMcq={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Open Conversations/i }));
+    expect(screen.getByRole('heading', { name: 'Clinic Appointment Call' })).toBeInTheDocument();
+    expect(screen.getByText(/Prof\. Nair/i)).toBeInTheDocument();
+    studentView.unmount();
+
+    // Student under another teacher does NOT see it
+    render(
+      <ListeningDictationStudio
+        studentKey="STU-2"
+        studentTeacherId="TCH-00001-2"
+        videoQuestionCount={10}
+        onStartVideoMcq={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Open Conversations/i }));
+    expect(screen.queryByRole('heading', { name: 'Clinic Appointment Call' })).not.toBeInTheDocument();
   });
 
   it('embeds Listening Studio cleanly inside SkillDetailView Listening while keeping Practice Listening intact', () => {
