@@ -6,6 +6,8 @@ import './styles/app.css';
 import './styles/about-page.css';
 import './styles/battle-gamification.css';
 import './styles/learn-phonetics.css';
+import './styles/listening-studio.css';
+import './styles/course-planner.css';
 import './styles/mobile/index.css';
 import './styles/theme-light/index.css';
 

@@ -5,15 +5,22 @@ import { SkillDetailView } from '../components/SkillDetailView';
 import { DICTATION_LESSONS, DICTATION_TRACKS } from '../data/listeningDictation';
 import { createInitialState } from '../data/seedBank';
 import {
+  assignSpeakerVoices,
+  getPauseAfterTurnMs,
+  getTurnProsody,
+} from '../domain/listeningAudio';
+import {
   buildEchoGapPrompt,
   buildHintSentence,
+  evaluateComprehensionAnswers,
   evaluateDictation,
   evaluateEchoGaps,
+  getNextPlaybackSpeed,
   loadDictationProgress,
   recordDictationCompletion,
 } from '../domain/listeningDictation';
 
-describe('CLSL Echo Dictation engine and studio', () => {
+describe('CLSL Listening Studio engine and UI', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -63,9 +70,36 @@ describe('CLSL Echo Dictation engine and studio', () => {
     );
     expect(ukUsGaps.allCorrect).toBe(true);
     expect(ukUsGaps.accuracyPercent).toBe(100);
+
+    // Single speed button cycle helper
+    expect(getNextPlaybackSpeed(0.75)).toBe(0.9);
+    expect(getNextPlaybackSpeed(0.9)).toBe(1);
+    expect(getNextPlaybackSpeed(1)).toBe(1.15);
+    expect(getNextPlaybackSpeed(1.15)).toBe(0.75);
   });
 
-  it('tracks completed sentences, lessons, and consecutive-day streaks in localStorage', () => {
+  it('prefers natural voices, separates dialogue speakers, and tunes prosody and pauses', () => {
+    const voices = [
+      { name: 'eSpeak en-gb', lang: 'en-GB', localService: true },
+      { name: 'Microsoft Libby Online (Natural)', lang: 'en-GB', localService: false },
+      { name: 'Microsoft Ryan Online (Natural)', lang: 'en-GB', localService: false },
+      { name: 'Google US English', lang: 'en-US', localService: false },
+    ];
+    const map = assignSpeakerVoices(
+      [{ speaker: 'Maya' }, { speaker: 'Devon' }],
+      'en-GB',
+      voices,
+    );
+    expect(map.get('Maya')?.voice?.name).toContain('Libby');
+    expect(map.get('Devon')?.voice?.name).toContain('Ryan');
+
+    const questionProsody = getTurnProsody('Are you free tomorrow?', { pitch: 1, rateFactor: 0.98 }, 1, false);
+    const statementProsody = getTurnProsody('Yes, see you then.', { pitch: 1, rateFactor: 0.98 }, 1, true);
+    expect(questionProsody.pitch).toBeGreaterThan(statementProsody.pitch);
+    expect(getPauseAfterTurnMs('Maya', 'Devon')).toBeGreaterThan(getPauseAfterTurnMs('Maya', 'Maya'));
+  });
+
+  it('tracks completed sentences, lessons, comprehension checks, and streaks in localStorage', () => {
     const day1 = new Date('2026-12-20T10:00:00.000Z');
     const day2 = new Date('2026-12-21T10:00:00.000Z');
     const lessonIds = ['s1', 's2'];
@@ -95,9 +129,20 @@ describe('CLSL Echo Dictation engine and studio', () => {
     expect(prog.streakDays).toBe(2);
     expect(prog.completedLessonIds).toEqual(['l1']);
     expect(prog.totalWordsDecoded).toBe(14);
+
+    const quizScore = evaluateComprehensionAnswers(
+      [
+        { id: 'q1', correctIndex: 1 },
+        { id: 'q2', correctIndex: 0 },
+      ],
+      { q1: 1, q2: 2 },
+    );
+    expect(quizScore.allAnswered).toBe(true);
+    expect(quizScore.correctCount).toBe(1);
+    expect(quizScore.accuracyPercent).toBe(50);
   });
 
-  it('renders all 5 Echo tracks plus Video MCQ Lessons and filters by CEFR level', () => {
+  it('renders all 5 listening tracks plus Video MCQ Lessons and filters by Foundational/Independent/Proficient', () => {
     const onStartVideo = vi.fn();
     render(
       <ListeningDictationStudio
@@ -107,24 +152,31 @@ describe('CLSL Echo Dictation engine and studio', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: /Active Dictation Tracks/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Active Listening Tracks/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Foundational' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Independent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Proficient' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'A1-A2' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'B1-B2' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'C1-C2' })).not.toBeInTheDocument();
+
     for (const track of DICTATION_TRACKS) {
       expect(screen.getByRole('heading', { name: track.label })).toBeInTheDocument();
     }
     expect(screen.getByRole('heading', { name: /Video MCQ Lessons/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'C1-C2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Proficient' }));
     expect(screen.getByRole('heading', { name: 'News & Global Briefs' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Academic & IELTS' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Academic & Lectures' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Short Stories' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Start Video Lessons/i }));
     expect(onStartVideo).toHaveBeenCalledTimes(1);
   });
 
-  it('runs Type Mode (hint, paste guard, check, Ear Note), Echo Gap, and Shadow Read modes', () => {
+  it('plays full audio with a single speed toggle, keeps accent selector, and runs Comprehension, Echo Gap, Dictation Type, and Shadow Read', () => {
     const firstLesson = DICTATION_LESSONS[0];
-    const firstSentence = firstLesson.sentences[0];
+    const fullText = firstLesson.sentences.map((s) => s.text).join(' ');
 
     render(
       <ListeningDictationStudio
@@ -135,28 +187,55 @@ describe('CLSL Echo Dictation engine and studio', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Open Short Stories/i }));
-    fireEvent.click(screen.getAllByRole('button', { name: /Start Lesson/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Start Listening/i })[0]);
     expect(screen.getByRole('heading', { name: firstLesson.title })).toBeInTheDocument();
+    expect(screen.getByText(/Before You Listen: Key Phrases/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Play Full Audio/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Sentence 1 of/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Slow 0\.7x/i })).not.toBeInTheDocument();
 
-    // Hint reveals the first word progressively
-    fireEvent.click(screen.getByRole('button', { name: /Hint \(Next Word\)/i }));
+    // Single cycling playback speed button
+    const speedBtn = screen.getByRole('button', { name: /Change playback speed \(currently 1x\)/i });
+    fireEvent.click(speedBtn);
+    expect(screen.getByRole('button', { name: /Change playback speed \(currently 1\.15x\)/i })).toBeInTheDocument();
+
+    // Accent switcher stays intact
+    const accentSelect = screen.getByLabelText(/Select speaker accent/i) as HTMLSelectElement;
+    expect(accentSelect).toBeInTheDocument();
+    fireEvent.change(accentSelect, { target: { value: 'en-GB' } });
+    expect(accentSelect.value).toBe('en-GB');
+
+    // Comprehension check works end-to-end
+    for (const q of firstLesson.comprehension) {
+      const escaped = q.options[q.correctIndex].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(escaped) }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Check Answers/i }));
+    expect(screen.getByText(/Comprehension Score: 3\/3 \(100%\)/i)).toBeInTheDocument();
+
+    // Transcript & Ear Notes toggle cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Show Transcript/i }));
+    expect(screen.getByText(firstLesson.sentences[0].text)).toBeInTheDocument();
+    expect(screen.getAllByText(/Ear Note:/i).length).toBe(firstLesson.sentences.length);
+
+    // Switch to Dictation Type mode: hint, paste guard, full-passage check
+    fireEvent.click(screen.getByRole('tab', { name: /Dictation Type/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Hint \(\+3 Words\)/i }));
     expect(screen.getByLabelText(/Word slot hints/i).textContent).toContain('Last');
-
-    // Paste guard blocks pasting cheats
-    const input = screen.getByLabelText(/Type exactly what you hear/i);
+    const input = screen.getByLabelText(/Listen to the full audio and type what you hear/i);
     fireEvent.paste(input);
-    expect(screen.getByText(/Paste is disabled for Echo Dictation/i)).toBeInTheDocument();
-
-    // Exact typed answer scores 100% and reveals Ear Note
-    fireEvent.change(input, { target: { value: firstSentence.text } });
+    expect(screen.getByText(/Paste is disabled in Listening exercises/i)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: fullText } });
     fireEvent.click(screen.getByRole('button', { name: /Check Answer/i }));
     expect(screen.getByText(/Exact match! Great ear./i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/CLSL Ear Note/i)).toBeInTheDocument();
 
-    // Switch to Echo Gap mode and fill focus words
+    // Switch to Echo Gap mode: full passage blanks graded cleanly
     fireEvent.click(screen.getByRole('tab', { name: /Echo Gap/i }));
-    firstSentence.focusWords.forEach((word, idx) => {
-      fireEvent.change(screen.getByLabelText(new RegExp(`Missing word ${idx + 1}`, 'i')), {
+    const allGapAnswers = firstLesson.sentences.flatMap((s) =>
+      buildEchoGapPrompt(s.text, s.focusWords).answers,
+    );
+    allGapAnswers.forEach((word, idx) => {
+      fireEvent.change(screen.getByLabelText(new RegExp(`^Missing word ${idx + 1}$`, 'i')), {
         target: { value: word },
       });
     });
@@ -166,13 +245,13 @@ describe('CLSL Echo Dictation engine and studio', () => {
     // Switch to Shadow Read mode and score typed echo fallback
     fireEvent.click(screen.getByRole('tab', { name: /Shadow Read/i }));
     fireEvent.change(screen.getByLabelText(/Your spoken echo/i), {
-      target: { value: firstSentence.text },
+      target: { value: fullText },
     });
     fireEvent.click(screen.getByRole('button', { name: /Score Echo/i }));
     expect(screen.getByText(/Echo Accuracy:/i)).toBeInTheDocument();
   });
 
-  it('embeds Echo Studio cleanly inside SkillDetailView Listening while keeping Practice Listening intact', () => {
+  it('embeds Listening Studio cleanly inside SkillDetailView Listening while keeping Practice Listening intact', () => {
     const state = createInitialState();
     render(
       <SkillDetailView
@@ -186,7 +265,7 @@ describe('CLSL Echo Dictation engine and studio', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { name: /Active Dictation Tracks/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Active Listening Tracks/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Practice Listening/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Topic Breakdown/i })).toBeInTheDocument();
   });

@@ -1,8 +1,16 @@
 import { areEnglishVariantsEquivalent, toCanonicalEnglishToken } from './ukUsVariants';
 
-export type DictationMode = 'type' | 'gap' | 'shadow';
+export type DictationMode = 'quiz' | 'gap' | 'type' | 'shadow';
 export type DictationAccent = 'en-US' | 'en-GB' | 'en-IN' | 'en-AU';
 export type DictationSpeed = 0.75 | 0.9 | 1 | 1.15;
+
+export const DICTATION_SPEED_CYCLE: readonly DictationSpeed[] = [0.75, 0.9, 1, 1.15];
+
+export function getNextPlaybackSpeed(current: DictationSpeed): DictationSpeed {
+  const idx = DICTATION_SPEED_CYCLE.indexOf(current);
+  if (idx === -1) return 1;
+  return DICTATION_SPEED_CYCLE[(idx + 1) % DICTATION_SPEED_CYCLE.length];
+}
 
 export interface DictationWordDiff {
   expected: string;
@@ -45,7 +53,7 @@ const PROGRESS_STORAGE_KEY = 'langualab:listening-dictation:v1';
 const PREFS_STORAGE_KEY = 'langualab:listening-dictation:prefs:v1';
 
 export const DEFAULT_DICTATION_PREFS: DictationPrefs = {
-  mode: 'type',
+  mode: 'quiz',
   accent: 'en-US',
   speed: 1,
   autoPlay: false,
@@ -314,13 +322,123 @@ export function recordDictationCompletion(
   return next;
 }
 
+export function recordFullLessonCompletion(
+  studentKey: string,
+  payload: {
+    lessonId: string;
+    lessonSentenceIds: readonly string[];
+    accuracyPercent: number;
+    wordsDecoded: number;
+    now?: Date;
+  },
+): DictationProgressState {
+  const norm = studentKey.trim() || 'guest';
+  const all = readAllProgress();
+  const prev = loadDictationProgress(norm);
+
+  const completedSet = new Set(prev.completedSentenceIds);
+  let newWordContribution = 0;
+  const bestMap = { ...prev.bestAccuracyBySentence };
+
+  for (const sId of payload.lessonSentenceIds) {
+    if (!completedSet.has(sId)) {
+      newWordContribution = payload.wordsDecoded;
+    }
+    if (payload.accuracyPercent >= 70) {
+      completedSet.add(sId);
+    }
+    const prevBest = bestMap[sId] ?? 0;
+    if (payload.accuracyPercent > prevBest) {
+      bestMap[sId] = payload.accuracyPercent;
+    }
+  }
+
+  const lessonSet = new Set(prev.completedLessonIds);
+  if (payload.accuracyPercent >= 70 && payload.lessonSentenceIds.length > 0) {
+    lessonSet.add(payload.lessonId);
+  }
+
+  const now = payload.now ?? new Date();
+  const today = todayKey(now);
+  const yesterday = yesterdayKey(now);
+  let nextStreak = prev.streakDays;
+  if (prev.lastActiveDate === today) {
+    nextStreak = Math.max(1, prev.streakDays);
+  } else if (prev.lastActiveDate === yesterday) {
+    nextStreak = Math.max(1, prev.streakDays) + 1;
+  } else {
+    nextStreak = 1;
+  }
+
+  const next: DictationProgressState = {
+    completedSentenceIds: [...completedSet],
+    completedLessonIds: [...lessonSet],
+    bestAccuracyBySentence: bestMap,
+    totalWordsDecoded: prev.totalWordsDecoded + Math.max(0, newWordContribution),
+    streakDays: nextStreak,
+    lastActiveDate: today,
+  };
+
+  all[norm] = next;
+  try {
+    window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota errors.
+  }
+  return next;
+}
+
+export function evaluateComprehensionAnswers(
+  questions: readonly { id: string; correctIndex: number }[],
+  selectedByQuestionId: Readonly<Record<string, number>>,
+): {
+  answeredCount: number;
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPercent: number;
+  allCorrect: boolean;
+  allAnswered: boolean;
+  resultsByQuestionId: Record<string, boolean>;
+} {
+  const resultsByQuestionId: Record<string, boolean> = {};
+  let answeredCount = 0;
+  let correctCount = 0;
+
+  for (const q of questions) {
+    const picked = selectedByQuestionId[q.id];
+    if (typeof picked === 'number') {
+      answeredCount += 1;
+      const ok = picked === q.correctIndex;
+      resultsByQuestionId[q.id] = ok;
+      if (ok) correctCount += 1;
+    } else {
+      resultsByQuestionId[q.id] = false;
+    }
+  }
+
+  const totalQuestions = questions.length;
+  const accuracyPercent = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+
+  return {
+    answeredCount,
+    correctCount,
+    totalQuestions,
+    accuracyPercent,
+    allCorrect: totalQuestions > 0 && correctCount === totalQuestions,
+    allAnswered: totalQuestions > 0 && answeredCount === totalQuestions,
+    resultsByQuestionId,
+  };
+}
+
 export function loadDictationPrefs(): DictationPrefs {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_DICTATION_PREFS;
     const parsed = JSON.parse(raw) as Partial<DictationPrefs>;
     const mode: DictationMode =
-      parsed.mode === 'gap' || parsed.mode === 'shadow' ? parsed.mode : 'type';
+      parsed.mode === 'gap' || parsed.mode === 'shadow' || parsed.mode === 'type' || parsed.mode === 'quiz'
+        ? parsed.mode
+        : 'quiz';
     const accent: DictationAccent =
       parsed.accent === 'en-GB' || parsed.accent === 'en-IN' || parsed.accent === 'en-AU'
         ? parsed.accent

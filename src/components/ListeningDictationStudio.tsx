@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DICTATION_LESSONS,
+  DICTATION_LEVELS,
   DICTATION_TRACKS,
   getLessonsForTrack,
   getTrackMeta,
-  type DictationCefr,
   type DictationLesson,
+  type DictationLevel,
   type DictationTrackId,
 } from '../data/listeningDictation';
 import {
+  assignSpeakerVoices,
+  estimateLessonDurationSeconds,
+  estimateTurnDurationSeconds,
+  formatPlaybackTime,
+  getPauseAfterTurnMs,
+  getTurnProsody,
+} from '../domain/listeningAudio';
+import {
   buildEchoGapPrompt,
   buildHintSentence,
+  evaluateComprehensionAnswers,
   evaluateDictation,
   evaluateEchoGaps,
+  getNextPlaybackSpeed,
   loadDictationPrefs,
   loadDictationProgress,
-  recordDictationCompletion,
+  recordFullLessonCompletion,
   saveDictationPrefs,
   type DictationAccent,
   type DictationEvalResult,
@@ -26,7 +37,7 @@ import {
 } from '../domain/listeningDictation';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
-import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon, SkillIcon } from './Icons';
+import { ArrowLeftIcon, SkillIcon, SoundOnIcon, SpeakingIcon } from './Icons';
 
 interface SpeechRecLike {
   continuous: boolean;
@@ -55,27 +66,34 @@ const ACCENT_OPTIONS: readonly { code: DictationAccent; short: string; label: st
   { code: 'en-AU', short: 'AU', label: 'Australian English' },
 ];
 
-const SPEED_OPTIONS: readonly DictationSpeed[] = [0.75, 0.9, 1, 1.15];
-const CEFR_FILTERS: readonly ('all' | DictationCefr)[] = ['all', 'A1-A2', 'B1-B2', 'C1-C2'];
+const LEVEL_FILTERS: readonly ('all' | DictationLevel)[] = ['all', ...DICTATION_LEVELS];
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 const MODE_OPTIONS: readonly { id: DictationMode; label: string; hint: string }[] = [
-  { id: 'type', label: 'Type Mode', hint: 'Listen and type the full sentence' },
-  { id: 'gap', label: 'Echo Gap', hint: 'Fill in key connected-speech words' },
-  { id: 'shadow', label: 'Shadow Read', hint: 'Listen and echo the sentence aloud' },
+  { id: 'quiz', label: 'Comprehension', hint: 'Answer questions about the full audio' },
+  { id: 'gap', label: 'Echo Gap', hint: 'Fill in key words across the whole audio' },
+  { id: 'type', label: 'Dictation Type', hint: 'Type the full passage you hear' },
+  { id: 'shadow', label: 'Shadow Read', hint: 'Repeat the full passage aloud' },
 ];
 
-function findVoice(accent: DictationAccent): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+type PlaybackStatus = 'idle' | 'playing' | 'paused' | 'ended';
+
+function getBrowserVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   try {
-    const voices = window.speechSynthesis.getVoices();
-    const norm = accent.toLowerCase();
-    const exact = voices.find((v) => v.lang.toLowerCase() === norm);
-    if (exact) return exact;
-    const prefix = norm.split('-')[0];
-    return voices.find((v) => v.lang.toLowerCase().startsWith(`${prefix}-`)) ?? null;
+    return window.speechSynthesis.getVoices();
   } catch {
-    return null;
+    return [];
   }
+}
+
+function getFullLessonText(lesson: DictationLesson): string {
+  return lesson.sentences.map((s) => s.text).join(' ');
+}
+
+function countLessonSpeakers(lesson: DictationLesson): number {
+  const unique = new Set(lesson.sentences.map((s) => (s.speaker ?? 'Narrator').trim() || 'Narrator'));
+  return unique.size;
 }
 
 export interface ListeningDictationStudioProps {
@@ -95,36 +113,76 @@ export function ListeningDictationStudio({
     loadDictationProgress(studentKey),
   );
   const [prefs, setPrefs] = useState<DictationPrefs>(() => loadDictationPrefs());
-  const [cefrFilter, setCefrFilter] = useState<'all' | DictationCefr>('all');
+  const [levelFilter, setLevelFilter] = useState<'all' | DictationLevel>('all');
   const [selectedTrackId, setSelectedTrackId] = useState<DictationTrackId | null>(null);
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
-  const [sentenceIdx, setSentenceIdx] = useState(0);
-  const [lessonFinished, setLessonFinished] = useState(false);
 
-  // Per-sentence interactive state
+  // Full-audio continuous playback state
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
+    getBrowserVoices(),
+  );
+  const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>('idle');
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [activeTurnIdx, setActiveTurnIdx] = useState(0);
+  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
+
+  // Lesson task UI state
+  const [showWarmup, setShowWarmup] = useState(true);
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  // Comprehension Quiz state
+  const [quizSelections, setQuizSelections] = useState<Record<string, number>>({});
+  const [quizSubmitted, setQuizSubmitted] = useState(false);
+
+  // Full-passage Dictation Type state
   const [typedInput, setTypedInput] = useState('');
   const [revealedHintWords, setRevealedHintWords] = useState(0);
-  const [revealedFull, setRevealedFull] = useState(false);
+  const [revealedFullType, setRevealedFullType] = useState(false);
   const [typeResult, setTypeResult] = useState<DictationEvalResult | null>(null);
 
+  // Full-passage Echo Gap state
   const [gapInputs, setGapInputs] = useState<string[]>([]);
   const [gapResult, setGapResult] = useState<ReturnType<typeof evaluateEchoGaps> | null>(null);
 
+  // Full-passage Shadow Read state
   const [shadowTranscript, setShadowTranscript] = useState('');
   const [shadowSubmitted, setShadowSubmitted] = useState(false);
+  const [showShadowScript, setShowShadowScript] = useState(false);
   const [isMicListening, setIsMicListening] = useState(false);
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [sessionScores, setSessionScores] = useState<Record<string, number>>({});
 
   const recRef = useRef<SpeechRecLike | null>(null);
   const shadowStartRef = useRef<number>(Date.now());
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const playbackRunIdRef = useRef(0);
+  const pauseTimerRef = useRef<number | null>(null);
+  const tickTimerRef = useRef<number | null>(null);
+  const activeTurnIdxRef = useRef(0);
+  const playbackStatusRef = useRef<PlaybackStatus>('idle');
+
+  useEffect(() => {
+    playbackStatusRef.current = playbackStatus;
+  }, [playbackStatus]);
 
   useEffect(() => {
     setProgress(loadDictationProgress(studentKey));
   }, [studentKey]);
+
+  // Keep voice list updated when browsers load neural/online voices asynchronously.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+    const synth = window.speechSynthesis;
+    const refreshVoices = () => setAvailableVoices(getBrowserVoices());
+    refreshVoices();
+    if (typeof synth.addEventListener === 'function') {
+      synth.addEventListener('voiceschanged', refreshVoices);
+      return () => synth.removeEventListener('voiceschanged', refreshVoices);
+    }
+    const prev = synth.onvoiceschanged;
+    synth.onvoiceschanged = refreshVoices;
+    return () => {
+      synth.onvoiceschanged = prev;
+    };
+  }, []);
 
   const updatePrefs = useCallback((patch: Partial<DictationPrefs>) => {
     setPrefs((prev) => {
@@ -138,24 +196,94 @@ export function ListeningDictationStudio({
     () => (activeLessonId ? DICTATION_LESSONS.find((l) => l.id === activeLessonId) ?? null : null),
     [activeLessonId],
   );
-  const activeSentence = activeLesson ? activeLesson.sentences[sentenceIdx] ?? null : null;
 
-  const echoGapData = useMemo(
-    () =>
-      activeSentence
-        ? buildEchoGapPrompt(activeSentence.text, activeSentence.focusWords)
-        : { parts: [], answers: [] },
-    [activeSentence],
+  const fullLessonText = useMemo(
+    () => (activeLesson ? getFullLessonText(activeLesson) : ''),
+    [activeLesson],
   );
 
+  const fullEchoGapLines = useMemo(() => {
+    if (!activeLesson) {
+      return {
+        lines: [] as Array<{
+          sentenceId: string;
+          speaker?: string;
+          parts: ReturnType<typeof buildEchoGapPrompt>['parts'];
+          offset: number;
+        }>,
+        allAnswers: [] as string[],
+      };
+    }
+    const allAnswers: string[] = [];
+    const lines = activeLesson.sentences.map((s) => {
+      const built = buildEchoGapPrompt(s.text, s.focusWords);
+      const offset = allAnswers.length;
+      allAnswers.push(...built.answers);
+      return {
+        sentenceId: s.id,
+        speaker: s.speaker,
+        parts: built.parts,
+        offset,
+      };
+    });
+    return { lines, allAnswers };
+  }, [activeLesson]);
+
+  const speakerVoiceMap = useMemo(
+    () =>
+      activeLesson
+        ? assignSpeakerVoices(activeLesson.sentences, prefs.accent, availableVoices)
+        : new Map(),
+    [activeLesson, prefs.accent, availableVoices],
+  );
+
+  const estimatedDurationSec = useMemo(
+    () =>
+      activeLesson ? estimateLessonDurationSeconds(activeLesson.sentences, prefs.speed) : 0,
+    [activeLesson, prefs.speed],
+  );
+
+  const activeVoiceSummary = useMemo(() => {
+    if (!activeLesson) return 'Natural Voice';
+    const uniqueNames = new Set<string>();
+    speakerVoiceMap.forEach((assignment) => {
+      if (assignment.voice?.name) uniqueNames.add(assignment.voice.name);
+    });
+    const speakerCount = countLessonSpeakers(activeLesson);
+    if (uniqueNames.size >= 2) {
+      return `${speakerCount} distinct voices`;
+    }
+    if (uniqueNames.size === 1) {
+      const first = [...uniqueNames][0];
+      return speakerCount > 1 ? `${first} (multi-pitch dialogue)` : first;
+    }
+    return speakerCount > 1 ? `${speakerCount} speakers (browser voice)` : 'Continuous natural pacing';
+  }, [activeLesson, speakerVoiceMap]);
+
+  const clearTimers = useCallback(() => {
+    if (pauseTimerRef.current !== null) {
+      window.clearTimeout(pauseTimerRef.current);
+      pauseTimerRef.current = null;
+    }
+    if (tickTimerRef.current !== null) {
+      window.clearInterval(tickTimerRef.current);
+      tickTimerRef.current = null;
+    }
+  }, []);
+
   const stopAudio = useCallback(() => {
+    playbackRunIdRef.current += 1;
+    clearTimers();
     try {
       window.speechSynthesis?.cancel();
     } catch {
       // Ignore synthesis cancel errors.
     }
-    setIsPlayingAudio(false);
-  }, []);
+    activeTurnIdxRef.current = 0;
+    setActiveTurnIdx(0);
+    setElapsedSec(0);
+    setPlaybackStatus('idle');
+  }, [clearTimers]);
 
   const stopMic = useCallback(() => {
     try {
@@ -174,145 +302,306 @@ export function ListeningDictationStudio({
     };
   }, [stopAudio, stopMic]);
 
-  const resetSentenceInputs = useCallback(() => {
-    stopMic();
-    setTypedInput('');
-    setRevealedHintWords(0);
-    setRevealedFull(false);
-    setTypeResult(null);
-    setGapInputs([]);
-    setGapResult(null);
-    setShadowTranscript('');
-    setShadowSubmitted(false);
-    setPasteNotice(null);
-    setSpeechNotice(null);
-  }, [stopMic]);
+  const startProgressTicker = useCallback(
+    (runId: number, maxSeconds: number) => {
+      if (tickTimerRef.current !== null) {
+        window.clearInterval(tickTimerRef.current);
+      }
+      tickTimerRef.current = window.setInterval(() => {
+        if (playbackRunIdRef.current !== runId) return;
+        setElapsedSec((prev) => Math.min(maxSeconds, prev + 0.25));
+      }, 250);
+    },
+    [],
+  );
 
-  const playSentenceAudio = useCallback(
-    (overrideRate?: number) => {
-      if (!activeSentence) return;
+  const playFullAudio = useCallback(
+    (opts?: { startIndex?: number; accent?: DictationAccent; speed?: DictationSpeed }) => {
+      if (!activeLesson || activeLesson.sentences.length === 0) return;
       if (
         typeof window === 'undefined' ||
         !('speechSynthesis' in window) ||
         typeof SpeechSynthesisUtterance === 'undefined'
       ) {
         setSpeechNotice(
-          'Audio playback is unavailable in this browser. Use Hint or Reveal to practice the sentence text.',
+          'Audio playback is unavailable in this browser. You can open the Transcript panel below to study the scenario.',
         );
         return;
       }
+
+      const useAccent = opts?.accent ?? prefs.accent;
+      const useSpeed = opts?.speed ?? prefs.speed;
+      const startIndex = Math.max(0, Math.min(activeLesson.sentences.length - 1, opts?.startIndex ?? 0));
+
+      const voicesNow = availableVoices.length > 0 ? availableVoices : getBrowserVoices();
+      const voiceMap = assignSpeakerVoices(activeLesson.sentences, useAccent, voicesNow);
+      const totalEstimated = estimateLessonDurationSeconds(activeLesson.sentences, useSpeed);
+
+      let initialElapsed = 0;
+      for (let i = 0; i < startIndex; i += 1) {
+        initialElapsed += estimateTurnDurationSeconds(activeLesson.sentences[i].text, useSpeed);
+        initialElapsed +=
+          getPauseAfterTurnMs(
+            activeLesson.sentences[i].speaker,
+            activeLesson.sentences[i + 1]?.speaker,
+          ) / 1000;
+      }
+
+      playbackRunIdRef.current += 1;
+      const runId = playbackRunIdRef.current;
+      clearTimers();
+
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(activeSentence.text);
-        const voice = findVoice(prefs.accent);
-        if (voice) {
-          utter.voice = voice;
-          utter.lang = voice.lang;
-        } else {
-          utter.lang = prefs.accent;
-        }
-        utter.rate = overrideRate ?? prefs.speed;
-        utter.onstart = () => setIsPlayingAudio(true);
-        utter.onend = () => setIsPlayingAudio(false);
-        utter.onerror = () => setIsPlayingAudio(false);
-        setSpeechNotice(null);
-        setIsPlayingAudio(true);
-        window.speechSynthesis.speak(utter);
       } catch {
-        setIsPlayingAudio(false);
-        setSpeechNotice('Could not play audio clip. Try clicking Play again.');
+        // Ignore cancel errors.
       }
+
+      setSpeechNotice(null);
+      setElapsedSec(initialElapsed);
+      activeTurnIdxRef.current = startIndex;
+      setActiveTurnIdx(startIndex);
+      setPlaybackStatus('playing');
+      startProgressTicker(runId, totalEstimated);
+
+      const speakTurn = (idx: number) => {
+        if (playbackRunIdRef.current !== runId) return;
+        const turn = activeLesson.sentences[idx];
+        if (!turn) {
+          clearTimers();
+          setElapsedSec(totalEstimated);
+          setPlaybackStatus('ended');
+          return;
+        }
+
+        activeTurnIdxRef.current = idx;
+        setActiveTurnIdx(idx);
+
+        const speakerKey = (turn.speaker ?? 'Narrator').trim() || 'Narrator';
+        const assignment = voiceMap.get(speakerKey) ?? { voice: null, pitch: 1, rateFactor: 0.97 };
+        const prosody = getTurnProsody(
+          turn.text,
+          assignment,
+          useSpeed,
+          idx === activeLesson.sentences.length - 1,
+        );
+
+        try {
+          const utter = new SpeechSynthesisUtterance(turn.text);
+          if (assignment.voice) {
+            utter.voice = assignment.voice;
+            utter.lang = assignment.voice.lang;
+          } else {
+            utter.lang = useAccent;
+          }
+          utter.rate = prosody.rate;
+          utter.pitch = prosody.pitch;
+
+          utter.onend = () => {
+            if (playbackRunIdRef.current !== runId) return;
+            if (idx + 1 >= activeLesson.sentences.length) {
+              clearTimers();
+              setElapsedSec(totalEstimated);
+              setPlaybackStatus('ended');
+              return;
+            }
+            const pauseMs = getPauseAfterTurnMs(turn.speaker, activeLesson.sentences[idx + 1].speaker);
+            pauseTimerRef.current = window.setTimeout(() => {
+              speakTurn(idx + 1);
+            }, pauseMs);
+          };
+
+          utter.onerror = (event) => {
+            if (playbackRunIdRef.current !== runId) return;
+            if (event?.error === 'canceled' || event?.error === 'interrupted') return;
+            clearTimers();
+            setPlaybackStatus('idle');
+            setSpeechNotice('Audio playback stopped unexpectedly. Click Play Audio to try again.');
+          };
+
+          window.speechSynthesis.speak(utter);
+        } catch {
+          clearTimers();
+          setPlaybackStatus('idle');
+          setSpeechNotice('Could not start audio playback in this browser.');
+        }
+      };
+
+      speakTurn(startIndex);
     },
-    [activeSentence, prefs.accent, prefs.speed],
+    [activeLesson, availableVoices, clearTimers, prefs.accent, prefs.speed, startProgressTicker],
   );
 
-  // Auto-play on sentence change when enabled
-  useEffect(() => {
-    if (activeLesson && activeSentence && !lessonFinished && prefs.autoPlay) {
-      const id = window.setTimeout(() => playSentenceAudio(), 120);
-      return () => window.clearTimeout(id);
+  const handlePauseOrResume = useCallback(() => {
+    if (playbackStatus === 'playing') {
+      playbackRunIdRef.current += 1;
+      clearTimers();
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // Ignore cancel errors.
+      }
+      setPlaybackStatus('paused');
+      playSound('click');
+      return;
     }
-    return undefined;
-  }, [activeLesson, activeSentence, lessonFinished, prefs.autoPlay, playSentenceAudio]);
 
-  // Keyboard shortcut: Alt+R to replay audio inside lesson player
+    if (playbackStatus === 'paused') {
+      playSound('click');
+      playFullAudio({ startIndex: activeTurnIdxRef.current });
+      return;
+    }
+
+    playSound('start');
+    playFullAudio({ startIndex: 0 });
+  }, [clearTimers, playbackStatus, playFullAudio]);
+
+  const handleCycleSpeed = useCallback(() => {
+    const nextSpeed = getNextPlaybackSpeed(prefs.speed);
+    playSound('select');
+    updatePrefs({ speed: nextSpeed });
+    if (playbackStatusRef.current === 'playing') {
+      playFullAudio({ startIndex: activeTurnIdxRef.current, speed: nextSpeed });
+    }
+  }, [playFullAudio, prefs.speed, updatePrefs]);
+
+  const handleAccentChange = useCallback(
+    (nextAccent: DictationAccent) => {
+      updatePrefs({ accent: nextAccent });
+      if (playbackStatusRef.current === 'playing') {
+        playFullAudio({ startIndex: activeTurnIdxRef.current, accent: nextAccent });
+      }
+    },
+    [playFullAudio, updatePrefs],
+  );
+
+  // Keyboard shortcut: Alt+R replays the full audio from the start
   useEffect(() => {
-    if (!activeLesson || lessonFinished) return undefined;
+    if (!activeLesson) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && (event.key === 'r' || event.key === 'R')) {
         event.preventDefault();
-        playSentenceAudio();
+        playFullAudio({ startIndex: 0 });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeLesson, lessonFinished, playSentenceAudio]);
+  }, [activeLesson, playFullAudio]);
 
-  const recordSentenceResult = useCallback(
+  const resetLessonTaskState = useCallback(() => {
+    stopMic();
+    setQuizSelections({});
+    setQuizSubmitted(false);
+    setTypedInput('');
+    setRevealedHintWords(0);
+    setRevealedFullType(false);
+    setTypeResult(null);
+    setGapInputs([]);
+    setGapResult(null);
+    setShadowTranscript('');
+    setShadowSubmitted(false);
+    setShowShadowScript(false);
+    setPasteNotice(null);
+    setSpeechNotice(null);
+  }, [stopMic]);
+
+  const recordLessonResult = useCallback(
     (accuracyPercent: number, wordsDecoded: number) => {
-      if (!activeLesson || !activeSentence) return;
-      const next = recordDictationCompletion(studentKey, {
-        sentenceId: activeSentence.id,
+      if (!activeLesson) return;
+      const next = recordFullLessonCompletion(studentKey, {
         lessonId: activeLesson.id,
         lessonSentenceIds: activeLesson.sentences.map((s) => s.id),
         accuracyPercent,
         wordsDecoded,
       });
       setProgress(next);
-      setSessionScores((prev) => ({
-        ...prev,
-        [activeSentence.id]: Math.max(prev[activeSentence.id] ?? 0, accuracyPercent),
-      }));
     },
-    [activeLesson, activeSentence, studentKey],
+    [activeLesson, studentKey],
   );
 
-  const handleCheckType = () => {
-    if (!activeSentence) return;
-    const result = evaluateDictation(activeSentence.text, typedInput);
-    setTypeResult(result);
-    if (result.accuracyPercent >= 80) {
-      playSound('success');
-    } else {
-      playSound('error');
+  const openLesson = (lesson: DictationLesson) => {
+    playSound('start');
+    stopAudio();
+    resetLessonTaskState();
+    setShowWarmup(true);
+    setShowTranscript(false);
+    setActiveLessonId(lesson.id);
+    setSelectedTrackId(lesson.trackId);
+  };
+
+  // Optional auto-play when opening a lesson if user enabled Auto-play
+  useEffect(() => {
+    if (activeLesson && prefs.autoPlay && playbackStatus === 'idle' && !speechNotice) {
+      const id = window.setTimeout(() => playFullAudio({ startIndex: 0 }), 180);
+      return () => window.clearTimeout(id);
     }
-    recordSentenceResult(result.accuracyPercent, result.matchedCount);
+    return undefined;
+    // Only run on lesson open or autoPlay toggle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeLesson?.id, prefs.autoPlay]);
+
+  const handlePasteGuard = (event: React.ClipboardEvent) => {
+    event.preventDefault();
+    setPasteNotice('Paste is disabled in Listening exercises so your ear does the work.');
+    playSound('error');
   };
 
-  const handleRevealNextWord = () => {
-    if (!activeSentence) return;
-    const wordCount = activeSentence.text.trim().split(/\s+/).filter(Boolean).length;
-    setRevealedHintWords((prev) => Math.min(wordCount, prev + 1));
-    playSound('click');
+  // Handlers: Comprehension Quiz
+  const quizEval = useMemo(
+    () =>
+      activeLesson
+        ? evaluateComprehensionAnswers(activeLesson.comprehension, quizSelections)
+        : null,
+    [activeLesson, quizSelections],
+  );
+
+  const handleCheckQuiz = () => {
+    if (!activeLesson || !quizEval || !quizEval.allAnswered) return;
+    setQuizSubmitted(true);
+    playSound(quizEval.accuracyPercent >= 70 ? 'success' : 'error');
+    const totalWords = fullLessonText.trim().split(/\s+/).filter(Boolean).length;
+    recordLessonResult(quizEval.accuracyPercent, Math.round((totalWords * quizEval.accuracyPercent) / 100));
   };
 
-  const handleRevealFullSentence = () => {
-    if (!activeSentence) return;
-    setRevealedFull(true);
-    setTypedInput(activeSentence.text);
-    const wordCount = activeSentence.text.trim().split(/\s+/).filter(Boolean).length;
-    setRevealedHintWords(wordCount);
-    playSound('click');
-  };
-
+  // Handlers: Full Echo Gap
   const handleCheckGaps = () => {
-    if (!activeSentence) return;
-    const result = evaluateEchoGaps(echoGapData.answers, gapInputs);
+    const result = evaluateEchoGaps(fullEchoGapLines.allAnswers, gapInputs);
     setGapResult(result);
-    if (result.allCorrect) {
-      playSound('success');
-    } else {
-      playSound('error');
-    }
-    recordSentenceResult(result.accuracyPercent, result.correctCount);
+    playSound(result.allCorrect || result.accuracyPercent >= 70 ? 'success' : 'error');
+    recordLessonResult(result.accuracyPercent, result.correctCount);
   };
 
   const handleRevealGaps = () => {
-    setGapInputs([...echoGapData.answers]);
-    setRevealedFull(true);
+    setGapInputs([...fullEchoGapLines.allAnswers]);
+    setShowTranscript(true);
     playSound('click');
   };
 
+  // Handlers: Full Dictation Type
+  const handleCheckType = () => {
+    if (!fullLessonText) return;
+    const result = evaluateDictation(fullLessonText, typedInput);
+    setTypeResult(result);
+    playSound(result.accuracyPercent >= 70 ? 'success' : 'error');
+    recordLessonResult(result.accuracyPercent, result.matchedCount);
+  };
+
+  const handleRevealNextWord = () => {
+    const wordCount = fullLessonText.trim().split(/\s+/).filter(Boolean).length;
+    setRevealedHintWords((prev) => Math.min(wordCount, prev + 3));
+    playSound('click');
+  };
+
+  const handleRevealFullType = () => {
+    setRevealedFullType(true);
+    setTypedInput(fullLessonText);
+    const wordCount = fullLessonText.trim().split(/\s+/).filter(Boolean).length;
+    setRevealedHintWords(wordCount);
+    setShowTranscript(true);
+    playSound('click');
+  };
+
+  // Handlers: Full Shadow Read
   const handleToggleShadowMic = () => {
     if (isMicListening) {
       stopMic();
@@ -321,7 +610,7 @@ export function ListeningDictationStudio({
     const SpeechCtor = getSpeechCtor();
     if (!SpeechCtor) {
       setSpeechNotice(
-        'Live microphone recognition is unavailable in this browser. Type what you heard and click Score Echo.',
+        'Live microphone recognition is unavailable in this browser. Type what you heard below and click Score Echo.',
       );
       return;
     }
@@ -358,62 +647,26 @@ export function ListeningDictationStudio({
   };
 
   const shadowEval = useMemo(() => {
-    if (!activeSentence || !shadowSubmitted || !shadowTranscript.trim()) return null;
-    const elapsed = Math.max(1000, Date.now() - shadowStartRef.current);
-    return evaluateSpeakingReadAloud(activeSentence.text, shadowTranscript, elapsed);
-  }, [activeSentence, shadowSubmitted, shadowTranscript]);
+    if (!activeLesson || !shadowSubmitted || !shadowTranscript.trim()) return null;
+    const elapsed = Math.max(1500, Date.now() - shadowStartRef.current);
+    return evaluateSpeakingReadAloud(fullLessonText, shadowTranscript, elapsed);
+  }, [activeLesson, fullLessonText, shadowSubmitted, shadowTranscript]);
 
   const handleScoreShadow = () => {
-    if (!activeSentence || !shadowTranscript.trim()) return;
+    if (!activeLesson || !shadowTranscript.trim()) return;
     stopMic();
     setShadowSubmitted(true);
-    const elapsed = Math.max(1000, Date.now() - shadowStartRef.current);
-    const res = evaluateSpeakingReadAloud(activeSentence.text, shadowTranscript, elapsed);
+    const elapsed = Math.max(1500, Date.now() - shadowStartRef.current);
+    const res = evaluateSpeakingReadAloud(fullLessonText, shadowTranscript, elapsed);
     const score = res.accuracyPercent ?? 0;
-    playSound(score >= 80 ? 'success' : 'error');
-    recordSentenceResult(score, res.matchedWordCount ?? 0);
+    playSound(score >= 70 ? 'success' : 'error');
+    recordLessonResult(score, res.matchedWordCount ?? 0);
   };
 
-  const openLesson = (lesson: DictationLesson) => {
-    playSound('start');
-    stopAudio();
-    resetSentenceInputs();
-    setActiveLessonId(lesson.id);
-    setSelectedTrackId(lesson.trackId);
-    setSentenceIdx(0);
-    setLessonFinished(false);
-    setSessionScores({});
-  };
-
-  const handleNextSentence = () => {
-    if (!activeLesson) return;
-    stopAudio();
-    if (sentenceIdx + 1 >= activeLesson.sentences.length) {
-      setLessonFinished(true);
-      playSound('success');
-      return;
-    }
-    resetSentenceInputs();
-    setSentenceIdx((prev) => prev + 1);
-    playSound('click');
-    window.setTimeout(() => inputRef.current?.focus(), 60);
-  };
-
-  const handlePasteGuard = (event: React.ClipboardEvent) => {
-    event.preventDefault();
-    setPasteNotice('Paste is disabled for Echo Dictation so your ear does the work.');
-    playSound('error');
-  };
-
-  const completedSet = useMemo(
-    () => new Set(progress.completedSentenceIds),
-    [progress.completedSentenceIds],
-  );
   const completedLessonSet = useMemo(
     () => new Set(progress.completedLessonIds),
     [progress.completedLessonIds],
   );
-
   const avgAccuracy = useMemo(() => {
     const values = Object.values(progress.bestAccuracyBySentence);
     if (values.length === 0) return null;
@@ -422,94 +675,40 @@ export function ListeningDictationStudio({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
-  // ---- ACTIVE LESSON PLAYER ----
-  if (activeLesson && activeSentence) {
+  // ---- ACTIVE FULL-AUDIO LESSON PLAYER ----
+  if (activeLesson) {
     const track = getTrackMeta(activeLesson.trackId);
-    const hintSlots = buildHintSentence(activeSentence.text, revealedHintWords);
-    const showEarNote = Boolean(typeResult || gapResult || shadowSubmitted || revealedFull);
-    const lessonAverage =
-      activeLesson.sentences.length > 0
-        ? Math.round(
-            activeLesson.sentences.reduce((sum, s) => sum + (sessionScores[s.id] ?? 0), 0) /
-              activeLesson.sentences.length,
-          )
+    const progressPct =
+      estimatedDurationSec > 0
+        ? Math.min(100, Math.round((elapsedSec / estimatedDurationSec) * 100))
         : 0;
-
-    if (lessonFinished) {
-      return (
-        <section className="panel-card stack-md" aria-label="Echo lesson summary">
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <span className="status-tag status-tag-passed">Lesson Complete</span>
-              <h2 style={{ fontSize: '1.45rem', margin: '6px 0 0' }}>{activeLesson.title}</h2>
-              <p className="muted-copy" style={{ fontSize: '0.88rem', marginTop: '4px' }}>
-                {track.label} · {activeLesson.cefr} · Session Avg: {lessonAverage}% · Daily Echo Streak: {progress.streakDays}d
-              </p>
-            </div>
-            <div className="row-wrap" style={{ gap: '8px' }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => openLesson(activeLesson)}>
-                Repeat Lesson
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  stopAudio();
-                  stopMic();
-                  setActiveLessonId(null);
-                  setLessonFinished(false);
-                }}
-              >
-                <ArrowLeftIcon size={16} />
-                <span>Back to {track.label}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="stack-sm">
-            {activeLesson.sentences.map((s, idx) => {
-              const best = sessionScores[s.id] ?? progress.bestAccuracyBySentence[s.id] ?? 0;
-              return (
-                <div
-                  key={s.id}
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-control)',
-                    background: 'var(--bg-pill)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '0.9rem' }}>
-                      #{idx + 1}: {s.text}
-                    </strong>
-                    <span className={`status-tag ${best >= 80 ? 'status-tag-passed' : 'status-tag-blocked'}`}>
-                      {best}%
-                    </span>
-                  </div>
-                  <p className="muted-copy" style={{ fontSize: '0.82rem', margin: '4px 0 0' }}>
-                    Ear Note: {s.earNote}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      );
-    }
+    const hintSlots = buildHintSentence(fullLessonText, revealedHintWords);
+    const hasAttempted = Boolean(quizSubmitted || gapResult || typeResult || shadowSubmitted || revealedFullType);
+    const lessonCompleted = completedLessonSet.has(activeLesson.id);
+    const speakerCount = countLessonSpeakers(activeLesson);
+    const primaryPlayLabel =
+      playbackStatus === 'playing'
+        ? 'Pause Audio'
+        : playbackStatus === 'paused'
+          ? 'Resume Audio'
+          : playbackStatus === 'ended'
+            ? 'Play Again'
+            : 'Play Full Audio';
 
     return (
-      <section className="panel-card stack-md" aria-label={`Echo Dictation player: ${activeLesson.title}`}>
+      <section className="panel-card stack-md" aria-label={`Listening lesson: ${activeLesson.title}`}>
         <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <div className="row-wrap" style={{ gap: '8px', marginBottom: '4px' }}>
               <span className="status-tag status-tag-passed">{track.label}</span>
-              <span className="status-tag status-tag-neutral">{activeLesson.cefr}</span>
-              <span className="meta-label">
-                Sentence {sentenceIdx + 1} of {activeLesson.sentences.length}
-              </span>
+              <span className="status-tag status-tag-neutral">{activeLesson.level}</span>
+              <span className="status-tag status-tag-neutral">{activeLesson.scenario}</span>
+              {lessonCompleted && <span className="status-tag status-tag-passed">Completed</span>}
             </div>
-            <h2 style={{ fontSize: '1.35rem', margin: 0 }}>{activeLesson.title}</h2>
+            <h2 style={{ fontSize: '1.38rem', margin: 0 }}>{activeLesson.title}</h2>
+            <p className="muted-copy" style={{ fontSize: '0.86rem', margin: '4px 0 0' }}>
+              {activeLesson.summary}
+            </p>
           </div>
           <button
             type="button"
@@ -525,46 +724,163 @@ export function ListeningDictationStudio({
           </button>
         </div>
 
-        {/* Sentence stepper pills */}
-        <div className="row-wrap" style={{ gap: '6px' }} role="navigation" aria-label="Lesson sentences">
-          {activeLesson.sentences.map((s, idx) => {
-            const isCurrent = idx === sentenceIdx;
-            const isMastered = completedSet.has(s.id);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                className="btn btn-sm"
-                aria-current={isCurrent ? 'step' : undefined}
-                style={{
-                  background: isCurrent
-                    ? 'var(--accent-lime)'
-                    : isMastered
-                      ? 'var(--accent-lime-soft)'
-                      : 'var(--bg-pill)',
-                  color: isCurrent
-                    ? 'var(--text-on-accent)'
-                    : isMastered
-                      ? 'var(--accent-lime-text)'
-                      : 'var(--text-primary)',
-                  border: `1px solid ${
-                    isCurrent || isMastered ? 'var(--accent-lime)' : 'var(--border-subtle)'
-                  }`,
-                }}
-                onClick={() => {
-                  stopAudio();
-                  resetSentenceInputs();
-                  setSentenceIdx(idx);
-                }}
-              >
-                {idx + 1}
-              </button>
-            );
-          })}
+        {/* Before You Listen: Scenario Key Phrases */}
+        <div className="listen-warmup-box">
+          <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '0.88rem' }}>Before You Listen: Key Phrases</strong>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowWarmup((v) => !v)}
+            >
+              {showWarmup ? 'Hide Phrases' : 'Show Phrases'}
+            </button>
+          </div>
+          {showWarmup && (
+            <div className="listen-phrase-grid">
+              {activeLesson.keyPhrases.map((item) => (
+                <div key={item.phrase} className="listen-phrase-card">
+                  <span className="listen-phrase-term">{item.phrase}</span>
+                  <span className="listen-phrase-meaning">{item.meaning}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Unique CLSL 3-mode switcher */}
-        <div className="row-wrap" style={{ gap: '8px' }} role="tablist" aria-label="Echo listening mode">
+        {/* Unified Continuous Full-Audio Player */}
+        <div className="listen-player-shell" aria-label="Full audio player">
+          <div className="listen-player-top">
+            <div className="listen-transport-group">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handlePauseOrResume}
+              >
+                <SoundOnIcon size={16} />
+                <span>{primaryPlayLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  playFullAudio({ startIndex: 0 });
+                }}
+              >
+                Replay
+              </button>
+              {(playbackStatus === 'playing' || playbackStatus === 'paused') && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    stopAudio();
+                  }}
+                >
+                  Stop
+                </button>
+              )}
+            </div>
+
+            <div className="listen-settings-group">
+              <button
+                type="button"
+                className="listen-speed-btn"
+                aria-label={`Change playback speed (currently ${prefs.speed}x)`}
+                title="Click to cycle playback speed (0.75x, 0.9x, 1x, 1.15x)"
+                onClick={handleCycleSpeed}
+              >
+                Speed: {prefs.speed}x
+              </button>
+
+              <label className="visually-hidden" htmlFor="echo-accent-select">
+                Select speaker accent
+              </label>
+              <select
+                id="echo-accent-select"
+                className="field-control listen-accent-select"
+                value={prefs.accent}
+                onChange={(e) => handleAccentChange(e.target.value as DictationAccent)}
+              >
+                {ACCENT_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.short} · {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <span className="status-tag status-tag-passed">UK &amp; US Accepted</span>
+            </div>
+          </div>
+
+          <div className="listen-timeline-row">
+            <div
+              className={`listen-eq-bars${playbackStatus === 'playing' ? ' is-playing' : ''}`}
+              aria-hidden="true"
+            >
+              <span className="listen-eq-bar" />
+              <span className="listen-eq-bar" />
+              <span className="listen-eq-bar" />
+              <span className="listen-eq-bar" />
+            </div>
+            <div
+              className="listen-progress-track"
+              role="progressbar"
+              aria-label="Audio playback progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct}
+            >
+              <div className="listen-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+            <span className="listen-time-readout">
+              {formatPlaybackTime(elapsedSec)} / {formatPlaybackTime(estimatedDurationSec)}
+            </span>
+          </div>
+
+          <div className="listen-player-meta">
+            <span>
+              {playbackStatus === 'playing'
+                ? `Playing full recording (${activeTurnIdx + 1}/${activeLesson.sentences.length}) · ${activeVoiceSummary}`
+                : playbackStatus === 'paused'
+                  ? `Paused · ${activeVoiceSummary}`
+                  : playbackStatus === 'ended'
+                    ? `Finished · ${speakerCount > 1 ? `${speakerCount} speakers` : 'Full clip ready to replay'}`
+                    : `Full continuous audio · ${activeLesson.durationLabel} · ${activeVoiceSummary}`}
+            </span>
+            <div className="row-wrap" style={{ gap: '12px' }}>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '0.8rem',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={prefs.autoPlay}
+                  onChange={(e) => updatePrefs({ autoPlay: e.target.checked })}
+                />
+                Auto-play
+              </label>
+              <span>Shortcut: Alt+R to replay</span>
+            </div>
+          </div>
+        </div>
+
+        {speechNotice && (
+          <p role="status" className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+            {speechNotice}
+          </p>
+        )}
+
+        {/* Full-audio Practice Modes */}
+        <div className="row-wrap" style={{ gap: '8px' }} role="tablist" aria-label="Listening exercise mode">
           {MODE_OPTIONS.map((m) => {
             const active = prefs.mode === m.id;
             return (
@@ -578,7 +894,7 @@ export function ListeningDictationStudio({
                 onClick={() => {
                   playSound('select');
                   updatePrefs({ mode: m.id });
-                  resetSentenceInputs();
+                  setPasteNotice(null);
                 }}
               >
                 {m.label}
@@ -587,109 +903,188 @@ export function ListeningDictationStudio({
           })}
         </div>
 
-        {/* Audio control strip */}
-        <div
-          style={{
-            padding: '14px 16px',
-            borderRadius: 'var(--radius-tile)',
-            background: 'var(--bg-pill)',
-            border: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '10px',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div className="row-wrap" style={{ gap: '8px' }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => playSentenceAudio()}
-            >
-              <SoundOnIcon size={16} />
-              <span>{isPlayingAudio ? 'Replay Clip' : 'Play Clip'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => playSentenceAudio(0.7)}
-            >
-              Slow 0.7x
-            </button>
-          </div>
+        {/* COMPREHENSION QUIZ MODE */}
+        {prefs.mode === 'quiz' && quizEval && (
+          <div className="stack-sm">
+            <div className="listen-quiz-list">
+              {activeLesson.comprehension.map((q, qIdx) => {
+                const picked = quizSelections[q.id];
+                const isRight = quizSubmitted && picked === q.correctIndex;
+                const isWrong = quizSubmitted && picked !== q.correctIndex;
+                return (
+                  <div
+                    key={q.id}
+                    className={`listen-quiz-card${isRight ? ' is-correct' : isWrong ? ' is-wrong' : ''}`}
+                  >
+                    <strong style={{ fontSize: '0.94rem' }}>
+                      {qIdx + 1}. {q.prompt}
+                    </strong>
+                    <div className="listen-quiz-options">
+                      {q.options.map((optText, optIdx) => {
+                        const selected = picked === optIdx;
+                        const classes = ['listen-option-btn'];
+                        if (!quizSubmitted && selected) classes.push('is-selected');
+                        if (quizSubmitted && optIdx === q.correctIndex) classes.push('is-right');
+                        if (quizSubmitted && selected && optIdx !== q.correctIndex) classes.push('is-wrong');
+                        return (
+                          <button
+                            key={optText}
+                            type="button"
+                            className={classes.join(' ')}
+                            disabled={quizSubmitted}
+                            aria-pressed={selected}
+                            onClick={() => {
+                              playSound('select');
+                              setQuizSelections((prev) => ({ ...prev, [q.id]: optIdx }));
+                            }}
+                          >
+                            <span className="listen-option-letter">{OPTION_LETTERS[optIdx]}</span>
+                            <span>{optText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {quizSubmitted && (
+                      <p className="muted-copy" style={{ fontSize: '0.83rem', margin: 0 }}>
+                        <strong style={{ color: isRight ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)' }}>
+                          {isRight ? 'Correct.' : 'Check detail.'}
+                        </strong>{' '}
+                        {q.explanation}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
-          <div className="row-wrap" style={{ gap: '8px' }}>
-            <div className="row-wrap" style={{ gap: '4px' }} role="group" aria-label="Playback speed">
-              {SPEED_OPTIONS.map((spd) => (
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              {!quizSubmitted ? (
                 <button
-                  key={spd}
                   type="button"
-                  className="btn btn-sm"
-                  aria-pressed={prefs.speed === spd}
-                  style={{
-                    padding: '4px 9px',
-                    background: prefs.speed === spd ? 'var(--accent-lime-soft)' : 'transparent',
-                    color: prefs.speed === spd ? 'var(--accent-lime-text)' : 'var(--text-muted)',
-                    border: `1px solid ${prefs.speed === spd ? 'var(--accent-lime)' : 'var(--border-subtle)'}`,
-                  }}
-                  onClick={() => updatePrefs({ speed: spd })}
+                  className="btn btn-primary"
+                  disabled={!quizEval.allAnswered}
+                  onClick={handleCheckQuiz}
                 >
-                  {spd}x
+                  Check Answers ({quizEval.answeredCount}/{quizEval.totalQuestions})
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    setQuizSelections({});
+                    setQuizSubmitted(false);
+                  }}
+                >
+                  Retry Questions
+                </button>
+              )}
+            </div>
+
+            {quizSubmitted && (
+              <div
+                role="status"
+                className={`listen-summary-score ${quizEval.accuracyPercent >= 70 ? 'is-pass' : 'is-retry'}`}
+              >
+                <strong>
+                  Comprehension Score: {quizEval.correctCount}/{quizEval.totalQuestions} ({quizEval.accuracyPercent}%)
+                </strong>
+                <span className="meta-label">
+                  {quizEval.accuracyPercent >= 70
+                    ? 'Lesson passed! Open the Transcript below to review connected speech.'
+                    : 'Replay the full audio once more and compare with the Transcript below.'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* FULL-PASSAGE ECHO GAP MODE */}
+        {prefs.mode === 'gap' && (
+          <div className="stack-sm">
+            <div className="listen-passage-lines" aria-label="Echo Gap full passage blanks">
+              {fullEchoGapLines.lines.map((line) => (
+                <div key={line.sentenceId} className="listen-passage-line">
+                  {line.speaker && <span className="listen-speaker-tag">{line.speaker}</span>}
+                  {line.parts.map((part, pIdx) => {
+                    if (part.kind === 'text') {
+                      return <span key={`${line.sentenceId}-t-${pIdx}`}>{part.value}</span>;
+                    }
+                    const globalIdx = line.offset + (part.gapIndex ?? 0);
+                    const val = gapInputs[globalIdx] ?? '';
+                    const isChecked = gapResult !== null;
+                    const isRight = isChecked ? gapResult.results[globalIdx] : null;
+                    return (
+                      <input
+                        key={`${line.sentenceId}-g-${globalIdx}`}
+                        type="text"
+                        aria-label={`Missing word ${globalIdx + 1}`}
+                        value={val}
+                        onPaste={handlePasteGuard}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setGapInputs((prev) => {
+                            const copy = [...prev];
+                            copy[globalIdx] = nextVal;
+                            return copy;
+                          });
+                        }}
+                        placeholder={`(${part.value.length})`}
+                        autoComplete="off"
+                        spellCheck={false}
+                        style={{
+                          width: `${Math.max(6, part.value.length + 2)}ch`,
+                          padding: '4px 8px',
+                          borderRadius: 'var(--radius-control)',
+                          background: 'var(--bg-card)',
+                          color: 'var(--text-primary)',
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.92rem',
+                          border: `1px solid ${
+                            isRight === true
+                              ? 'var(--accent-lime)'
+                              : isRight === false
+                                ? 'var(--accent-orange)'
+                                : 'var(--border-control)'
+                          }`,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               ))}
             </div>
 
-            <label className="visually-hidden" htmlFor="echo-accent-select">
-              Select speaker accent
-            </label>
-            <select
-              id="echo-accent-select"
-              className="field-control"
-              style={{ width: 'auto', minHeight: '34px', padding: '4px 10px', fontSize: '0.84rem' }}
-              value={prefs.accent}
-              onChange={(e) => updatePrefs({ accent: e.target.value as DictationAccent })}
-            >
-              {ACCENT_OPTIONS.map((opt) => (
-                <option key={opt.code} value={opt.code}>
-                  {opt.short} · {opt.label}
-                </option>
-              ))}
-            </select>
+            {pasteNotice && (
+              <p role="alert" className="alert-inline-error">
+                {pasteNotice}
+              </p>
+            )}
 
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.82rem',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={prefs.autoPlay}
-                onChange={(e) => updatePrefs({ autoPlay: e.target.checked })}
-              />
-              Auto-play
-            </label>
-            <span className="status-tag status-tag-passed">UK &amp; US Accepted</span>
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              <button type="button" className="btn btn-primary" onClick={handleCheckGaps}>
+                Check Gaps
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealGaps}>
+                Reveal Gaps
+              </button>
+            </div>
+
+            {gapResult && (
+              <p
+                role="status"
+                className={gapResult.allCorrect ? 'alert-inline-pass' : 'alert-inline-error'}
+              >
+                {gapResult.allCorrect
+                  ? `All ${gapResult.correctCount} focus words correct (100%).`
+                  : `${gapResult.correctCount}/${fullEchoGapLines.allAnswers.length} focus words matched (${gapResult.accuracyPercent}%).`}
+              </p>
+            )}
           </div>
-        </div>
-
-        <p className="muted-copy" style={{ fontSize: '0.8rem', margin: 0 }}>
-          {activeSentence.speaker ? `Speaker: ${activeSentence.speaker} · ` : ''}
-          Shortcut: Alt+R to replay clip
-        </p>
-
-        {speechNotice && (
-          <p role="status" className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
-            {speechNotice}
-          </p>
         )}
 
-        {/* TYPE MODE */}
+        {/* FULL-PASSAGE DICTATION TYPE MODE */}
         {prefs.mode === 'type' && (
           <div className="stack-sm">
             <div
@@ -697,18 +1092,18 @@ export function ListeningDictationStudio({
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
-                gap: '8px',
+                gap: '6px',
                 padding: '12px 14px',
                 borderRadius: 'var(--radius-control)',
                 border: '1px solid var(--border-subtle)',
                 fontFamily: 'var(--font-mono)',
-                fontSize: '0.94rem',
+                fontSize: '0.86rem',
                 color: 'var(--text-muted)',
               }}
             >
               {hintSlots.map((slot, idx) => (
                 <span
-                  key={`${activeSentence.id}-slot-${idx}`}
+                  key={`${activeLesson.id}-slot-${idx}`}
                   style={{
                     color: idx < revealedHintWords ? 'var(--accent-lime-text)' : 'var(--text-muted)',
                   }}
@@ -719,29 +1114,18 @@ export function ListeningDictationStudio({
             </div>
 
             <div className="field-group">
-              <label htmlFor="echo-dictation-input">Type exactly what you hear</label>
+              <label htmlFor="echo-dictation-input">Listen to the full audio and type what you hear</label>
               <textarea
-                ref={inputRef}
                 id="echo-dictation-input"
                 className="field-control"
-                style={{ minBlockSize: '92px' }}
+                style={{ minBlockSize: '126px' }}
                 value={typedInput}
                 onPaste={handlePasteGuard}
                 onChange={(e) => {
                   setTypedInput(e.target.value);
                   if (pasteNotice) setPasteNotice(null);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (typeResult?.exactMatch) {
-                      handleNextSentence();
-                    } else if (typedInput.trim()) {
-                      handleCheckType();
-                    }
-                  }
-                }}
-                placeholder="Click Play Clip above, then type the sentence here..."
+                placeholder="Click Play Full Audio above, then type the full recording here..."
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -753,25 +1137,20 @@ export function ListeningDictationStudio({
               </p>
             )}
 
-            <div className="row-wrap" style={{ gap: '8px', justifyContent: 'space-between' }}>
-              <div className="row-wrap" style={{ gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!typedInput.trim()}
-                  onClick={handleCheckType}
-                >
-                  Check Answer
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealNextWord}>
-                  Hint (Next Word)
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealFullSentence}>
-                  Reveal Sentence
-                </button>
-              </div>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleNextSentence}>
-                {sentenceIdx + 1 >= activeLesson.sentences.length ? 'Finish Lesson' : 'Next Sentence'}
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!typedInput.trim()}
+                onClick={handleCheckType}
+              >
+                Check Answer
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealNextWord}>
+                Hint (+3 Words)
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealFullType}>
+                Reveal Passage
               </button>
             </div>
 
@@ -792,10 +1171,10 @@ export function ListeningDictationStudio({
                       : `${typeResult.matchedCount}/${typeResult.totalWords} words matched (${typeResult.accuracyPercent}%)`}
                   </strong>
                   <span className="meta-label">
-                    {typeResult.accuracyPercent >= 80 ? 'Passed (80%+)' : 'Try again or check Ear Note'}
+                    {typeResult.accuracyPercent >= 70 ? 'Passed (70%+)' : 'Replay and compare below'}
                   </span>
                 </div>
-                <div className="row-wrap" style={{ gap: '6px' }}>
+                <div className="row-wrap" style={{ gap: '5px' }}>
                   {typeResult.diff.map((d, idx) => (
                     <span
                       key={`${d.expected}-${idx}`}
@@ -823,104 +1202,7 @@ export function ListeningDictationStudio({
           </div>
         )}
 
-        {/* ECHO GAP MODE */}
-        {prefs.mode === 'gap' && (
-          <div className="stack-sm">
-            <div
-              aria-label="Echo Gap sentence blanks"
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '18px 16px',
-                borderRadius: 'var(--radius-control)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: '1.05rem',
-                lineHeight: 1.8,
-              }}
-            >
-              {echoGapData.parts.map((part, idx) => {
-                if (part.kind === 'text') {
-                  return <span key={`txt-${idx}`}>{part.value}</span>;
-                }
-                const gIdx = part.gapIndex ?? 0;
-                const val = gapInputs[gIdx] ?? '';
-                const isChecked = gapResult !== null;
-                const isRight = isChecked ? gapResult.results[gIdx] : null;
-                return (
-                  <input
-                    key={`gap-${gIdx}`}
-                    type="text"
-                    aria-label={`Missing word ${gIdx + 1}`}
-                    value={val}
-                    onPaste={handlePasteGuard}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      setGapInputs((prev) => {
-                        const copy = [...prev];
-                        copy[gIdx] = nextVal;
-                        return copy;
-                      });
-                    }}
-                    placeholder={`(${part.value.length})`}
-                    autoComplete="off"
-                    spellCheck={false}
-                    style={{
-                      width: `${Math.max(6, part.value.length + 2)}ch`,
-                      padding: '4px 8px',
-                      borderRadius: 'var(--radius-control)',
-                      background: 'var(--bg-pill)',
-                      color: 'var(--text-primary)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.94rem',
-                      border: `1px solid ${
-                        isRight === true
-                          ? 'var(--accent-lime)'
-                          : isRight === false
-                            ? 'var(--accent-orange)'
-                            : 'var(--border-control)'
-                      }`,
-                    }}
-                  />
-                );
-              })}
-            </div>
-
-            {pasteNotice && (
-              <p role="alert" className="alert-inline-error">
-                {pasteNotice}
-              </p>
-            )}
-
-            <div className="row-wrap" style={{ gap: '8px', justifyContent: 'space-between' }}>
-              <div className="row-wrap" style={{ gap: '8px' }}>
-                <button type="button" className="btn btn-primary" onClick={handleCheckGaps}>
-                  Check Gaps
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleRevealGaps}>
-                  Reveal Gaps
-                </button>
-              </div>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleNextSentence}>
-                {sentenceIdx + 1 >= activeLesson.sentences.length ? 'Finish Lesson' : 'Next Sentence'}
-              </button>
-            </div>
-
-            {gapResult && (
-              <p
-                role="status"
-                className={gapResult.allCorrect ? 'alert-inline-pass' : 'alert-inline-error'}
-              >
-                {gapResult.allCorrect
-                  ? `All ${gapResult.correctCount} focus words correct (100%).`
-                  : `${gapResult.correctCount}/${echoGapData.answers.length} focus words matched (${gapResult.accuracyPercent}%).`}
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* SHADOW READ MODE */}
+        {/* FULL-PASSAGE SHADOW READ MODE */}
         {prefs.mode === 'shadow' && (
           <div className="stack-sm">
             <div className="row-wrap" style={{ gap: '8px' }}>
@@ -930,28 +1212,25 @@ export function ListeningDictationStudio({
                 onClick={handleToggleShadowMic}
               >
                 <SpeakingIcon size={16} />
-                <span>{isMicListening ? 'Stop Listening' : 'Speak Sentence'}</span>
+                <span>{isMicListening ? 'Stop Listening' : 'Speak Full Passage'}</span>
               </button>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setRevealedFull((v) => !v)}
+                onClick={() => setShowShadowScript((v) => !v)}
               >
-                {revealedFull ? 'Hide Script' : 'Show Script'}
+                {showShadowScript ? 'Hide Script' : 'Show Script'}
               </button>
             </div>
 
-            {revealedFull && (
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 'var(--radius-control)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-pill)',
-                  fontSize: '0.96rem',
-                }}
-              >
-                {activeSentence.text}
+            {showShadowScript && (
+              <div className="listen-passage-lines">
+                {activeLesson.sentences.map((s) => (
+                  <p key={s.id} style={{ margin: 0, fontSize: '0.94rem', lineHeight: 1.65 }}>
+                    {s.speaker && <span className="listen-speaker-tag">{s.speaker}</span>}
+                    {s.text}
+                  </p>
+                ))}
               </div>
             )}
 
@@ -960,15 +1239,21 @@ export function ListeningDictationStudio({
               <textarea
                 id="echo-shadow-input"
                 className="field-control"
-                style={{ minBlockSize: '84px' }}
+                style={{ minBlockSize: '110px' }}
                 value={shadowTranscript}
                 onPaste={handlePasteGuard}
                 onChange={(e) => setShadowTranscript(e.target.value)}
-                placeholder="Click Speak Sentence above and repeat what you heard..."
+                placeholder="Listen to the full audio, then shadow-read aloud or type your recall..."
               />
             </div>
 
-            <div className="row-wrap" style={{ gap: '8px', justifyContent: 'space-between' }}>
+            {pasteNotice && (
+              <p role="alert" className="alert-inline-error">
+                {pasteNotice}
+              </p>
+            )}
+
+            <div className="row-wrap" style={{ gap: '8px' }}>
               <button
                 type="button"
                 className="btn btn-primary"
@@ -977,27 +1262,12 @@ export function ListeningDictationStudio({
               >
                 Score Echo
               </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleNextSentence}>
-                {sentenceIdx + 1 >= activeLesson.sentences.length ? 'Finish Lesson' : 'Next Sentence'}
-              </button>
             </div>
 
             {shadowEval && (
               <div
                 role="status"
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-control)',
-                  background:
-                    (shadowEval.accuracyPercent ?? 0) >= 80
-                      ? 'var(--accent-lime-soft)'
-                      : 'var(--accent-orange-soft)',
-                  border: `1px solid ${
-                    (shadowEval.accuracyPercent ?? 0) >= 80
-                      ? 'var(--accent-lime)'
-                      : 'var(--accent-orange)'
-                  }`,
-                }}
+                className={`listen-summary-score ${(shadowEval.accuracyPercent ?? 0) >= 70 ? 'is-pass' : 'is-retry'}`}
               >
                 <strong>
                   Echo Accuracy: {shadowEval.accuracyPercent ?? 0}% · Fluency:{' '}
@@ -1008,28 +1278,48 @@ export function ListeningDictationStudio({
           </div>
         )}
 
-        {/* Unique CLSL Ear Note Coach */}
-        {showEarNote && (
-          <div
-            aria-label="CLSL Ear Note"
-            style={{
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-control)',
-              background: 'var(--bg-pill)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-              <strong style={{ fontSize: '0.88rem', color: 'var(--accent-lime-text)' }}>
-                CLSL Ear Note
-              </strong>
-              <span className="status-tag status-tag-neutral">{activeSentence.ipaFocus}</span>
+        {/* Full Transcript & Ear Notes Accordion */}
+        <div className="listen-transcript-panel stack-sm">
+          <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ fontSize: '0.9rem' }}>Full Transcript &amp; Ear Notes</strong>
+              <p className="muted-copy" style={{ fontSize: '0.8rem', margin: '2px 0 0' }}>
+                {hasAttempted
+                  ? 'Review connected speech cues, stress patterns, and speaker lines.'
+                  : 'Try listening first, or open anytime to follow along.'}
+              </p>
             </div>
-            <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
-              {activeSentence.earNote}
-            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setShowTranscript((v) => !v);
+              }}
+            >
+              {showTranscript ? 'Hide Transcript' : 'Show Transcript'}
+            </button>
           </div>
-        )}
+
+          {showTranscript && (
+            <div className="stack-sm">
+              {activeLesson.sentences.map((s) => (
+                <div key={s.id} className="listen-transcript-item">
+                  <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.92rem', lineHeight: 1.55 }}>
+                      {s.speaker && <span className="listen-speaker-tag">{s.speaker}</span>}
+                      {s.text}
+                    </span>
+                    <span className="status-tag status-tag-neutral">{s.ipaFocus}</span>
+                  </div>
+                  <p className="muted-copy" style={{ fontSize: '0.8rem', margin: 0 }}>
+                    Ear Note: {s.earNote}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
     );
   }
@@ -1038,13 +1328,13 @@ export function ListeningDictationStudio({
   if (selectedTrackId) {
     const track = getTrackMeta(selectedTrackId);
     const trackLessons = getLessonsForTrack(selectedTrackId).filter((l) => {
-      if (cefrFilter !== 'all' && l.cefr !== cefrFilter) return false;
+      if (levelFilter !== 'all' && l.level !== levelFilter) return false;
       if (!normalizedQuery) return true;
-      return `${l.title} ${l.summary} ${l.cefr}`.toLowerCase().includes(normalizedQuery);
+      return `${l.title} ${l.summary} ${l.level} ${l.scenario}`.toLowerCase().includes(normalizedQuery);
     });
 
     return (
-      <section className="panel-card stack-md" aria-label={`${track.label} dictation lessons`}>
+      <section className="panel-card stack-md" aria-label={`${track.label} listening lessons`}>
         <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <span className="status-tag status-tag-passed" style={{ marginBottom: '6px' }}>
@@ -1071,14 +1361,14 @@ export function ListeningDictationStudio({
         {trackLessons.length === 0 ? (
           <div className="empty-state-box">
             <h3>No Lessons Match Current Filter</h3>
-            <p className="muted-copy">Switch CEFR level back to All Levels to view every lesson.</p>
+            <p className="muted-copy">Switch level back to All Levels to view every scenario.</p>
           </div>
         ) : (
           <div className="skills-grid">
             {trackLessons.map((lesson) => {
-              const doneCount = lesson.sentences.filter((s) => completedSet.has(s.id)).length;
-              const pct = Math.round((doneCount / lesson.sentences.length) * 100);
               const done = completedLessonSet.has(lesson.id);
+              const speakers = countLessonSpeakers(lesson);
+              const pct = done ? 100 : 0;
               return (
                 <article key={lesson.id} className="skill-card">
                   <div className="skill-card-head">
@@ -1089,12 +1379,12 @@ export function ListeningDictationStudio({
                       <div>
                         <h3 style={{ fontSize: '1.04rem', margin: 0 }}>{lesson.title}</h3>
                         <span className="skill-format-tag">
-                          {lesson.cefr} · {lesson.sentences.length} sentences · {lesson.durationLabel}
+                          {lesson.level} · {lesson.scenario} · {lesson.durationLabel}
                         </span>
                       </div>
                     </div>
                     <span className={`status-tag ${done ? 'status-tag-passed' : 'status-tag-neutral'}`}>
-                      {pct}%
+                      {done ? 'Done' : speakers > 1 ? `${speakers} Speakers` : 'Audio'}
                     </span>
                   </div>
                   <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
@@ -1112,7 +1402,7 @@ export function ListeningDictationStudio({
                       className="btn btn-primary btn-sm"
                       onClick={() => openLesson(lesson)}
                     >
-                      {doneCount > 0 && doneCount < lesson.sentences.length ? 'Continue Lesson' : 'Start Lesson'}
+                      {done ? 'Listen Again' : 'Start Listening'}
                     </button>
                   </div>
                 </article>
@@ -1126,7 +1416,7 @@ export function ListeningDictationStudio({
 
   // ---- TRACK HUB ----
   const visibleTracks = DICTATION_TRACKS.filter((track) => {
-    if (cefrFilter !== 'all' && !track.levels.includes(cefrFilter)) return false;
+    if (levelFilter !== 'all' && !track.levels.includes(levelFilter)) return false;
     if (!normalizedQuery) return true;
     return `${track.label} ${track.tagline} ${track.badge}`.toLowerCase().includes(normalizedQuery);
   });
@@ -1136,19 +1426,19 @@ export function ListeningDictationStudio({
       <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <span className="status-tag status-tag-passed" style={{ marginBottom: '6px' }}>
-            CLSL Echo Studio · Type, Gap-Fill &amp; Shadow
+            CLSL Listening Studio · Full Audio, Tasks &amp; Transcript
           </span>
           <h2 id="echo-studio-heading" style={{ fontSize: '1.35rem', margin: 0 }}>
-            Active Dictation Tracks
+            Active Listening Tracks
           </h2>
           <p className="muted-copy" style={{ fontSize: '0.85rem', marginTop: '4px' }}>
-            Listen sentence by sentence, type or fill key words, shadow-read aloud, and unlock Ear Notes for connected speech.
+            Listen to complete everyday recordings in one flow, answer comprehension checks, tackle Echo Gap or dictation, and unlock Ear Notes.
           </p>
         </div>
         <div className="row-wrap" style={{ gap: '6px' }}>
           <span className="status-tag status-tag-neutral">Streak: {progress.streakDays}d</span>
           <span className="status-tag status-tag-neutral">
-            Decoded: {progress.completedSentenceIds.length}/{DICTATION_LESSONS.reduce((s, l) => s + l.sentences.length, 0)}
+            Lessons: {progress.completedLessonIds.length}/{DICTATION_LESSONS.length}
           </span>
           <span className="status-tag status-tag-neutral">
             Avg: {avgAccuracy !== null ? `${avgAccuracy}%` : '--'}
@@ -1156,10 +1446,10 @@ export function ListeningDictationStudio({
         </div>
       </div>
 
-      {/* CEFR Level Filter */}
-      <div className="row-wrap" style={{ gap: '6px' }} role="group" aria-label="Filter listening tracks by CEFR level">
-        {CEFR_FILTERS.map((lvl) => {
-          const active = cefrFilter === lvl;
+      {/* Level Filter */}
+      <div className="row-wrap" style={{ gap: '6px' }} role="group" aria-label="Filter listening tracks by level">
+        {LEVEL_FILTERS.map((lvl) => {
+          const active = levelFilter === lvl;
           return (
             <button
               key={lvl}
@@ -1168,7 +1458,7 @@ export function ListeningDictationStudio({
               className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => {
                 playSound('select');
-                setCefrFilter(lvl);
+                setLevelFilter(lvl);
               }}
             >
               {lvl === 'all' ? 'All Levels' : lvl}
@@ -1180,9 +1470,8 @@ export function ListeningDictationStudio({
       <div className="skills-grid">
         {visibleTracks.map((track) => {
           const lessons = getLessonsForTrack(track.id);
-          const allSentences = lessons.flatMap((l) => l.sentences);
-          const doneCount = allSentences.filter((s) => completedSet.has(s.id)).length;
-          const pct = allSentences.length > 0 ? Math.round((doneCount / allSentences.length) * 100) : 0;
+          const doneCount = lessons.filter((l) => completedLessonSet.has(l.id)).length;
+          const pct = lessons.length > 0 ? Math.round((doneCount / lessons.length) * 100) : 0;
           return (
             <article key={track.id} className="skill-card">
               <div className="skill-card-head">
@@ -1200,7 +1489,7 @@ export function ListeningDictationStudio({
                 <div className="skill-level-readout">
                   <span className="level-fraction">{pct}%</span>
                   <span className="level-tier-label">
-                    {doneCount}/{allSentences.length}
+                    {doneCount}/{lessons.length}
                   </span>
                 </div>
               </div>

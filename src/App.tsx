@@ -5,6 +5,7 @@ import { AboutUsPage } from './components/AboutUsPage';
 import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ContactUsPage } from './components/ContactUsPage';
+import { CoursePlannerPage } from './components/CoursePlannerPage';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
@@ -331,6 +332,11 @@ function isContactRoute(pathname: string): boolean {
   return clean === '/contact' || clean === '/contact-us';
 }
 
+function isPlannerRoute(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/planner' || clean === '/course-planner';
+}
+
 export function App() {
   const localTombstonesRef = useRef<WorkspaceTombstones>(loadLocalTombstones());
   const [{ state, storageWarning }, setWorkspace] = useState(() => {
@@ -377,9 +383,13 @@ export function App() {
   const [supportOpen, setSupportOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' && isContactRoute(window.location.pathname),
   );
+  const [plannerOpen, setPlannerOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' && isPlannerRoute(window.location.pathname),
+  );
 
   const openAboutPage = useCallback(() => {
     setSupportOpen(false);
+    setPlannerOpen(false);
     setAboutOpen(true);
     try {
       if (typeof window !== 'undefined' && !isAboutRoute(window.location.pathname)) {
@@ -393,8 +403,25 @@ export function App() {
     }
   }, []);
 
+  const openPlannerPage = useCallback(() => {
+    setAboutOpen(false);
+    setSupportOpen(false);
+    setPlannerOpen(true);
+    try {
+      if (typeof window !== 'undefined' && !isPlannerRoute(window.location.pathname)) {
+        window.history.pushState({ page: 'planner' }, '', '/planner');
+      }
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0 });
+      }
+    } catch {
+      // Ignore history API restrictions.
+    }
+  }, []);
+
   const openContactPage = useCallback(() => {
     setAboutOpen(false);
+    setPlannerOpen(false);
     setSupportOpen(true);
     try {
       if (typeof window !== 'undefined' && !isContactRoute(window.location.pathname)) {
@@ -411,9 +438,12 @@ export function App() {
   const closePublicPages = useCallback(() => {
     const wasPublic =
       typeof window !== 'undefined' &&
-      (isAboutRoute(window.location.pathname) || isContactRoute(window.location.pathname));
+      (isAboutRoute(window.location.pathname) ||
+        isContactRoute(window.location.pathname) ||
+        isPlannerRoute(window.location.pathname));
     setAboutOpen(false);
     setSupportOpen(false);
+    setPlannerOpen(false);
     try {
       if (wasPublic) {
         window.history.pushState({ page: 'app' }, '', '/');
@@ -431,6 +461,7 @@ export function App() {
     const handlePopState = () => {
       setAboutOpen(isAboutRoute(window.location.pathname));
       setSupportOpen(isContactRoute(window.location.pathname));
+      setPlannerOpen(isPlannerRoute(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -2324,6 +2355,20 @@ export function App() {
     return match.rank as 1 | 2 | 3;
   }, [session?.role, session?.accessId, state, isIndividualStudent, activeCredential?.assignedTeacherId]);
 
+  if (plannerOpen) {
+    return (
+      <CoursePlannerPage
+        isSignedIn={session !== null}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onReturnToWorkspace={closePublicPages}
+        onNavigateToLogin={closePublicPages}
+        onOpenAbout={openAboutPage}
+        onOpenSupport={openContactPage}
+      />
+    );
+  }
+
   if (supportOpen) {
     return (
       <ContactUsPage
@@ -2395,6 +2440,7 @@ export function App() {
         )}
         <SiteCornerControls
           onOpenAbout={openAboutPage}
+          onOpenPlanner={openPlannerPage}
           onOpenSupport={openContactPage}
         />
       </>
@@ -3111,6 +3157,7 @@ export function App() {
 
       <SiteCornerControls
         onOpenAbout={openAboutPage}
+        onOpenPlanner={openPlannerPage}
         onOpenSupport={openContactPage}
       />
     </div>

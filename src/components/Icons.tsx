@@ -558,6 +558,16 @@ export function InfoIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function PlannerIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2" stroke="currentColor" strokeWidth="1.9" />
+      <path d="M8 3V6.8M16 3V6.8M3.5 9.8H20.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M7.5 14H10.5M13.5 14H16.5M7.5 17.2H12.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" />
+    </svg>
+  );
+}
+
 export function SupportIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
