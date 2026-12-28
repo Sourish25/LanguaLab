@@ -448,6 +448,22 @@
   border-bottom-color: var(--border-subtle);
 }
 
+:root[data-theme='light'] .wotd-card.is-collapsed .wotd-top-row {
+  border-bottom-color: transparent;
+}
+
+:root[data-theme='light'] .wotd-toggle-btn {
+  border-color: var(--border-control);
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+
+:root[data-theme='light'] .wotd-toggle-btn:hover:not(:disabled) {
+  border-color: rgba(59, 102, 0, 0.35);
+  background: var(--accent-lime-soft);
+  color: var(--accent-lime-text);
+}
+
 :root[data-theme='light'] .wotd-archive-badge {
   border-color: rgba(181, 74, 0, 0.35);
   background: var(--accent-orange-soft);

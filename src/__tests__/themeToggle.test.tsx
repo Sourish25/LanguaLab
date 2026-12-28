@@ -52,11 +52,13 @@ describe('Theme helper and WorkspaceRail toggle', () => {
 
     const rail = screen.getByRole('complementary', { name: /Workspace tools/i });
     const buttons = within(rail).getAllByRole('button');
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(5);
     expect(buttons[0]).toHaveAccessibleName(/Mute interface sound effects|Enable interface sound effects/i);
     expect(buttons[1]).toHaveAccessibleName('Switch to light mode');
     expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
-    expect(buttons[2]).toHaveAccessibleName('Scroll workspace to top');
+    expect(buttons[2]).toHaveAccessibleName('Course Planner');
+    expect(buttons[3]).toHaveAccessibleName('Open The Lexicon dictionary');
+    expect(buttons[4]).toHaveAccessibleName('Scroll workspace to top');
 
     await user.click(buttons[1]);
     expect(document.documentElement.dataset.theme).toBe('light');

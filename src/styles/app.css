@@ -8541,13 +8541,17 @@ dialog.modal-dialog.profile-dialog:not([open]) {
    =========================== */
 
 .wotd-card {
-  padding: 24px 26px;
+  padding: 20px 24px;
   border-radius: var(--radius-card);
   border: 1px solid rgba(184, 242, 90, 0.34);
   background: #141414;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 0;
+}
+
+.wotd-card.is-collapsed {
+  padding: 14px 20px;
 }
 
 .wotd-top-row {
@@ -8558,6 +8562,26 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   gap: 12px;
   padding-bottom: 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  transition: padding-bottom 180ms ease, border-bottom-color 180ms ease;
+}
+
+.wotd-card.is-collapsed .wotd-top-row {
+  padding-bottom: 0;
+  border-bottom-color: transparent;
+}
+
+.wotd-header-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wotd-card.is-collapsed .wotd-header-main {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
 }
 
 .wotd-eyebrow {
@@ -8565,6 +8589,84 @@ dialog.modal-dialog.profile-dialog:not([open]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+.wotd-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--border-control);
+  background: #101010;
+  color: var(--text-primary);
+}
+
+.wotd-toggle-btn:hover:not(:disabled) {
+  border-color: rgba(184, 242, 90, 0.45);
+  color: #b8f25a;
+}
+
+.wotd-toggle-chevron {
+  display: inline-flex;
+  transform: rotate(180deg);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wotd-toggle-chevron.is-collapsed {
+  transform: rotate(0deg);
+}
+
+.wotd-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.wotd-collapse.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.wotd-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+}
+
+.wotd-card.is-collapsed .wotd-collapse-inner {
+  padding-top: 0;
+}
+
+.wotd-card.is-collapsed .wotd-word {
+  font-size: 1.55rem;
+  line-height: 1.05;
+}
+
+.wotd-card.is-collapsed .wotd-pos-pill {
+  padding: 2px 9px;
+  font-size: 0.72rem;
+}
+
+.wotd-archive-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wotd-top-row,
+  .wotd-toggle-chevron,
+  .wotd-collapse {
+    transition: none;
+  }
 }
 
 .wotd-archive-badge {

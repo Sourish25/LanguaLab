@@ -164,14 +164,33 @@ describe('Vocabulary Word of the Day', () => {
       const baseDate = new Date(2027, 0, 5, 9, 0, 0); // Jan 5, 2027 -> crosses into Dec 2026
       const { rerender, unmount } = render(<WordOfTheDayCard date={baseDate} />);
 
+      const card = screen.getByTestId('word-of-the-day-card');
+      const body = screen.getByTestId('wotd-body');
+      const expandBtn = screen.getByRole('button', { name: 'Expand Word of the Day' });
+      const todayData = getWordOfTheDay(baseDate);
+
+      // Minimized by default, with the word still visible
+      expect(card).toHaveClass('is-collapsed');
+      expect(body).toHaveClass('is-collapsed');
+      expect(body).toHaveAttribute('aria-hidden', 'true');
+      expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('heading', { name: todayData.entry.word })).toBeVisible();
+      expect(screen.getByRole('button', { name: `Pronounce ${todayData.entry.word}` })).toBeVisible();
+
+      // Expand to access archive navigation and full details
+      fireEvent.click(expandBtn);
+      const minimizeBtn = screen.getByRole('button', { name: 'Minimize Word of the Day' });
+      expect(card).not.toHaveClass('is-collapsed');
+      expect(body).not.toHaveClass('is-collapsed');
+      expect(body).toHaveAttribute('aria-hidden', 'false');
+      expect(minimizeBtn).toHaveAttribute('aria-expanded', 'true');
+
       const prevBtn = screen.getByRole('button', { name: 'Previous day' });
       const todayBtn = screen.getByRole('button', { name: 'Today' });
       const nextBtn = screen.getByRole('button', { name: 'Next day' });
       const dateLabel = screen.getByTestId('wotd-date-label');
-      const card = screen.getByTestId('word-of-the-day-card');
 
       // Initial state: Today
-      const todayData = getWordOfTheDay(baseDate);
       expect(card.textContent).toContain(todayData.entry.word);
       expect(card.textContent).toContain(todayData.thought.text);
       expect(card.textContent).toContain(todayData.thought.author);
@@ -262,6 +281,13 @@ describe('Vocabulary Word of the Day', () => {
 
     const card = screen.getByTestId('word-of-the-day-card');
     expect(card).toBeInTheDocument();
+    expect(card).toHaveClass('is-collapsed');
+    expect(screen.getByRole('heading', { name: entry.word })).toBeVisible();
+    expect(screen.getByRole('button', { name: new RegExp(`Pronounce ${entry.word}`, 'i') })).toBeVisible();
+
+    // Expand card to verify full editorial details
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Word of the Day' }));
+    expect(card).not.toHaveClass('is-collapsed');
     expect(card.textContent).toContain(entry.word);
     expect(card.textContent).toContain(entry.meaning);
     expect(card.textContent).toContain(entry.pronunciation);
@@ -294,6 +320,11 @@ describe('Vocabulary Word of the Day', () => {
 
     expect(screen.getByTestId('wotd-archive-nav')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: new RegExp(`Pronounce ${entry.word}`, 'i') })).toBeInTheDocument();
+
+    // Can minimize back down while keeping the word visible
+    fireEvent.click(screen.getByRole('button', { name: 'Minimize Word of the Day' }));
+    expect(card).toHaveClass('is-collapsed');
+    expect(screen.getByRole('heading', { name: entry.word })).toBeVisible();
 
     // Does not render on Grammar tab
     rerender(

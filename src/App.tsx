@@ -6,6 +6,7 @@ import { AssessmentsView } from './components/AssessmentsView';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ContactUsPage } from './components/ContactUsPage';
 import { CoursePlannerPage } from './components/CoursePlannerPage';
+import { DictionaryPage } from './components/DictionaryPage';
 import { HeaderNav } from './components/HeaderNav';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
@@ -337,6 +338,11 @@ function isPlannerRoute(pathname: string): boolean {
   return clean === '/planner' || clean === '/course-planner';
 }
 
+function isDictionaryRoute(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '').toLowerCase();
+  return clean === '/dictionary' || clean === '/lexicon';
+}
+
 export function App() {
   const localTombstonesRef = useRef<WorkspaceTombstones>(loadLocalTombstones());
   const [{ state, storageWarning }, setWorkspace] = useState(() => {
@@ -386,10 +392,129 @@ export function App() {
   const [plannerOpen, setPlannerOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' && isPlannerRoute(window.location.pathname),
   );
+  const [dictionaryOpen, setDictionaryOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' && isDictionaryRoute(window.location.pathname),
+  );
+  const lexiconTransitionSeqRef = useRef(0);
+
+  const runLexiconTransition = useCallback(
+    (nextOpen: boolean, origin?: { x: number; y: number }, syncUrl = true) => {
+      const update = () => {
+        setAboutOpen(false);
+        setSupportOpen(false);
+        setPlannerOpen(false);
+        setDictionaryOpen(nextOpen);
+        if (syncUrl && typeof window !== 'undefined') {
+          try {
+            const targetPath = nextOpen ? '/dictionary' : '/';
+            if (window.location.pathname !== targetPath) {
+              window.history.pushState({ page: nextOpen ? 'dictionary' : 'app' }, '', targetPath);
+            }
+          } catch {
+            // Ignore history API restrictions.
+          }
+        }
+        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          window.scrollTo({ top: 0 });
+        }
+      };
+
+      if (typeof document === 'undefined' || typeof window === 'undefined') {
+        update();
+        return;
+      }
+
+      const prefersReduced =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const startViewTransition = (
+        document as Document & {
+          startViewTransition?: (cb: () => void) => {
+            ready: Promise<void>;
+            finished: Promise<void>;
+          };
+        }
+      ).startViewTransition;
+
+      if (!startViewTransition || prefersReduced) {
+        update();
+        return;
+      }
+
+      const x = origin?.x ?? (nextOpen ? 44 : 72);
+      const y = origin?.y ?? (nextOpen ? 220 : 40);
+      const endRadius =
+        Math.ceil(
+          Math.hypot(
+            Math.max(x, window.innerWidth - x),
+            Math.max(y, window.innerHeight - y),
+          ),
+        ) + 2;
+
+      const root = document.documentElement;
+      const seq = (lexiconTransitionSeqRef.current += 1);
+      root.classList.add('is-lexicon-transitioning');
+
+      const transition = startViewTransition.call(document, () => {
+        flushSync(() => {
+          update();
+        });
+      });
+
+      transition.ready
+        .then(() => {
+          if (seq !== lexiconTransitionSeqRef.current) return;
+          root.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 580,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              fill: 'both',
+              pseudoElement: '::view-transition-new(root)',
+            },
+          );
+        })
+        .catch(() => {
+          // Ignore aborted transition when toggling rapidly.
+        });
+
+      transition.finished
+        .catch(() => {
+          // Ignore aborted transition rejection.
+        })
+        .finally(() => {
+          if (seq === lexiconTransitionSeqRef.current) {
+            root.classList.remove('is-lexicon-transitioning');
+          }
+        });
+    },
+    [],
+  );
+
+  const openDictionaryPage = useCallback(
+    (origin?: { x: number; y: number }) => {
+      if (runner !== null) return;
+      runLexiconTransition(true, origin, true);
+    },
+    [runLexiconTransition, runner],
+  );
+
+  const closeDictionaryPage = useCallback(
+    (origin?: { x: number; y: number }) => {
+      runLexiconTransition(false, origin, true);
+    },
+    [runLexiconTransition],
+  );
 
   const openAboutPage = useCallback(() => {
     setSupportOpen(false);
     setPlannerOpen(false);
+    setDictionaryOpen(false);
     setAboutOpen(true);
     try {
       if (typeof window !== 'undefined' && !isAboutRoute(window.location.pathname)) {
@@ -406,6 +531,7 @@ export function App() {
   const openPlannerPage = useCallback(() => {
     setAboutOpen(false);
     setSupportOpen(false);
+    setDictionaryOpen(false);
     setPlannerOpen(true);
     try {
       if (typeof window !== 'undefined' && !isPlannerRoute(window.location.pathname)) {
@@ -422,6 +548,7 @@ export function App() {
   const openContactPage = useCallback(() => {
     setAboutOpen(false);
     setPlannerOpen(false);
+    setDictionaryOpen(false);
     setSupportOpen(true);
     try {
       if (typeof window !== 'undefined' && !isContactRoute(window.location.pathname)) {
@@ -440,10 +567,12 @@ export function App() {
       typeof window !== 'undefined' &&
       (isAboutRoute(window.location.pathname) ||
         isContactRoute(window.location.pathname) ||
-        isPlannerRoute(window.location.pathname));
+        isPlannerRoute(window.location.pathname) ||
+        isDictionaryRoute(window.location.pathname));
     setAboutOpen(false);
     setSupportOpen(false);
     setPlannerOpen(false);
+    setDictionaryOpen(false);
     try {
       if (wasPublic) {
         window.history.pushState({ page: 'app' }, '', '/');
@@ -462,6 +591,7 @@ export function App() {
       setAboutOpen(isAboutRoute(window.location.pathname));
       setSupportOpen(isContactRoute(window.location.pathname));
       setPlannerOpen(isPlannerRoute(window.location.pathname));
+      setDictionaryOpen(isDictionaryRoute(window.location.pathname));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -534,6 +664,7 @@ export function App() {
       setNotificationsOpen(false);
       setPasswordModalOpen(false);
       setQuickAnnounceOpen(false);
+      setDictionaryOpen(false);
       setPendingClearancePrompt({ open: false });
       setPendingExitAction(null);
 
@@ -2355,6 +2486,10 @@ export function App() {
     return match.rank as 1 | 2 | 3;
   }, [session?.role, session?.accessId, state, isIndividualStudent, activeCredential?.assignedTeacherId]);
 
+  if (dictionaryOpen && session !== null && runner === null) {
+    return <DictionaryPage onGoHome={closeDictionaryPage} />;
+  }
+
   if (plannerOpen) {
     return (
       <CoursePlannerPage
@@ -2498,6 +2633,7 @@ export function App() {
           onToggleTheme={handleToggleTheme}
           onOpenPlanner={openPlannerPage}
           onScrollTop={handleScrollToTop}
+          onOpenDictionary={openDictionaryPage}
           onQuickAction={handleQuickAction}
         />
 

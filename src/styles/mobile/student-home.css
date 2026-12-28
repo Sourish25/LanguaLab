@@ -483,10 +483,24 @@
     box-shadow: none;
   }
 
+  .wotd-card.is-collapsed {
+    padding: 12px 14px;
+  }
+
   .wotd-top-row {
     gap: 10px;
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .wotd-card.is-collapsed .wotd-header-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .wotd-card.is-collapsed .wotd-word {
+    font-size: 1.45rem;
   }
 
   .wotd-eyebrow {
@@ -499,6 +513,18 @@
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
+  }
+
+  .wotd-toggle-btn {
+    min-block-size: 44px;
+    padding: 0 14px;
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+
+  .wotd-archive-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .wotd-archive-nav {

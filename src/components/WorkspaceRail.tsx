@@ -1,7 +1,16 @@
 import { playSound } from '../domain/soundFx';
 import type { ThemeMode } from '../domain/theme';
 import type { AppRole } from '../types/domain';
-import { ArrowUpIcon, BellIcon, MoonIcon, PlannerIcon, SoundOffIcon, SoundOnIcon, SunIcon } from './Icons';
+import {
+  ArrowUpIcon,
+  BellIcon,
+  DictionaryIcon,
+  MoonIcon,
+  PlannerIcon,
+  SoundOffIcon,
+  SoundOnIcon,
+  SunIcon,
+} from './Icons';
 
 export interface WorkspaceRailProps {
   role: AppRole;
@@ -13,6 +22,7 @@ export interface WorkspaceRailProps {
   onToggleTheme: (origin?: { x: number; y: number }) => void;
   onOpenPlanner?: () => void;
   onScrollTop: () => void;
+  onOpenDictionary: (origin?: { x: number; y: number }) => void;
   onQuickAction: () => void;
 }
 
@@ -26,6 +36,7 @@ export function WorkspaceRail({
   onToggleTheme,
   onOpenPlanner,
   onScrollTop,
+  onOpenDictionary,
   onQuickAction,
 }: WorkspaceRailProps) {
   const isLight = theme === 'light';
@@ -83,6 +94,24 @@ export function WorkspaceRail({
             <PlannerIcon size={18} />
           </button>
         )}
+
+        <button
+          type="button"
+          className="rail-icon-btn rail-dict-btn"
+          disabled={isTesting}
+          aria-label="Open The Lexicon dictionary"
+          title={isTesting ? 'Dictionary unavailable during assessments' : 'The Lexicon (Dictionary)'}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            playSound('select');
+            onOpenDictionary({
+              x: rect.left + rect.width / 2,
+              y: rect.top + rect.height / 2,
+            });
+          }}
+        >
+          <DictionaryIcon size={18} />
+        </button>
 
         <button
           type="button"

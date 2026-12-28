@@ -704,3 +704,29 @@ export function ChevronRightIcon({ size = 15 }: IconProps) {
     </svg>
   );
 }
+
+export function DictionaryIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 3.5H19V18.5H6.5C5.67 18.5 5 19.17 5 20V3.5Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path
+        d="M5 20C5 20.83 5.67 21.5 6.5 21.5H19"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+      />
+      <path d="M8.5 3.5V18.5" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M12.5 3.5V10.5L14.5 9L16.5 10.5V3.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
