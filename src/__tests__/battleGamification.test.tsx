@@ -180,23 +180,33 @@ describe('Gamified Live Battle Arena (non-Speaking)', () => {
       />,
     );
 
-    // Arena profile banner + trophy shelf toggle
+    // Main Game Menu hub displays 4 clean portal cards + compact quick-join bar
+    expect(screen.getByRole('heading', { name: /Choose Your Game/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Play 1v1 Duel/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Enter Blitz Rush/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Open Speaking Arcade/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /View Profile & Stats/i })).toBeInTheDocument();
+
+    // Open Profile sub-page -> Arena profile banner + trophy shelf toggle
+    fireEvent.click(screen.getByRole('button', { name: /View Profile & Stats/i }));
     expect(screen.getByLabelText(/Arena rank and daily challenge/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /View Trophy Shelf/i }));
     expect(screen.getByText('First Blood')).toBeInTheDocument();
 
-    // Non-Speaking shows unique mode tags & Match Mode selector
-    expect(screen.getByText('Word Blitz')).toBeInTheDocument();
-    expect(screen.getByText('Syntax Duel')).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: /Battle match mode/i })).toBeInTheDocument();
-
-    // Switching to Speaking hides the MCQ Match Mode selector (leaves Speaking untouched)
-    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    // Back to Game Menu -> Speaking Arcade sub-page keeps MCQ Match Mode selector hidden
+    fireEvent.click(screen.getByRole('button', { name: /Back to Game Menu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     expect(screen.queryByRole('radiogroup', { name: /Battle match mode/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Play Speed Pronunciation/i })).toBeInTheDocument();
 
-    // Switch back to Vocabulary and pick Double Stakes
+    // Back to Game Menu -> 1v1 Skill Duel -> pick Vocabulary -> focused Match Setup
+    fireEvent.click(screen.getByRole('button', { name: /Back to Game Menu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
+    expect(screen.getByText('Word Blitz')).toBeInTheDocument();
+    expect(screen.getByText('Syntax Duel')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('radio', { name: /Vocabulary/i }));
+    expect(screen.getByRole('radiogroup', { name: /Battle match mode/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Double Stakes/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
     fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));

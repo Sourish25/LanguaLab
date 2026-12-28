@@ -32,6 +32,7 @@ import {
   countFastLocks,
   FAST_LOCK_THRESHOLD_MS,
   getArenaFormatMeta,
+  getRankForXp,
   getSkillArenaTheme,
   loadArenaProfile,
   pickFiftyFiftyEliminations,
@@ -68,8 +69,10 @@ import {
   type LifeSkillCategoryId,
 } from '../data/lifeSkills';
 import {
+  ArrowLeftIcon,
   BattleIcon,
   CopyIcon,
+  FlameIcon,
   LifeSkillCategoryIcon,
   SkillIcon,
   SpeakingIcon,
@@ -92,6 +95,7 @@ export interface LiveBattleViewProps {
 }
 
 type BattlePhase = 'lobby' | 'waiting-code' | 'matching-random' | 'battle' | 'results';
+type MenuPage = 'hub' | 'duel-skills' | 'duel-setup' | 'speaking-menu' | 'profile';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
@@ -128,6 +132,7 @@ export function LiveBattleView({
   const playerId = session.accessId ?? `GUEST-${session.displayName}`;
   const playerName = session.displayName;
 
+  const [menuPage, setMenuPage] = useState<MenuPage>('hub');
   const [speakingMode, setSpeakingMode] = useState<'menu' | 'speed-game' | 'roleplay' | 'debates' | 'gd'>('menu');
   const [arenaInSession, setArenaInSession] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<BattleSkill>('vocabulary');
@@ -1035,6 +1040,7 @@ export function LiveBattleView({
     setForceRevealResults(false);
     launchedRematchCodeRef.current = null;
     setArenaProfile(loadArenaProfile(playerId));
+    setMenuPage('hub');
     setPhase('lobby');
   };
 
@@ -1288,282 +1294,217 @@ export function LiveBattleView({
   }
 
   if (phase === 'lobby') {
-    return (
-      <section className="live-battle-view" aria-labelledby="live-battle-heading">
-        {renderHubHeader()}
+    const rankSummary = getRankForXp(arenaProfile.xp);
+    const activeSkillLabel =
+      selectedSkill === 'life-skills'
+        ? `Life Skills · ${LIFE_SKILL_CATEGORIES.find((c) => c.id === selectedLifeCategory)?.label ?? 'Thinking'}`
+        : battleSkillLabel(selectedSkill);
+    const eligiblePoolCount =
+      selectedSkill === 'reading'
+        ? 5
+        : selectedSkill === 'writing' || selectedSkill === 'speaking'
+          ? 6
+          : bank.filter((q) => q.skill === selectedSkill).length;
 
-        <ArenaProfileBanner profile={arenaProfile} />
-
-        {/* All 7 skills divided side-by-side like Home: English Communication Skills + Life Skills */}
-        <div className="panel-card battle-skill-panel">
-          <div className="battle-step-header">
-            <span className="battle-step-pill">1</span>
-            <h2>Select Battle Skill</h2>
-          </div>
-          <div className="home-skills-split" role="radiogroup" aria-label="Battle skill selection">
-            <div className="stack-sm">
-              <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
-                <strong style={{ fontSize: '0.96rem' }}>English Communication Skills</strong>
-                <span className="meta-label">6 Skills</span>
-              </div>
-              <div className="skills-grid skills-grid-pairs">
-                {(['vocabulary', 'grammar', 'listening', 'speaking', 'reading', 'writing'] as const).map((skill) => {
-                  const active = selectedSkill === skill;
-                  const eligibleCount =
-                    skill === 'reading'
-                      ? 5
-                      : skill === 'writing' || skill === 'speaking'
-                        ? 6
-                        : bank.filter((q) => q.skill === skill).length;
-                  return (
-                    <button
-                      key={skill}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={`battle-skill-card${active ? ' is-selected' : ''}`}
-                      onClick={() => {
-                        playSound('select');
-                        setSelectedSkill(skill);
-                        setSpeakingMode('menu');
-                        setArenaInSession(false);
-                        setLobbyError(null);
-                      }}
-                    >
-                      <div className="battle-skill-card-top">
-                        <span className="battle-skill-icon">
-                          <SkillIcon skill={skill} size={20} />
-                        </span>
-                        <span className="battle-format-badge">
-                          {skill === 'reading'
-                            ? '1 Para · 5 MCQs'
-                            : skill === 'speaking'
-                              ? '4 Modes'
-                              : '5 MCQs'}
-                        </span>
-                      </div>
-                      <strong>{battleSkillLabel(skill)}</strong>
-                      {skill !== 'speaking' && (
-                        <span
-                          className={`arena-mode-tag${getSkillArenaTheme(skill).accent === 'orange' ? ' is-orange' : ''}`}
-                        >
-                          {getSkillArenaTheme(skill).modeName}
-                        </span>
-                      )}
-                      <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                        {battleSkillBlurb(skill)}
-                      </span>
-                      {skill !== 'reading' && skill !== 'speaking' && (
-                        <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
-                      )}
-                      {skill === 'speaking' && (
-                        <span className="battle-pool-meta">Game · Role Play · Debates · GD</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="stack-sm">
-              <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
-                <strong style={{ fontSize: '0.96rem' }}>Life Skills</strong>
-                <span className="meta-label">3 Categories · 9 Sections</span>
-              </div>
-              <div className="home-life-skills-stack">
-                {LIFE_SKILL_CATEGORIES.map((cat) => {
-                  const active = selectedSkill === 'life-skills' && selectedLifeCategory === cat.id;
-                  const catSections = getLifeSkillSectionsByCategory(cat.id);
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-label={`Life Skills: ${cat.label}`}
-                      className={`battle-skill-card${active ? ' is-selected' : ''}`}
-                      onClick={() => {
-                        playSound('select');
-                        setSelectedLifeCategory(cat.id);
-                        setSelectedSkill('life-skills');
-                        setSpeakingMode('menu');
-                        setArenaInSession(false);
-                        setLobbyError(null);
-                      }}
-                    >
-                      <div className="battle-skill-card-top">
-                        <span className="battle-skill-icon">
-                          <LifeSkillCategoryIcon category={cat.id} size={20} />
-                        </span>
-                        <span className="battle-format-badge">5 MCQs</span>
-                      </div>
-                      <strong>{cat.label}</strong>
-                      <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
-                        {catSections.map((s) => s.label).join(' · ')}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+    const renderMenuBreadcrumb = (parentLabel: string, currentLabel: string, onBack: () => void) => (
+      <div className="game-breadcrumb-bar">
+        <div className="row-wrap" style={{ gap: '10px', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              playSound('click');
+              setLobbyError(null);
+              onBack();
+            }}
+          >
+            <ArrowLeftIcon size={15} />
+            <span>Back to {parentLabel}</span>
+          </button>
+          <span className="game-breadcrumb-trail" aria-label="Menu location">
+            <span>Game Menu</span>
+            <span>/</span>
+            <strong>{currentLabel}</strong>
+          </span>
         </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onBackToHome}>
+          Exit Arena
+        </button>
+      </div>
+    );
 
-        {lobbyError && (
-          <div className="status-banner status-banner-warn" role="alert">
-            {lobbyError}
-          </div>
-        )}
-
-        {/* Speaking sub-modes OR standard MCQ matchmaking */}
-        {selectedSkill === 'speaking' ? (
-          <div className="panel-card stack-md" aria-label="Speaking battle modes">
-            <div className="battle-step-header">
-              <span className="battle-step-pill is-lime">2</span>
-              <h2>Choose a Speaking Mode</h2>
+    // SUB-PAGE: MAIN GAME MENU HUB
+    if (menuPage === 'hub') {
+      return (
+        <section className="live-battle-view" aria-labelledby="live-battle-heading">
+          <div className="game-menu-header">
+            <div>
+              <div className="battle-eyebrow-row">
+                <span className="status-tag status-tag-passed">
+                  <BattleIcon size={13} /> Live Arena
+                </span>
+                <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                  Multiplayer games, voice booths &amp; quick duels
+                </span>
+              </div>
+              <h1 id="live-battle-heading" className="page-title" style={{ marginTop: '4px' }}>
+                Choose Your Game
+              </h1>
             </div>
-            <div className="skills-grid">
-              <article className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <SpeakingIcon size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Speed Pronunciation</h3>
-                      <span className="skill-format-tag">High-Score Word Blitz</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
-                  Quickly pronounce words flashing on screen to build streak multipliers and set a new high score.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('select');
-                      setArenaInSession(false);
-                      setSpeakingMode('speed-game');
-                    }}
-                  >
-                    Play Speed Pronunciation
-                  </button>
-                </div>
-              </article>
-
-              <article className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <SpeakingIcon size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Role Play</h3>
-                      <span className="skill-format-tag">Paired Booths · AI or Peer</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
-                  Sanako-style paired dialogue booths. Match by room code, Go Random, or practice with an AI partner.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('select');
-                      setArenaInSession(false);
-                      setSpeakingMode('roleplay');
-                    }}
-                  >
-                    Open Role Play
-                  </button>
-                </div>
-              </article>
-
-              <article className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <TrophyIcon size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Debates</h3>
-                      <span className="skill-format-tag">For vs Against · Timed</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
-                  Timed For vs Against rounds with discourse marker tracking. Match by code, Go Random, or face AI.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('select');
-                      setArenaInSession(false);
-                      setSpeakingMode('debates');
-                    }}
-                  >
-                    Open Debates
-                  </button>
-                </div>
-              </article>
-
-              <article className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <SpeakingIcon size={18} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.06rem', margin: 0 }}>Group Discussions</h3>
-                      <span className="skill-format-tag">2v2 / 3v3 Groups</span>
-                    </div>
-                  </div>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.85rem', margin: 0 }}>
-                  Structured 2v2 (4 students) or 3v3 (6 students) team discussions with room codes and AI seat fill.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('select');
-                      setArenaInSession(false);
-                      setSpeakingMode('gd');
-                    }}
-                  >
-                    Open Group Discussions
-                  </button>
-                </div>
-              </article>
-            </div>
-          </div>
-        ) : (
-        <div className="stack-md">
-        <ArenaMatchFormatSelector value={arenaFormat} onChange={setArenaFormat} />
-        <div className="battle-mode-grid">
-          <div className="panel-card battle-mode-card">
-            <div className="battle-step-header">
-              <span className="battle-step-pill">2A</span>
-              <h2>Share Room Code</h2>
-            </div>
-            <p className="muted-copy">
-              Create a private {battleSkillLabel(selectedSkill)} room to get a shareable code, or enter a friend’s code to battle live across tabs.
-            </p>
-            <div className="battle-code-actions">
+            <div className="game-menu-header-actions">
               <button
                 type="button"
-                className="btn btn-primary"
-                onClick={handleCreateCodeRoom}
+                className="game-rank-pill-btn"
+                onClick={() => {
+                  playSound('click');
+                  setMenuPage('profile');
+                }}
               >
-                <BattleIcon size={15} /> Create Battle Code
+                <TrophyIcon size={15} />
+                <span>{rankSummary.current.name}</span>
+                <span className="game-rank-pill-xp">{arenaProfile.xp.toLocaleString('en-IN')} XP</span>
               </button>
+              <button type="button" className="btn btn-secondary" onClick={onBackToHome}>
+                Back to Home
+              </button>
+            </div>
+          </div>
+
+          <div className="game-menu-grid" role="navigation" aria-label="Live Battle game modes">
+            <article className="game-portal-card is-lime">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <BattleIcon size={22} />
+                </span>
+                <span className="arena-tier-chip is-lime">1v1 · 5 MCQs</span>
+              </div>
+              <h2 className="game-portal-title">1v1 Skill Duel</h2>
+              <p className="game-portal-desc">
+                Head-to-head battles across Vocabulary, Grammar, Listening, Reading (1 paragraph), Writing, and Life Skills with Classic or Double Stakes modes.
+              </p>
+              <div className="game-portal-meta">
+                <span className="game-portal-stat-chip">50/50</span>
+                <span className="game-portal-stat-chip">+10s Freeze</span>
+                <span className="game-portal-stat-chip">2X Boost</span>
+              </div>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    playSound('select');
+                    if (arenaFormat === 'blitz') setArenaFormat('classic');
+                    setLobbyError(null);
+                    setMenuPage('duel-skills');
+                  }}
+                >
+                  Play 1v1 Duel
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card is-orange">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <TimerIcon size={22} />
+                </span>
+                <span className="arena-tier-chip is-orange">15s Shot Clock</span>
+              </div>
+              <h2 className="game-portal-title">Blitz Rush</h2>
+              <p className="game-portal-desc">
+                Fast-paced multiplayer sprint where every question counts down from 15 seconds. Lock in fast for bonus speed points and streaks.
+              </p>
+              <div className="game-portal-meta">
+                <span className="game-portal-stat-chip">Rapid Fire</span>
+                <span className="game-portal-stat-chip">+Speed Bonus</span>
+                <span className="game-portal-stat-chip">Live Reactions</span>
+              </div>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    playSound('select');
+                    setArenaFormat('blitz');
+                    setLobbyError(null);
+                    setMenuPage('duel-skills');
+                  }}
+                >
+                  Enter Blitz Rush
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card is-lime">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <SpeakingIcon size={22} />
+                </span>
+                <span className="arena-tier-chip is-lime">4 Voice Games</span>
+              </div>
+              <h2 className="game-portal-title">Speaking Arcade</h2>
+              <p className="game-portal-desc">
+                Play Falling Word Tiles, launch paired Role Play booths, face off in timed Debates, or join 2v2 and 3v3 Group Discussions.
+              </p>
+              <div className="game-portal-meta">
+                <span className="game-portal-stat-chip">Speed Tiles</span>
+                <span className="game-portal-stat-chip">Role Play</span>
+                <span className="game-portal-stat-chip">Debates</span>
+                <span className="game-portal-stat-chip">2v2 / 3v3 GD</span>
+              </div>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill('speaking');
+                    setSpeakingMode('menu');
+                    setArenaInSession(false);
+                    setLobbyError(null);
+                    setMenuPage('speaking-menu');
+                  }}
+                >
+                  Open Speaking Arcade
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <FlameIcon size={22} />
+                </span>
+                <span className="arena-tier-chip">{historyStats.wins}W · {historyStats.losses}L · {historyStats.ties}T</span>
+              </div>
+              <h2 className="game-portal-title">Profile &amp; Record</h2>
+              <p className="game-portal-desc">
+                Check your Arena Rank progress, Daily Quest, Trophy Shelf badges, win streak, and recent match breakdown.
+              </p>
+              <div className="game-portal-meta">
+                <span className="game-portal-stat-chip">Streak: {arenaProfile.currentWinStreak}</span>
+                <span className="game-portal-stat-chip">{rankSummary.current.name}</span>
+                <span className="game-portal-stat-chip">{arenaProfile.xp.toLocaleString('en-IN')} XP</span>
+              </div>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    playSound('select');
+                    setMenuPage('profile');
+                  }}
+                >
+                  View Profile &amp; Stats
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div className="game-quick-join">
+            <div className="game-quick-join-copy">
+              <strong>Have a Room Code?</strong>
+              <span>Join a friend&apos;s live match directly from the menu.</span>
             </div>
             <form className="battle-join-form" onSubmit={handleJoinByCode}>
               <label htmlFor="battle-join-code-input" className="visually-hidden">
@@ -1575,45 +1516,433 @@ export function LiveBattleView({
                 className="text-input battle-code-input"
                 placeholder="Enter code (e.g. LL-4K9M)"
                 value={joinCodeInput}
-                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setLobbyError(null);
+                  setJoinCodeInput(e.target.value.toUpperCase());
+                }}
                 maxLength={10}
               />
-              <button type="submit" className="btn btn-secondary">
+              <button type="submit" className="btn btn-primary">
                 Join Battle
               </button>
             </form>
           </div>
 
-          <div className="panel-card battle-mode-card is-highlight">
-            <div className="battle-step-header">
-              <span className="battle-step-pill is-lime">2B</span>
-              <h2>Go Random</h2>
+          {lobbyError && (
+            <div className="status-banner status-banner-warn" role="alert">
+              {lobbyError}
             </div>
-            <p className="muted-copy">
-              Queue up for an instant {battleSkillLabel(selectedSkill)} duel against another student. Same 5 MCQs
-              {selectedSkill === 'reading' ? ' on 1 paragraph' : ''} - highest score wins, equal scores end in a tie.
-            </p>
-            <div className="battle-code-actions">
+          )}
+        </section>
+      );
+    }
+
+    // SUB-PAGE: SELECT SKILL FOR 1v1 DUEL / BLITZ RUSH
+    if (menuPage === 'duel-skills') {
+      const modeTitle = arenaFormat === 'blitz' ? 'Blitz Rush' : '1v1 Skill Duel';
+      return (
+        <section className="live-battle-view" aria-labelledby="battle-skills-heading">
+          {renderMenuBreadcrumb('Game Menu', modeTitle, () => setMenuPage('hub'))}
+
+          <div className="panel-card battle-skill-panel">
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div>
+                <h1 id="battle-skills-heading" className="page-title" style={{ margin: 0, fontSize: '1.55rem' }}>
+                  Pick Your {modeTitle} Arena
+                </h1>
+                <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+                  Select any skill or Life Skills category to jump into match setup.
+                </p>
+              </div>
+              <span className={`arena-tier-chip${arenaFormat === 'blitz' ? ' is-orange' : ' is-lime'}`}>
+                {getArenaFormatMeta(arenaFormat).label}
+              </span>
+            </div>
+
+            <div className="home-skills-split" role="radiogroup" aria-label="Battle skill selection">
+              <div className="stack-sm">
+                <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                  <strong style={{ fontSize: '0.96rem' }}>English Communication Skills</strong>
+                  <span className="meta-label">5 Duel Arenas</span>
+                </div>
+                <div className="skills-grid skills-grid-pairs">
+                  {(['vocabulary', 'grammar', 'listening', 'reading', 'writing'] as const).map((skill) => {
+                    const active = selectedSkill === skill;
+                    const eligibleCount =
+                      skill === 'reading'
+                        ? 5
+                        : skill === 'writing'
+                          ? 6
+                          : bank.filter((q) => q.skill === skill).length;
+                    return (
+                      <button
+                        key={skill}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`battle-skill-card${active ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          playSound('select');
+                          setSelectedSkill(skill);
+                          setSpeakingMode('menu');
+                          setArenaInSession(false);
+                          setLobbyError(null);
+                          setMenuPage('duel-setup');
+                        }}
+                      >
+                        <div className="battle-skill-card-top">
+                          <span className="battle-skill-icon">
+                            <SkillIcon skill={skill} size={20} />
+                          </span>
+                          <span className="battle-format-badge">
+                            {skill === 'reading' ? '1 Para · 5 MCQs' : '5 MCQs'}
+                          </span>
+                        </div>
+                        <strong>{battleSkillLabel(skill)}</strong>
+                        <span
+                          className={`arena-mode-tag${getSkillArenaTheme(skill).accent === 'orange' ? ' is-orange' : ''}`}
+                        >
+                          {getSkillArenaTheme(skill).modeName}
+                        </span>
+                        <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                          {battleSkillBlurb(skill)}
+                        </span>
+                        {skill !== 'reading' && (
+                          <span className="battle-pool-meta">{eligibleCount} MCQs in bank</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="stack-sm">
+                <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                  <strong style={{ fontSize: '0.96rem' }}>Life Skills</strong>
+                  <span className="meta-label">3 Categories · 9 Sections</span>
+                </div>
+                <div className="home-life-skills-stack">
+                  {LIFE_SKILL_CATEGORIES.map((cat) => {
+                    const active = selectedSkill === 'life-skills' && selectedLifeCategory === cat.id;
+                    const catSections = getLifeSkillSectionsByCategory(cat.id);
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-label={`Life Skills: ${cat.label}`}
+                        className={`battle-skill-card${active ? ' is-selected' : ''}`}
+                        onClick={() => {
+                          playSound('select');
+                          setSelectedLifeCategory(cat.id);
+                          setSelectedSkill('life-skills');
+                          setSpeakingMode('menu');
+                          setArenaInSession(false);
+                          setLobbyError(null);
+                          setMenuPage('duel-setup');
+                        }}
+                      >
+                        <div className="battle-skill-card-top">
+                          <span className="battle-skill-icon">
+                            <LifeSkillCategoryIcon category={cat.id} size={20} />
+                          </span>
+                          <span className="battle-format-badge">5 MCQs</span>
+                        </div>
+                        <strong>{cat.label}</strong>
+                        <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                          {catSections.map((s) => s.label).join(' · ')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="row-between" style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: '8px' }}>
+              <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                Looking for Speed Pronunciation, Role Play, Debates, or 2v2 / 3v3 GD?
+              </span>
               <button
                 type="button"
-                className="btn btn-primary"
-                onClick={handleGoRandom}
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  playSound('click');
+                  setSelectedSkill('speaking');
+                  setSpeakingMode('menu');
+                  setMenuPage('speaking-menu');
+                }}
               >
-                <TrophyIcon size={15} /> Find Random Opponent
+                Open Speaking Arcade
               </button>
             </div>
           </div>
-        </div>
-        </div>
-        )}
+        </section>
+      );
+    }
 
-        {/* Recent battle history */}
+    // SUB-PAGE: FOCUSED MATCH SETUP FOR CHOSEN SKILL
+    if (menuPage === 'duel-setup') {
+      const skillTheme = getSkillArenaTheme(selectedSkill);
+      return (
+        <section className="live-battle-view" aria-labelledby="battle-setup-heading">
+          {renderMenuBreadcrumb('Choose Skill', activeSkillLabel, () => setMenuPage('duel-skills'))}
+
+          <div className="game-setup-hero">
+            <div className="game-setup-hero-id">
+              <span className="game-portal-icon" aria-hidden="true">
+                {selectedSkill === 'life-skills' ? (
+                  <LifeSkillCategoryIcon category={selectedLifeCategory} size={22} />
+                ) : (
+                  <SkillIcon skill={selectedSkill} size={22} />
+                )}
+              </span>
+              <div>
+                <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                  <h1 id="battle-setup-heading" style={{ margin: 0, fontSize: '1.42rem' }}>
+                    {activeSkillLabel}
+                  </h1>
+                  <span className={`arena-tier-chip${skillTheme.accent === 'orange' ? ' is-orange' : ' is-lime'}`}>
+                    {skillTheme.modeName}
+                  </span>
+                </div>
+                <p className="muted-copy" style={{ margin: '3px 0 0', fontSize: '0.84rem' }}>
+                  {selectedSkill === 'reading'
+                    ? '1 paragraph · 5 MCQs'
+                    : `5 MCQs · ${eligiblePoolCount} questions available`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                playSound('click');
+                setMenuPage('duel-skills');
+              }}
+            >
+              Change Skill
+            </button>
+          </div>
+
+          {lobbyError && (
+            <div className="status-banner status-banner-warn" role="alert">
+              {lobbyError}
+            </div>
+          )}
+
+          <ArenaMatchFormatSelector value={arenaFormat} onChange={setArenaFormat} />
+
+          <div className="battle-mode-grid">
+            <div className="panel-card battle-mode-card">
+              <div className="battle-step-header">
+                <span className="battle-step-pill">A</span>
+                <h2>Share Room Code</h2>
+              </div>
+              <p className="muted-copy">
+                Create a private {activeSkillLabel} room to share with a friend, or join with their code.
+              </p>
+              <div className="battle-code-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCreateCodeRoom}
+                >
+                  <BattleIcon size={15} /> Create Battle Code
+                </button>
+              </div>
+              <form className="battle-join-form" onSubmit={handleJoinByCode}>
+                <label htmlFor="battle-join-code-input" className="visually-hidden">
+                  Enter battle room code
+                </label>
+                <input
+                  id="battle-join-code-input"
+                  type="text"
+                  className="text-input battle-code-input"
+                  placeholder="Enter code (e.g. LL-4K9M)"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  maxLength={10}
+                />
+                <button type="submit" className="btn btn-secondary">
+                  Join Battle
+                </button>
+              </form>
+            </div>
+
+            <div className="panel-card battle-mode-card is-highlight">
+              <div className="battle-step-header">
+                <span className="battle-step-pill is-lime">B</span>
+                <h2>Go Random</h2>
+              </div>
+              <p className="muted-copy">
+                Match instantly for a 5-MCQ {activeSkillLabel} duel
+                {selectedSkill === 'reading' ? ' on 1 paragraph' : ''}. Highest score wins, equal scores end in a tie.
+              </p>
+              <div className="battle-code-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleGoRandom}
+                >
+                  <TrophyIcon size={15} /> Find Random Opponent
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    // SUB-PAGE: SPEAKING ARCADE (4 VOICE & TEAM GAMES)
+    if (menuPage === 'speaking-menu') {
+      return (
+        <section className="live-battle-view" aria-labelledby="speaking-arcade-heading">
+          {renderMenuBreadcrumb('Game Menu', 'Speaking Arcade', () => {
+            setSpeakingMode('menu');
+            setArenaInSession(false);
+            setMenuPage('hub');
+          })}
+
+          <div>
+            <h1 id="speaking-arcade-heading" className="page-title" style={{ margin: 0, fontSize: '1.6rem' }}>
+              Speaking Arcade
+            </h1>
+            <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+              Four live voice and team games: solo speed tiles, paired booths, timed debates, and group discussions.
+            </p>
+          </div>
+
+          <div className="game-speaking-grid" aria-label="Speaking battle modes">
+            <article className="game-portal-card is-orange">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <SpeakingIcon size={20} />
+                </span>
+                <span className="arena-tier-chip is-orange">Falling Tiles</span>
+              </div>
+              <h2 className="game-portal-title">Speed Pronunciation</h2>
+              <p className="game-portal-desc">
+                Pronounce falling words before they drop to build streak multipliers and beat your personal best.
+              </p>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill('speaking');
+                    setArenaInSession(false);
+                    setSpeakingMode('speed-game');
+                  }}
+                >
+                  Play Speed Pronunciation
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card is-lime">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <SpeakingIcon size={20} />
+                </span>
+                <span className="arena-tier-chip is-lime">1v1 Paired Booth</span>
+              </div>
+              <h2 className="game-portal-title">Role Play</h2>
+              <p className="game-portal-desc">
+                Sanako-style paired dialogue booths. Match by room code, Go Random, or practice with an AI partner.
+              </p>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill('speaking');
+                    setArenaInSession(false);
+                    setSpeakingMode('roleplay');
+                  }}
+                >
+                  Open Role Play
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card is-orange">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <TrophyIcon size={20} />
+                </span>
+                <span className="arena-tier-chip is-orange">For vs Against</span>
+              </div>
+              <h2 className="game-portal-title">Debates</h2>
+              <p className="game-portal-desc">
+                Timed For vs Against rounds with discourse marker tracking. Match by code, Go Random, or face AI.
+              </p>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill('speaking');
+                    setArenaInSession(false);
+                    setSpeakingMode('debates');
+                  }}
+                >
+                  Open Debates
+                </button>
+              </div>
+            </article>
+
+            <article className="game-portal-card is-lime">
+              <div className="game-portal-top">
+                <span className="game-portal-icon" aria-hidden="true">
+                  <SpeakingIcon size={20} />
+                </span>
+                <span className="arena-tier-chip is-lime">2v2 / 3v3 Teams</span>
+              </div>
+              <h2 className="game-portal-title">Group Discussions</h2>
+              <p className="game-portal-desc">
+                Structured 2v2 (4 students) or 3v3 (6 students) team discussions with room codes and AI seat fill.
+              </p>
+              <div className="game-portal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    playSound('select');
+                    setSelectedSkill('speaking');
+                    setArenaInSession(false);
+                    setSpeakingMode('gd');
+                  }}
+                >
+                  Open Group Discussions
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+      );
+    }
+
+    // SUB-PAGE: PROFILE, BADGES & MATCH HISTORY
+    return (
+      <section className="live-battle-view" aria-labelledby="arena-profile-heading">
+        {renderMenuBreadcrumb('Game Menu', 'Profile & Record', () => setMenuPage('hub'))}
+        <h1 id="arena-profile-heading" className="page-title" style={{ margin: 0, fontSize: '1.55rem' }}>
+          Arena Profile &amp; Match History
+        </h1>
+
+        <ArenaProfileBanner profile={arenaProfile} />
+
         <div className="panel-card battle-history-panel">
           <div className="battle-history-header">
             <div>
               <h2>Your Battle Record</h2>
               <p className="muted-copy" style={{ fontSize: '0.84rem' }}>
-                Recent Live Battle results saved for {playerName}.
+                Recent Live Battle results saved locally for {playerName}.
               </p>
             </div>
             <div className="battle-stat-pills">
@@ -1624,38 +1953,38 @@ export function LiveBattleView({
           </div>
           {myHistory.length === 0 ? (
             <p className="muted-copy" style={{ fontSize: '0.9rem' }}>
-              No battles completed yet. Pick a skill above and start your first duel!
+              No battles completed yet. Jump into 1v1 Skill Duel or Blitz Rush from the Game Menu!
             </p>
           ) : (
             <div className="battle-history-list">
-              {myHistory.slice(0, 6).map((item) => {
+              {myHistory.slice(0, 8).map((item) => {
                 const effectiveOutcome =
                   item.playerScore === item.opponentScore ? 'draw' : item.outcome;
                 return (
-                <div key={item.id} className="battle-history-row">
-                  <div className="battle-history-main">
-                    <span
-                      className={`status-tag ${
-                        effectiveOutcome === 'win'
-                          ? 'status-tag-passed'
-                          : effectiveOutcome === 'loss'
-                            ? 'status-tag-blocked'
-                            : ''
-                      }`}
-                    >
-                      {effectiveOutcome === 'win' ? 'Victory' : effectiveOutcome === 'loss' ? 'Defeat' : 'Tie'}
-                    </span>
-                    <strong>{battleSkillLabel(item.skill)}</strong>
-                    <span className="muted-copy">vs {item.opponentName}</span>
+                  <div key={item.id} className="battle-history-row">
+                    <div className="battle-history-main">
+                      <span
+                        className={`status-tag ${
+                          effectiveOutcome === 'win'
+                            ? 'status-tag-passed'
+                            : effectiveOutcome === 'loss'
+                              ? 'status-tag-blocked'
+                              : ''
+                        }`}
+                      >
+                        {effectiveOutcome === 'win' ? 'Victory' : effectiveOutcome === 'loss' ? 'Defeat' : 'Tie'}
+                      </span>
+                      <strong>{battleSkillLabel(item.skill)}</strong>
+                      <span className="muted-copy">vs {item.opponentName}</span>
+                    </div>
+                    <div className="battle-history-meta">
+                      <span className="battle-score-chip">
+                        {item.playerScore}/{item.totalQuestions} - {item.opponentScore}/{item.totalQuestions}
+                      </span>
+                      <span className="muted-copy">{formatClock(item.playerTotalMs)}</span>
+                      <span className="battle-mini-code">{item.roomCode}</span>
+                    </div>
                   </div>
-                  <div className="battle-history-meta">
-                    <span className="battle-score-chip">
-                      {item.playerScore}/{item.totalQuestions} - {item.opponentScore}/{item.totalQuestions}
-                    </span>
-                    <span className="muted-copy">{formatClock(item.playerTotalMs)}</span>
-                    <span className="battle-mini-code">{item.roomCode}</span>
-                  </div>
-                </div>
                 );
               })}
             </div>

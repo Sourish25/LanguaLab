@@ -204,7 +204,7 @@ describe('Study hub, CR assignment limit, and Speaking studios', () => {
     );
 
     expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     expect(screen.getByRole('button', { name: /Play Speed Pronunciation/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Role Play/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open Debates/i })).toBeInTheDocument();

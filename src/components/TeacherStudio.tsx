@@ -42,7 +42,6 @@ import {
   countWords,
   validateWordLimitRange,
 } from '../domain/writingSpeaking';
-import { parseYouTubeUrl } from '../domain/youtube';
 import type {
   ActiveSkill,
   AllSkill,
@@ -122,38 +121,6 @@ export interface TeacherStudioProps {
   onUpdateClassName?: (teacherId: string, className: string) => void;
 }
 
-interface DraftSetQuestion {
-  key: string;
-  skill: ActiveSkill;
-  difficulty: Difficulty;
-  prompt: string;
-  optA: string;
-  optB: string;
-  optC: string;
-  optD: string;
-  correctIndex: 0 | 1 | 2 | 3;
-  explanation: string;
-  passageTitle: string;
-  passageText: string;
-}
-
-function createEmptySetQuestion(): DraftSetQuestion {
-  return {
-    key: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    skill: 'listening',
-    difficulty: 'medium',
-    prompt: '',
-    optA: '',
-    optB: '',
-    optC: '',
-    optD: '',
-    correctIndex: 0,
-    explanation: '',
-    passageTitle: '',
-    passageText: '',
-  };
-}
-
 const STAGE_LEVEL_LABELS: Record<Difficulty, string> = {
   easy: 'Foundational',
   medium: 'Independent',
@@ -171,7 +138,7 @@ const ALL_SKILL_DESCRIPTIONS: Record<AllSkill, { label: string; desc: string }> 
   },
   listening: {
     label: 'Listening',
-    desc: 'Attach YouTube lessons and comprehension MCQs paired with Echo Dictation.',
+    desc: 'Write or paste scripts converted into natural human-like audio lessons with comprehension MCQs.',
   },
   reading: {
     label: 'Reading',
@@ -199,7 +166,6 @@ export function TeacherStudio({
   onUpdateQuestion,
   onDeleteQuestion,
   onUpsertTopicMaterial,
-  onAddTopicQuestionSet,
   onPublishAssignment,
   onPublishAssignmentResults,
   onDeleteAssignment,
@@ -259,8 +225,6 @@ export function TeacherStudio({
   const [amOptD, setAmOptD] = useState('');
   const [amCorrectIdx, setAmCorrectIdx] = useState<0 | 1 | 2 | 3>(0);
   const [amExplanation, setAmExplanation] = useState('');
-  const [amYtUrl, setAmYtUrl] = useState('');
-  const [amYtTitle, setAmYtTitle] = useState('');
   const [amPassageTitle, setAmPassageTitle] = useState('');
   const [amPassageText, setAmPassageText] = useState('');
   const [amFeedback, setAmFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -285,8 +249,6 @@ export function TeacherStudio({
   const [qDifficulty, setQDifficulty] = useState<Difficulty>('easy');
   const [qTopic, setQTopic] = useState('');
   const [qStudyNote, setQStudyNote] = useState('');
-  const [qTopicYtUrl, setQTopicYtUrl] = useState('');
-  const [qTopicYtTitle, setQTopicYtTitle] = useState('');
   const [qStudyLinkUrl, setQStudyLinkUrl] = useState('');
   const [qStudyLinkTitle, setQStudyLinkTitle] = useState('');
   const [qExtraTopicLinks, setQExtraTopicLinks] = useState<StudyLink[]>([]);
@@ -297,26 +259,10 @@ export function TeacherStudio({
   const [optD, setOptD] = useState('');
   const [correctIdx, setCorrectIdx] = useState<0 | 1 | 2 | 3>(0);
   const [qExplanation, setQExplanation] = useState('');
-  const [ytUrl, setYtUrl] = useState('');
-  const [ytTitle, setYtTitle] = useState('');
-  const [ytChannel, setYtChannel] = useState('');
-  const [qYtCueNote, setQYtCueNote] = useState('');
   const [passageTitle, setPassageTitle] = useState('');
   const [passageTopic, setPassageTopic] = useState('');
   const [passageText, setPassageText] = useState('');
   const [authorFeedback, setAuthorFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const [setTopicName, setSetTopicName] = useState('');
-  const [setStudyNotes, setSetStudyNotes] = useState('');
-  const [setLinks, setSetLinks] = useState<StudyLink[]>([]);
-  const [loadedTopicKey, setLoadedTopicKey] = useState<string | null>(null);
-  const [topicSetYtUrl, setTopicSetYtUrl] = useState('');
-  const [topicSetYtTitle, setTopicSetYtTitle] = useState('');
-  const [topicSetYtChannel, setTopicSetYtChannel] = useState('');
-  const [setArticleUrl, setSetArticleUrl] = useState('');
-  const [setArticleTitle, setSetArticleTitle] = useState('');
-  const [setQuestions, setSetQuestions] = useState<DraftSetQuestion[]>(() => [createEmptySetQuestion()]);
-  const [setFeedback, setSetFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [uploadFilename, setUploadFilename] = useState('');
   const [uploadLoading, setUploadLoading] = useState(false);
@@ -353,8 +299,6 @@ export function TeacherStudio({
     setQDifficulty('easy');
     setQTopic('');
     setQStudyNote('');
-    setQTopicYtUrl('');
-    setQTopicYtTitle('');
     setQStudyLinkUrl('');
     setQStudyLinkTitle('');
     setQExtraTopicLinks([]);
@@ -365,26 +309,9 @@ export function TeacherStudio({
     setOptD('');
     setCorrectIdx(0);
     setQExplanation('');
-    setYtUrl('');
-    setYtTitle('');
-    setYtChannel('');
-    setQYtCueNote('');
     setPassageTitle('');
     setPassageTopic('');
     setPassageText('');
-  };
-
-  const resetTopicSetForm = () => {
-    setSetTopicName('');
-    setSetStudyNotes('');
-    setSetLinks([]);
-    setLoadedTopicKey(null);
-    setTopicSetYtUrl('');
-    setTopicSetYtTitle('');
-    setTopicSetYtChannel('');
-    setSetArticleUrl('');
-    setSetArticleTitle('');
-    setSetQuestions([createEmptySetQuestion()]);
   };
 
   useEffect(() => {
@@ -392,9 +319,7 @@ export function TeacherStudio({
     if (prevTabRef.current === 'author' && activeTab !== 'author') {
       setEditingQuestionId(null);
       resetAuthorForm();
-      resetTopicSetForm();
       setAuthorFeedback(null);
-      setSetFeedback(null);
     }
     if (prevTabRef.current === 'distribute' && activeTab !== 'distribute') {
       setAssignmentView('overview');
@@ -405,9 +330,7 @@ export function TeacherStudio({
   useEffect(() => {
     setEditingQuestionId(null);
     resetAuthorForm();
-    resetTopicSetForm();
     setAuthorFeedback(null);
-    setSetFeedback(null);
   }, [session.role, session.accessId, session.signedInAt]);
 
   const currentTeacherId = session.accessId || DEMO_TEACHER_ID;
@@ -448,12 +371,6 @@ export function TeacherStudio({
     () => listKnownTopics({ topicMaterials: state.topicMaterials, bank: state.bank }),
     [state.topicMaterials, state.bank],
   );
-
-  const matchedSetTopicMaterial = useMemo(() => {
-    const clean = normalizeTopicName(setTopicName).toLowerCase();
-    if (!clean) return undefined;
-    return state.topicMaterials.find((m) => m.topic.toLowerCase() === clean);
-  }, [setTopicName, state.topicMaterials]);
 
   const filteredBank = useMemo(() => {
     if (lifeCategoryFilter !== 'none') return [];
@@ -538,22 +455,11 @@ export function TeacherStudio({
     return () => window.clearInterval(id);
   }, [hasLiveTeacherAssignments]);
 
-  const parsedPreviewYt = authorSkill === 'listening' ? parseYouTubeUrl(ytUrl) : null;
-  const parsedTopicSetYt =
-    authorSkill === 'listening' && topicSetYtUrl.trim() ? parseYouTubeUrl(topicSetYtUrl) : null;
-
   const handleAuthorSkillChange = (nextSkill: AllSkill) => {
     setAuthorSkill(nextSkill);
     setAuthorFeedback(null);
     setWritingFeedbackMsg(null);
     setSpeakingFeedbackMsg(null);
-    setSetFeedback(null);
-    if (nextSkill !== 'listening') {
-      setYtUrl('');
-      setYtTitle('');
-      setYtChannel('');
-      setQYtCueNote('');
-    }
     if (nextSkill !== 'reading') {
       setPassageTitle('');
       setPassageTopic('');
@@ -574,13 +480,8 @@ export function TeacherStudio({
         : (question.topic ?? question.passage?.topic ?? ''),
     );
     setQStudyNote(question.studyNote ?? '');
-    const firstYtLink = question.topicLinks?.find((l) => l.kind === 'youtube');
     const firstArtLink = question.topicLinks?.find((l) => l.kind === 'article');
-    const remainingLinks = (question.topicLinks ?? []).filter(
-      (l) => l !== firstYtLink && l !== firstArtLink,
-    );
-    setQTopicYtUrl(firstYtLink?.url ?? '');
-    setQTopicYtTitle(firstYtLink?.title ?? '');
+    const remainingLinks = (question.topicLinks ?? []).filter((l) => l !== firstArtLink);
     setQStudyLinkUrl(firstArtLink?.url ?? '');
     setQStudyLinkTitle(firstArtLink?.title ?? '');
     setQExtraTopicLinks(remainingLinks.map((l) => ({ ...l })));
@@ -591,18 +492,6 @@ export function TeacherStudio({
     setOptD(question.options[3]);
     setCorrectIdx(question.correctIndex);
     setQExplanation(question.explanation);
-
-    if (question.skill === 'listening' && question.youtube) {
-      setYtUrl(question.youtube.url);
-      setYtTitle(question.youtube.title);
-      setYtChannel(question.youtube.channel);
-      setQYtCueNote(question.youtube.cueNote ?? '');
-    } else {
-      setYtUrl('');
-      setYtTitle('');
-      setYtChannel('');
-      setQYtCueNote('');
-    }
 
     if (question.skill === 'reading' && question.passage) {
       setPassageTitle(question.passage.title);
@@ -770,8 +659,6 @@ export function TeacherStudio({
     setAmOptD('');
     setAmCorrectIdx(0);
     setAmExplanation('');
-    setAmYtUrl('');
-    setAmYtTitle('');
     setAmPassageTitle('');
     setAmPassageText('');
   };
@@ -803,20 +690,6 @@ export function TeacherStudio({
       amSkill === 'reading'
         ? amSkill
         : 'grammar';
-    let ytPayload: Question['youtube'];
-    if (amSkill === 'listening') {
-      const parsed = parseYouTubeUrl(amYtUrl);
-      if (!parsed) {
-        setAmFeedback({ ok: false, text: 'Enter a valid YouTube URL for Listening questions.' });
-        return;
-      }
-      ytPayload = {
-        url: parsed.watchUrl,
-        videoId: parsed.videoId,
-        title: amYtTitle.trim() || 'Listening Clip',
-        channel: 'YouTube Lesson',
-      };
-    }
     let readingFields: Pick<Question, 'passageId' | 'passage'> = {};
     if (amSkill === 'reading') {
       const paragraphs = amPassageText
@@ -855,7 +728,6 @@ export function TeacherStudio({
         ? { teacherName: 'CLSL' }
         : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
       createdAt: new Date().toISOString(),
-      ...(ytPayload ? { youtube: ytPayload } : {}),
       ...readingFields,
     };
     setAssignmentCustomQuestions((prev) => [...prev, newQ]);
@@ -932,24 +804,9 @@ export function TeacherStudio({
       return;
     }
 
-    let youtubePayload: Question['youtube'];
-    if (qSkill === 'listening') {
-      const parsed = parseYouTubeUrl(ytUrl);
-      if (!parsed) {
-        setAuthorFeedback({
-          ok: false,
-          text: 'Listening questions require a valid YouTube watch or share URL (youtube.com or youtu.be).',
-        });
-        return;
-      }
-      youtubePayload = {
-        url: parsed.watchUrl,
-        videoId: parsed.videoId,
-        title: ytTitle.trim() || 'Teacher Listening Video',
-        channel: ytChannel.trim() || 'YouTube Lesson',
-        ...(qYtCueNote.trim() ? { cueNote: qYtCueNote.trim() } : {}),
-      };
-    }
+    // Preserve legacy youtube metadata when editing an existing Listening question without showing YouTube inputs.
+    const existingForEdit = editingQuestionId !== null ? state.bank.find((q) => q.id === editingQuestionId) : undefined;
+    const youtubePayload: Question['youtube'] = qSkill === 'listening' ? existingForEdit?.youtube : undefined;
 
     let readingPayload: { passageId: string; passage: NonNullable<Question['passage']> } | undefined;
     if (qSkill === 'reading') {
@@ -980,21 +837,6 @@ export function TeacherStudio({
     }
 
     const extraLinks: StudyLink[] = [...qExtraTopicLinks.map((l) => ({ ...l }))];
-    if (qTopicYtUrl.trim()) {
-      const parsedExtraYt = parseYouTubeUrl(qTopicYtUrl);
-      if (!parsedExtraYt) {
-        setAuthorFeedback({
-          ok: false,
-          text: 'Related Topic YouTube Link must be a valid youtube.com or youtu.be URL.',
-        });
-        return;
-      }
-      extraLinks.push({
-        title: qTopicYtTitle.trim() || 'Topic YouTube Lesson',
-        url: parsedExtraYt.watchUrl,
-        kind: 'youtube',
-      });
-    }
     if (qStudyLinkUrl.trim()) {
       const checkedLink = validateStudyUrl(qStudyLinkUrl);
       if (!checkedLink.valid) {
@@ -1121,220 +963,6 @@ export function TeacherStudio({
     setAuthorFeedback({
       ok: true,
       text: `Added ${qSkill} (${qDifficulty}) question to the bank (topic: ${cleanTopic}). It is ready for assignments and skill practice.`,
-    });
-  };
-
-  const collectPendingSetLinks = (): { links?: StudyLink[]; error?: string } => {
-    const nextLinks = [...setLinks];
-    if (topicSetYtUrl.trim()) {
-      const parsed = parseYouTubeUrl(topicSetYtUrl);
-      if (!parsed) {
-        return { error: 'YouTube Video URL must be a valid youtube.com or youtu.be link.' };
-      }
-      nextLinks.push({
-        title: topicSetYtTitle.trim() || 'Topic YouTube Lesson',
-        url: parsed.watchUrl,
-        kind: 'youtube',
-        ...(topicSetYtChannel.trim() ? { channelOrSource: topicSetYtChannel.trim() } : {}),
-      });
-    }
-    if (setArticleUrl.trim()) {
-      const checked = validateStudyUrl(setArticleUrl);
-      if (!checked.valid) {
-        return { error: checked.reason };
-      }
-      nextLinks.push({
-        title: setArticleTitle.trim() || (checked.kind === 'youtube' ? 'Topic YouTube Video' : 'Topic Study Material'),
-        url: checked.normalizedUrl,
-        kind: checked.kind,
-      });
-    }
-    return { links: dedupeStudyLinks(nextLinks) };
-  };
-
-  const handleAddSetYoutubeLink = () => {
-    setSetFeedback(null);
-    const parsed = parseYouTubeUrl(topicSetYtUrl);
-    if (!parsed) {
-      setSetFeedback({ ok: false, text: 'Enter a valid YouTube URL (youtube.com or youtu.be) to add.' });
-      return;
-    }
-    const added: StudyLink = {
-      title: topicSetYtTitle.trim() || 'Topic YouTube Lesson',
-      url: parsed.watchUrl,
-      kind: 'youtube',
-      ...(topicSetYtChannel.trim() ? { channelOrSource: topicSetYtChannel.trim() } : {}),
-    };
-    setSetLinks((prev) => dedupeStudyLinks([...prev, added]));
-    setTopicSetYtUrl('');
-    setTopicSetYtTitle('');
-    setTopicSetYtChannel('');
-  };
-
-  const handleAddSetArticleLink = () => {
-    setSetFeedback(null);
-    const checked = validateStudyUrl(setArticleUrl);
-    if (!checked.valid) {
-      setSetFeedback({ ok: false, text: checked.reason });
-      return;
-    }
-    const added: StudyLink = {
-      title: setArticleTitle.trim() || (checked.kind === 'youtube' ? 'Topic Video' : 'Topic Study Material'),
-      url: checked.normalizedUrl,
-      kind: checked.kind,
-    };
-    setSetLinks((prev) => dedupeStudyLinks([...prev, added]));
-    setSetArticleUrl('');
-    setSetArticleTitle('');
-  };
-
-  const handleLoadMatchedTopicMaterial = () => {
-    if (!matchedSetTopicMaterial) return;
-    setSetTopicName(matchedSetTopicMaterial.topic);
-    setSetStudyNotes(matchedSetTopicMaterial.studyNotes ?? '');
-    setSetLinks(matchedSetTopicMaterial.links.map((l) => ({ ...l })));
-    setLoadedTopicKey(matchedSetTopicMaterial.topic.toLowerCase());
-    setSetFeedback({
-      ok: true,
-      text: `Loaded ${matchedSetTopicMaterial.links.length} link(s) and notes for "${matchedSetTopicMaterial.topic}". Remove or add links below and save.`,
-    });
-  };
-
-  const handleSaveTopicMaterialOnly = () => {
-    setSetFeedback(null);
-    const cleanTopic = normalizeTopicName(setTopicName);
-    if (!cleanTopic) {
-      setSetFeedback({ ok: false, text: 'Enter a Topic Name before saving study links or material.' });
-      return;
-    }
-    const { links, error } = collectPendingSetLinks();
-    if (error || !links) {
-      setSetFeedback({ ok: false, text: error ?? 'Invalid link.' });
-      return;
-    }
-    const cleanTopicLower = cleanTopic.toLowerCase();
-    const isAuthoritativeEdit = loadedTopicKey === cleanTopicLower;
-    const cleanNotes = normalizeTopicName(setStudyNotes);
-    if (!isAuthoritativeEdit && !cleanNotes && links.length === 0) {
-      setSetFeedback({ ok: false, text: 'Add at least a YouTube link, study material link, or study notes.' });
-      return;
-    }
-
-    const existing = state.topicMaterials.find((m) => m.topic.toLowerCase() === cleanTopicLower);
-    const mergedLinks = isAuthoritativeEdit
-      ? dedupeStudyLinks(links)
-      : dedupeStudyLinks([...links, ...(existing?.links ?? [])]);
-    onUpsertTopicMaterial({
-      topic: cleanTopic,
-      summary: existing?.summary || `Study material and video links for ${cleanTopic}.`,
-      studyNotes: isAuthoritativeEdit ? (cleanNotes || undefined) : (cleanNotes || existing?.studyNotes),
-      links: mergedLinks,
-      updatedAt: new Date().toISOString(),
-    });
-    setSetLinks(mergedLinks);
-    setLoadedTopicKey(cleanTopicLower);
-    setTopicSetYtUrl('');
-    setTopicSetYtTitle('');
-    setTopicSetYtChannel('');
-    setSetArticleUrl('');
-    setSetArticleTitle('');
-    setSetFeedback({
-      ok: true,
-      text: `Saved study material & ${mergedLinks.length} link(s) for topic "${cleanTopic}". Students who miss questions in this topic will see these in the Mistakes tab.`,
-    });
-  };
-
-  const handleSaveQuestionSet = (event: React.FormEvent) => {
-    event.preventDefault();
-    setSetFeedback(null);
-    const cleanTopic = normalizeTopicName(setTopicName);
-    if (!cleanTopic) {
-      setSetFeedback({ ok: false, text: 'Enter a Topic Name for this question set.' });
-      return;
-    }
-
-    const { links, error } = collectPendingSetLinks();
-    if (error || !links) {
-      setSetFeedback({ ok: false, text: error ?? 'Invalid link.' });
-      return;
-    }
-
-    const primaryYtLink = links.find((l) => l.kind === 'youtube');
-    const primaryYtParsed = primaryYtLink ? parseYouTubeUrl(primaryYtLink.url) : null;
-    const cleanNotes = normalizeTopicName(setStudyNotes);
-    const now = new Date().toISOString();
-    const builtQuestions: Question[] = [];
-
-    for (let i = 0; i < setQuestions.length; i++) {
-      const draft = setQuestions[i];
-      if (draft.prompt.trim().length < 5) {
-        setSetFeedback({ ok: false, text: `Question ${i + 1}: Prompt must be at least 5 characters.` });
-        return;
-      }
-      const opts = [draft.optA.trim(), draft.optB.trim(), draft.optC.trim(), draft.optD.trim()];
-      if (opts.some((o) => !o)) {
-        setSetFeedback({ ok: false, text: `Question ${i + 1}: Fill in all four MCQ options (A, B, C, D).` });
-        return;
-      }
-      if (!primaryYtLink || !primaryYtParsed) {
-        setSetFeedback({
-          ok: false,
-          text: `Question ${i + 1}: attach at least one valid YouTube Video URL above for Listening questions.`,
-        });
-        return;
-      }
-
-      builtQuestions.push({
-        id: `teacher-q-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        skill: 'listening',
-        difficulty: draft.difficulty,
-        topic: cleanTopic,
-        prompt: draft.prompt.trim(),
-        options: [opts[0], opts[1], opts[2], opts[3]],
-        correctIndex: draft.correctIndex,
-        explanation: draft.explanation.trim() || `Review the core rules for ${cleanTopic}.`,
-        ...(cleanNotes ? { studyNote: cleanNotes } : {}),
-        ...(links.length > 0 ? { topicLinks: links.map((l) => ({ ...l })) } : {}),
-        source: isAdminMode ? 'seed' : 'teacher',
-        ...(isAdminMode
-          ? { teacherName: 'CLSL' }
-          : { teacherId: normalizeAccessId(currentTeacherId), teacherName: session.displayName }),
-        createdAt: now,
-        youtube: {
-          url: primaryYtParsed.watchUrl,
-          videoId: primaryYtParsed.videoId,
-          title: primaryYtLink.title,
-          channel: primaryYtLink.channelOrSource || 'YouTube Lesson',
-        },
-      });
-    }
-
-    const cleanTopicLower = cleanTopic.toLowerCase();
-    const isAuthoritativeEdit = loadedTopicKey === cleanTopicLower;
-    const existingMat = state.topicMaterials.find(
-      (m) => m.topic.toLowerCase() === cleanTopicLower,
-    );
-    const mergedLinks = isAuthoritativeEdit
-      ? dedupeStudyLinks(links)
-      : dedupeStudyLinks([...links, ...(existingMat?.links ?? [])]);
-    const material: TopicMaterial | undefined =
-      isAuthoritativeEdit || cleanNotes || mergedLinks.length > 0
-        ? {
-            topic: cleanTopic,
-            summary: existingMat?.summary || `Study material and video links for ${cleanTopic}.`,
-            studyNotes: isAuthoritativeEdit ? (cleanNotes || undefined) : (cleanNotes || existingMat?.studyNotes),
-            links: mergedLinks,
-            updatedAt: now,
-          }
-        : undefined;
-
-    onAddTopicQuestionSet({ material, questions: builtQuestions });
-    resetTopicSetForm();
-    setSetFeedback({
-      ok: true,
-      text: `Inserted ${builtQuestions.length} question(s) for topic "${cleanTopic}"${
-        mergedLinks.length > 0 ? ` with ${mergedLinks.length} attached link(s)` : ''
-      }.`,
     });
   };
 
@@ -2692,33 +2320,6 @@ export function TeacherStudio({
                         )}
                       </div>
 
-                      {amSkill === 'listening' && (
-                        <div className="responsive-two-col">
-                          <div className="field-group">
-                            <label htmlFor="am-yt-url">YouTube Video URL</label>
-                            <input
-                              id="am-yt-url"
-                              type="url"
-                              className="field-control"
-                              value={amYtUrl}
-                              onChange={(e) => setAmYtUrl(e.target.value)}
-                              placeholder="https://www.youtube.com/watch?v=..."
-                            />
-                          </div>
-                          <div className="field-group">
-                            <label htmlFor="am-yt-title">Video Title</label>
-                            <input
-                              id="am-yt-title"
-                              type="text"
-                              className="field-control"
-                              value={amYtTitle}
-                              onChange={(e) => setAmYtTitle(e.target.value)}
-                              placeholder="e.g., Unit 3 Listening Clip"
-                            />
-                          </div>
-                        </div>
-                      )}
-
                       {amSkill === 'reading' && (
                         <div className="stack-sm">
                           <div className="field-group">
@@ -3833,7 +3434,7 @@ export function TeacherStudio({
                       ? 'Create a multiple-choice vocabulary question covering meaning, usage, or context.'
                       : qSkill === 'reading'
                         ? 'Enter the reading passage paragraphs first, then add the comprehension question tied to it.'
-                        : 'Attach a YouTube lesson video and edit the comprehension question based on that video.'}
+                        : 'Edit this Listening comprehension question and options.'}
                 </p>
 
                 <div className="responsive-two-col">
@@ -3885,82 +3486,6 @@ export function TeacherStudio({
                     )}
                   </div>
                 </div>
-
-              {qSkill === 'listening' && (
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: 'var(--radius-tile)',
-                    background: 'var(--bg-card-hover)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                  }}
-                >
-                  <h3>YouTube Video Source</h3>
-                  <div className="field-group">
-                    <label htmlFor="author-yt-url">YouTube Video URL</label>
-                    <span className="field-hint">Example: https://www.youtube.com/watch?v=XakoA2D0Okw or youtu.be/XakoA2D0Okw</span>
-                    <input
-                      id="author-yt-url"
-                      type="text"
-                      inputMode="url"
-                      className="field-control"
-                      value={ytUrl}
-                      onChange={(e) => setYtUrl(e.target.value)}
-                      placeholder="https://www.youtube.com/watch?v=..."
-                      required
-                    />
-                  </div>
-                  <div className="responsive-two-col">
-                    <div className="field-group">
-                      <label htmlFor="author-yt-title">Video Title</label>
-                      <input
-                        id="author-yt-title"
-                        type="text"
-                        className="field-control"
-                        value={ytTitle}
-                        onChange={(e) => setYtTitle(e.target.value)}
-                        placeholder="e.g., TED-Ed Pronoun Lesson"
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="author-yt-channel">Channel Name</label>
-                      <input
-                        id="author-yt-channel"
-                        type="text"
-                        className="field-control"
-                        value={ytChannel}
-                        onChange={(e) => setYtChannel(e.target.value)}
-                        placeholder="e.g., TED-Ed"
-                      />
-                    </div>
-                  </div>
-                  {ytUrl.trim() && !parsedPreviewYt && (
-                    <p role="status" className="alert-inline-error" style={{ fontSize: '0.84rem' }}>
-                      Enter a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).
-                    </p>
-                  )}
-                  {parsedPreviewYt && (
-                    <div className="stack-sm">
-                      <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
-                        Verified YouTube ID: {parsedPreviewYt.videoId}
-                      </p>
-                      <div className="youtube-frame-wrap">
-                        <iframe
-                          key={parsedPreviewYt.videoId}
-                          src={parsedPreviewYt.embedUrl}
-                          title={`Preview: ${ytTitle || parsedPreviewYt.videoId}`}
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          allowFullScreen
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
 
               {qSkill === 'reading' && (
                 <div
@@ -4144,32 +3669,6 @@ export function TeacherStudio({
                     placeholder="Key rule or practice tip for this topic"
                   />
                 </div>
-                {qSkill === 'listening' && (
-                  <div className="responsive-two-col">
-                    <div className="field-group">
-                      <label htmlFor="author-topic-yt-url">Study Clip Link (YouTube)</label>
-                      <input
-                        id="author-topic-yt-url"
-                        type="url"
-                        className="field-control"
-                        value={qTopicYtUrl}
-                        onChange={(e) => setQTopicYtUrl(e.target.value)}
-                        placeholder="https://www.youtube.com/watch?v=..."
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="author-topic-yt-title">Study Clip Label</label>
-                      <input
-                        id="author-topic-yt-title"
-                        type="text"
-                        className="field-control"
-                        value={qTopicYtTitle}
-                        onChange={(e) => setQTopicYtTitle(e.target.value)}
-                        placeholder="e.g., Listening Walkthrough"
-                      />
-                    </div>
-                  </div>
-                )}
                 <div className="responsive-two-col">
                   <div className="field-group">
                     <label htmlFor="author-study-link-url">Study Material / Article URL</label>
@@ -4244,418 +3743,11 @@ export function TeacherStudio({
               </div>
             </form>
             ) : (
-              <>
               <ListeningAudioAuthorPanel
                 isAdminMode={isAdminMode}
                 teacherId={normalizeAccessId(currentTeacherId)}
                 teacherName={session.displayName}
               />
-              <form
-                onSubmit={handleSaveQuestionSet}
-                data-teacher-editor="true"
-                style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxWidth: '860px' }}
-              >
-                <div>
-                  <h2>Add Listening Video &amp; Questions</h2>
-                  <p className="muted-copy">
-                    Attach a YouTube lesson video and optional study notes, then add one or more comprehension MCQs based on that video.
-                  </p>
-                </div>
-
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: 'var(--radius-tile)',
-                    background: 'var(--bg-card-hover)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                  }}
-                >
-                  <h3>1. YouTube Video Source &amp; Notes</h3>
-                  <div className="field-group">
-                    <label htmlFor="set-topic-name">Topic Name</label>
-                    <input
-                      id="set-topic-name"
-                      type="text"
-                      list="teacher-topic-datalist"
-                      className="field-control"
-                      value={setTopicName}
-                      onChange={(e) => {
-                        const nextName = e.target.value;
-                        const nextKey = normalizeTopicName(nextName).toLowerCase();
-                        setSetTopicName(nextName);
-                        if (loadedTopicKey !== null && nextKey !== loadedTopicKey) {
-                          setLoadedTopicKey(null);
-                          setSetLinks([]);
-                          setSetStudyNotes('');
-                        }
-                      }}
-                      placeholder="e.g., Modal Verbs & Polite Requests"
-                      required
-                    />
-                    {matchedSetTopicMaterial && loadedTopicKey !== matchedSetTopicMaterial.topic.toLowerCase() && (
-                      <div
-                        className="section-pill-row"
-                        style={{ marginTop: '6px', background: 'var(--bg-pill)' }}
-                      >
-                        <span className="field-hint" style={{ color: 'var(--text-primary)' }}>
-                          Existing topic material found ({matchedSetTopicMaterial.links.length} link(s)).
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={handleLoadMatchedTopicMaterial}
-                        >
-                          Load Existing Links &amp; Notes
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="field-group">
-                    <label htmlFor="set-study-notes">Study Material &amp; Notes</label>
-                    <textarea
-                      id="set-study-notes"
-                      className="field-control"
-                      style={{ minBlockSize: '76px' }}
-                      value={setStudyNotes}
-                      onChange={(e) => setSetStudyNotes(e.target.value)}
-                      placeholder="Summarize key rules, examples, or listening cues for this topic"
-                    />
-                  </div>
-
-                  <div className="responsive-split-col">
-                    <div className="field-group">
-                      <label htmlFor="set-yt-url">YouTube Video Link</label>
-                      <input
-                        id="set-yt-url"
-                        type="url"
-                        className="field-control"
-                        value={topicSetYtUrl}
-                        onChange={(e) => setTopicSetYtUrl(e.target.value)}
-                        placeholder="https://www.youtube.com/watch?v=..."
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="set-yt-title">Video Title</label>
-                      <input
-                        id="set-yt-title"
-                        type="text"
-                        className="field-control"
-                        value={topicSetYtTitle}
-                        onChange={(e) => setTopicSetYtTitle(e.target.value)}
-                        placeholder="e.g., Modal Verbs Explained"
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="set-yt-channel">Channel Name</label>
-                      <input
-                        id="set-yt-channel"
-                        type="text"
-                        className="field-control"
-                        value={topicSetYtChannel}
-                        onChange={(e) => setTopicSetYtChannel(e.target.value)}
-                        placeholder="e.g., BBC Learning English"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleAddSetYoutubeLink}
-                    >
-                      + Add YouTube Link
-                    </button>
-                  </div>
-
-                  {topicSetYtUrl.trim() && !parsedTopicSetYt && (
-                    <p role="status" className="alert-inline-error" style={{ fontSize: '0.84rem' }}>
-                      Enter a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).
-                    </p>
-                  )}
-                  {parsedTopicSetYt && (
-                    <div className="stack-sm">
-                      <p className="muted-copy" style={{ color: 'var(--accent-lime-text)', fontWeight: 600 }}>
-                        Verified YouTube ID: {parsedTopicSetYt.videoId}
-                      </p>
-                      <div className="youtube-frame-wrap">
-                        <iframe
-                          key={parsedTopicSetYt.videoId}
-                          src={parsedTopicSetYt.embedUrl}
-                          title={`Preview: ${topicSetYtTitle || parsedTopicSetYt.videoId}`}
-                          referrerPolicy="strict-origin-when-cross-origin"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          allowFullScreen
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="responsive-two-col">
-                    <div className="field-group">
-                      <label htmlFor="set-article-url">Study Material / Reference Link</label>
-                      <input
-                        id="set-article-url"
-                        type="url"
-                        className="field-control"
-                        value={setArticleUrl}
-                        onChange={(e) => setSetArticleUrl(e.target.value)}
-                        placeholder="https://..."
-                      />
-                    </div>
-                    <div className="field-group">
-                      <label htmlFor="set-article-title">Material Link Title</label>
-                      <input
-                        id="set-article-title"
-                        type="text"
-                        className="field-control"
-                        value={setArticleTitle}
-                        onChange={(e) => setSetArticleTitle(e.target.value)}
-                        placeholder="e.g., Topic Grammar Guide"
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleAddSetArticleLink}
-                    >
-                      + Add Material Link
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={handleSaveTopicMaterialOnly}
-                    >
-                      Save Topic Material &amp; Links Only
-                    </button>
-                    {(setTopicName || setStudyNotes || setLinks.length > 0 || loadedTopicKey) && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          resetTopicSetForm();
-                          setSetFeedback(null);
-                        }}
-                      >
-                        Clear / New Topic
-                      </button>
-                    )}
-                  </div>
-
-                  {setLinks.length > 0 && (
-                    <ul className="section-breakdown-list" aria-label="Attached topic links">
-                      {setLinks.map((link) => (
-                        <li key={link.url} className="section-pill-row">
-                          <span>
-                            <strong>{link.kind === 'youtube' ? 'YouTube:' : 'Material:'}</strong>{' '}
-                            {link.title} ({link.url})
-                          </span>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() =>
-                              setSetLinks((prev) => prev.filter((item) => item.url !== link.url))
-                            }
-                          >
-                            Remove
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <h3>2. Questions Based on This Video ({setQuestions.length})</h3>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setSetQuestions((prev) => [...prev, createEmptySetQuestion()])}
-                    >
-                      + Add Question to Set
-                    </button>
-                  </div>
-
-                  {setQuestions.map((draft, idx) => (
-                    <div key={draft.key} className="question-set-card">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <strong>Question {idx + 1}</strong>
-                        {setQuestions.length > 1 && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() =>
-                              setSetQuestions((prev) => prev.filter((q) => q.key !== draft.key))
-                            }
-                          >
-                            Remove Question
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="field-group" style={{ maxWidth: '280px' }}>
-                        <label htmlFor={`set-q-diff-${draft.key}`}>Difficulty</label>
-                        <select
-                          id={`set-q-diff-${draft.key}`}
-                          className="field-control"
-                          value={draft.difficulty}
-                          onChange={(e) => {
-                            const val = e.target.value as Difficulty;
-                            setSetQuestions((prev) =>
-                              prev.map((q) => (q.key === draft.key ? { ...q, difficulty: val } : q)),
-                            );
-                          }}
-                        >
-                          <option value="easy">Foundational</option>
-                          <option value="medium">Independent</option>
-                          <option value="hard">Proficient</option>
-                        </select>
-                      </div>
-
-                      <div className="field-group">
-                        <label htmlFor={`set-q-prompt-${draft.key}`}>Question Prompt</label>
-                        <input
-                          id={`set-q-prompt-${draft.key}`}
-                          type="text"
-                          className="field-control"
-                          value={draft.prompt}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setSetQuestions((prev) =>
-                              prev.map((q) => (q.key === draft.key ? { ...q, prompt: val } : q)),
-                            );
-                          }}
-                          required
-                        />
-                      </div>
-
-                      <div className="responsive-two-col">
-                        <div className="field-group">
-                          <label htmlFor={`set-q-a-${draft.key}`}>Option A</label>
-                          <input
-                            id={`set-q-a-${draft.key}`}
-                            type="text"
-                            className="field-control"
-                            value={draft.optA}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, optA: val } : q)),
-                              );
-                            }}
-                            required
-                          />
-                        </div>
-                        <div className="field-group">
-                          <label htmlFor={`set-q-b-${draft.key}`}>Option B</label>
-                          <input
-                            id={`set-q-b-${draft.key}`}
-                            type="text"
-                            className="field-control"
-                            value={draft.optB}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, optB: val } : q)),
-                              );
-                            }}
-                            required
-                          />
-                        </div>
-                        <div className="field-group">
-                          <label htmlFor={`set-q-c-${draft.key}`}>Option C</label>
-                          <input
-                            id={`set-q-c-${draft.key}`}
-                            type="text"
-                            className="field-control"
-                            value={draft.optC}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, optC: val } : q)),
-                              );
-                            }}
-                            required
-                          />
-                        </div>
-                        <div className="field-group">
-                          <label htmlFor={`set-q-d-${draft.key}`}>Option D</label>
-                          <input
-                            id={`set-q-d-${draft.key}`}
-                            type="text"
-                            className="field-control"
-                            value={draft.optD}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, optD: val } : q)),
-                              );
-                            }}
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      <div className="responsive-two-col">
-                        <div className="field-group">
-                          <label htmlFor={`set-q-correct-${draft.key}`}>Correct Option</label>
-                          <select
-                            id={`set-q-correct-${draft.key}`}
-                            className="field-control"
-                            value={draft.correctIndex}
-                            onChange={(e) => {
-                              const val = Number(e.target.value) as 0 | 1 | 2 | 3;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, correctIndex: val } : q)),
-                              );
-                            }}
-                          >
-                            <option value={0}>Option A</option>
-                            <option value={1}>Option B</option>
-                            <option value={2}>Option C</option>
-                            <option value={3}>Option D</option>
-                          </select>
-                        </div>
-                        <div className="field-group">
-                          <label htmlFor={`set-q-expl-${draft.key}`}>Answer Explanation</label>
-                          <input
-                            id={`set-q-expl-${draft.key}`}
-                            type="text"
-                            className="field-control"
-                            value={draft.explanation}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSetQuestions((prev) =>
-                                prev.map((q) => (q.key === draft.key ? { ...q, explanation: val } : q)),
-                              );
-                            }}
-                            placeholder="Shown after student retry in Mistakes tab"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {setFeedback && (
-                  <p role="status" className={setFeedback.ok ? 'alert-inline-pass' : 'alert-inline-error'}>
-                    {setFeedback.text}
-                  </p>
-                )}
-
-                <div>
-                  <button type="submit" className="btn btn-primary">
-                    Insert Question Set to Bank ({setQuestions.length} Qs)
-                  </button>
-                </div>
-              </form>
-              </>
             )}
           </div>
         )}

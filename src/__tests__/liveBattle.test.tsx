@@ -153,18 +153,18 @@ describe('Live Battle Practice', () => {
 
     // Open Live Battle from student top navigation
     fireEvent.click(screen.getByRole('button', { name: /Live Battle/i }));
-    expect(screen.getByRole('heading', { name: /Live Battle Practice/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Choose Your Game/i })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
     const radioGroup = screen.getByRole('radiogroup', { name: /Battle skill selection/i });
     expect(radioGroup.textContent).toContain('Vocabulary');
     expect(radioGroup.textContent).toContain('Grammar');
     expect(radioGroup.textContent).toContain('Reading');
     expect(radioGroup.textContent).toContain('Listening');
     expect(radioGroup.textContent).toContain('Writing');
-    expect(radioGroup.textContent).toContain('Speaking');
     expect(radioGroup.textContent).toContain('Life Skills');
 
-    // Select Reading and create a shareable battle code
+    // Select Reading and create a shareable battle code from Match Setup
     fireEvent.click(screen.getByRole('radio', { name: /Reading/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
 
@@ -281,6 +281,8 @@ describe('Live Battle Practice', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Vocabulary/i }));
     fireEvent.click(screen.getByRole('button', { name: /Find Random Opponent/i }));
     expect(screen.getByRole('heading', { name: /Finding an Opponent/i })).toBeInTheDocument();
 
@@ -322,7 +324,7 @@ describe('Live Battle Practice', () => {
 
     // No separate top-level mode switcher; Speaking skill holds Speed Pronunciation, Role Play, Debates, and GD
     expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('heading', { name: /Choose a Role-Play Scenario/i })).toBeInTheDocument();
     expect(screen.getByText(/Ordering at a Busy Cafe/i)).toBeInTheDocument();
@@ -383,7 +385,7 @@ describe('Live Battle Practice', () => {
     );
 
     expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Debates/i }));
     expect(screen.getByRole('heading', { name: /Select a Debate Motion/i })).toBeInTheDocument();
 
@@ -554,6 +556,8 @@ describe('Live Battle Practice', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Vocabulary/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
     const createdCode = screen.getByTestId('battle-room-code').textContent?.trim() ?? '';
     expect(createdCode).toMatch(/^LL-/);
@@ -591,6 +595,8 @@ describe('Live Battle Practice', () => {
     );
 
     // Create a Vocabulary code room and play against AI
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Vocabulary/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
     fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));
 
@@ -640,6 +646,8 @@ describe('Live Battle Practice', () => {
       />,
     );
 
+    fireEvent.click(within(hostView.container).getByRole('button', { name: /Play 1v1 Duel/i }));
+    fireEvent.click(within(hostView.container).getByRole('radio', { name: /Vocabulary/i }));
     fireEvent.click(within(hostView.container).getByRole('button', { name: /Create Battle Code/i }));
     const code = within(hostView.container).getByTestId('battle-room-code').textContent?.trim() ?? '';
 
@@ -783,12 +791,14 @@ describe('Live Battle Practice', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /View Profile & Stats/i }));
     expect(screen.getByText('Tie')).toBeInTheDocument();
     expect(screen.getByText('1T')).toBeInTheDocument();
     expect(screen.queryByText('Defeat')).not.toBeInTheDocument();
 
-    // Under Speaking skill -> Role Play -> Go Random exists -> Create Code hides Back to Speaking Modes
-    fireEvent.click(screen.getByRole('radio', { name: /Speaking/i }));
+    // Return to Game Menu -> Speaking Arcade -> Role Play -> Go Random exists -> Create Code hides Back to Speaking Modes
+    fireEvent.click(screen.getByRole('button', { name: /Back to Game Menu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Create Role-Play Code/i }));
