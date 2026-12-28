@@ -5,6 +5,7 @@ import './styles/tokens.css';
 import './styles/app.css';
 import './styles/about-page.css';
 import './styles/battle-gamification.css';
+import './styles/learn-phonetics.css';
 import './styles/mobile/index.css';
 import './styles/theme-light/index.css';
 

@@ -32,8 +32,7 @@ import {
 } from '../domain/writingSpeaking';
 import type { LiveArenaSessionRecord, SpeakingAttempt, SpeakingParagraph, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
-import { PhoneticsPracticePanel } from './PhoneticsPracticePanel';
-import { PronunciationCoachPanel } from './PronunciationCoachPanel';
+import { LearnPhoneticsStudio } from './LearnPhoneticsStudio';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
 const ACCENT_OPTIONS = [
@@ -190,8 +189,7 @@ export function SpeakingView({
   const [selectedSection, setSelectedSection] = useState<string | null>(
     initialPracticing ? 'All' : null,
   );
-  const [pronunciationOpen, setPronunciationOpen] = useState(false);
-  const [phoneticsOpen, setPhoneticsOpen] = useState(false);
+  const [learnPhoneticsOpen, setLearnPhoneticsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
   const [speechLang, setSpeechLang] = useState<string>('en-US');
   const [isReading, setIsReading] = useState(false);
@@ -1324,8 +1322,7 @@ export function SpeakingView({
                   className="btn btn-secondary"
                   onClick={() => {
                     playSound('click');
-                    setPhoneticsOpen(false);
-                    setPronunciationOpen(false);
+                    setLearnPhoneticsOpen(false);
                     setSelectedSection(null);
                   }}
                 >
@@ -1451,39 +1448,24 @@ export function SpeakingView({
                           : 'Practice Now'}
                     </button>
                     {selectedSection === 'Speaking Practice' && (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => {
-                            playSound('click');
-                            setPhoneticsOpen((prev) => !prev);
-                            setPronunciationOpen(false);
-                          }}
-                        >
-                          <span>{phoneticsOpen ? 'Hide Phonetics' : 'Practice Phonetics'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => {
-                            playSound('click');
-                            setPronunciationOpen((prev) => !prev);
-                            setPhoneticsOpen(false);
-                          }}
-                        >
-                          <SpeakingIcon size={15} />
-                          <span>{pronunciationOpen ? 'Hide Pronunciation Coach' : 'Improve Pronunciation'}</span>
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          playSound('click');
+                          setLearnPhoneticsOpen((prev) => !prev);
+                        }}
+                      >
+                        <SpeakingIcon size={15} />
+                        <span>{learnPhoneticsOpen ? 'Hide Learn Phonetics' : 'Learn Phonetics'}</span>
+                      </button>
                     )}
                     <button
                       type="button"
                       className="btn btn-secondary"
                       onClick={() => {
                         playSound('click');
-                        setPhoneticsOpen(false);
-                        setPronunciationOpen(false);
+                        setLearnPhoneticsOpen(false);
                         setSelectedSection(null);
                       }}
                     >
@@ -1494,12 +1476,8 @@ export function SpeakingView({
                 </div>
               </section>
 
-              {selectedSection === 'Speaking Practice' && phoneticsOpen && (
-                <PhoneticsPracticePanel onClose={() => setPhoneticsOpen(false)} />
-              )}
-
-              {selectedSection === 'Speaking Practice' && pronunciationOpen && (
-                <PronunciationCoachPanel onClose={() => setPronunciationOpen(false)} />
+              {selectedSection === 'Speaking Practice' && learnPhoneticsOpen && (
+                <LearnPhoneticsStudio onClose={() => setLearnPhoneticsOpen(false)} />
               )}
 
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-progress-heading">

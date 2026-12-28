@@ -1,0 +1,432 @@
+/* Learn Phonetics Studio (CLSL Pronunciation & Phonetics Lab).
+ * Strict flat obsidian palette (#000000 / #141414 / #101010 / #B8F25A / #FF8A1E).
+ * Zero gradients, zero inset glows, full light-mode parity.
+ */
+
+.lp-shell {
+  background: #141414;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lp-title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  margin: 6px 0 0;
+}
+
+.lp-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: #101010;
+  border: 1px solid var(--border-control);
+  width: fit-content;
+}
+
+.lp-tab-btn {
+  min-block-size: 36px;
+  padding: 0 15px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.lp-tab-btn:hover {
+  color: var(--text-primary);
+}
+
+.lp-tab-btn[aria-selected='true'] {
+  background: var(--accent-lime);
+  color: #000000;
+  border-color: var(--accent-lime);
+}
+
+/* ===== Lookup Bar & Quick Word Chips ===== */
+
+.lp-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lp-search-input {
+  flex: 1 1 240px;
+}
+
+.lp-chip-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.lp-word-chip {
+  min-block-size: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: #101010;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.lp-word-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-control);
+}
+
+.lp-word-chip.is-active {
+  background: var(--accent-lime-soft);
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text);
+}
+
+/* ===== Dual UK / US Word Card ===== */
+
+.lp-word-card {
+  background: #101010;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lp-word-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.lp-word-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 1.5rem + 1.4vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  letter-spacing: 0.015em;
+}
+
+.lp-word-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.lp-silent-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-tag);
+  border: 1px solid rgba(255, 138, 30, 0.45);
+  background: var(--accent-orange-soft);
+  color: var(--accent-orange-text);
+}
+
+/* Interactive Stress-Beat Visualiser */
+
+.lp-stress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lp-stress-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-syllable-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  padding: 8px 12px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: #1A1A1A;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.lp-syllable-tile.is-stressed {
+  background: var(--accent-lime);
+  border-color: var(--accent-lime);
+  color: #000000;
+  font-size: 0.98rem;
+  transform: translateY(-2px);
+}
+
+/* UK / US Side-by-Side Audio Panels */
+
+.lp-accent-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lp-accent-box {
+  background: #161616;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-tile);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-accent-box.is-uk {
+  border-top: 2px solid var(--accent-lime);
+}
+
+.lp-accent-box.is-us {
+  border-top: 2px solid var(--accent-orange);
+}
+
+.lp-accent-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-accent-label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+}
+
+.lp-ipa-text {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--accent-lime-text);
+  word-break: break-word;
+}
+
+.lp-accent-box.is-us .lp-ipa-text {
+  color: var(--accent-orange-text);
+}
+
+.lp-guide-text {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.lp-tip-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-subtle);
+  background: #161616;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+/* Record & Compare */
+
+.lp-speak-box {
+  padding: 14px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-control);
+  background: #161616;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ===== IPA Sound Lab ===== */
+
+.lp-sound-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.lp-sound-tile {
+  background: #101010;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-tile);
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.lp-sound-tile:hover {
+  border-color: var(--border-control);
+  background: #1A1A1A;
+}
+
+.lp-sound-tile.is-selected {
+  border-color: var(--accent-lime);
+  background: #17200D;
+}
+
+.lp-sound-symbol {
+  font-family: var(--font-mono);
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--accent-lime-text);
+}
+
+.lp-sound-name {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.lp-sound-detail {
+  background: #101010;
+  border: 1px solid var(--accent-lime);
+  border-radius: var(--radius-tile);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ===== Phonetics Quiz ===== */
+
+.lp-quiz-card {
+  background: #101010;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lp-explanation-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-tile);
+  border: 1px solid var(--border-control);
+  background: #161616;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.lp-explanation-box.is-correct {
+  border-color: var(--accent-lime);
+  background: #16200D;
+}
+
+.lp-explanation-box.is-wrong {
+  border-color: var(--accent-orange);
+  background: #23150A;
+}
+
+/* ===== Light Mode Parity ===== */
+
+:root[data-theme='light'] .lp-shell,
+:root[data-theme='light'] .lp-accent-box,
+:root[data-theme='light'] .lp-tip-box,
+:root[data-theme='light'] .lp-speak-box,
+:root[data-theme='light'] .lp-explanation-box {
+  background: var(--bg-card);
+}
+
+:root[data-theme='light'] .lp-tabs,
+:root[data-theme='light'] .lp-word-card,
+:root[data-theme='light'] .lp-word-chip,
+:root[data-theme='light'] .lp-sound-tile,
+:root[data-theme='light'] .lp-sound-detail,
+:root[data-theme='light'] .lp-quiz-card,
+:root[data-theme='light'] .lp-syllable-tile {
+  background: var(--bg-shell);
+}
+
+:root[data-theme='light'] .lp-tab-btn[aria-selected='true'],
+:root[data-theme='light'] .lp-syllable-tile.is-stressed {
+  color: #11140E;
+}
+
+:root[data-theme='light'] .lp-sound-tile.is-selected,
+:root[data-theme='light'] .lp-explanation-box.is-correct {
+  background: var(--accent-lime-soft);
+}
+
+:root[data-theme='light'] .lp-explanation-box.is-wrong {
+  background: var(--accent-orange-soft);
+}
+
+/* ===== Responsive ===== */
+
+@media (max-width: 720px) {
+  .lp-shell {
+    padding: 16px;
+  }
+
+  .lp-accent-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lp-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .lp-tab-btn {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-tab-btn,
+  .lp-word-chip,
+  .lp-sound-tile {
+    transition: none;
+  }
+}
