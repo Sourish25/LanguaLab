@@ -180,15 +180,22 @@ describe('Gamified Live Battle Arena (non-Speaking)', () => {
       />,
     );
 
-    // Main Game Menu hub displays 4 clean portal cards + compact quick-join bar
+    // Main Game Menu hub displays the 4-mode rotating wheel without the duplicate Profile & Record card
     expect(screen.getByRole('heading', { name: /Choose Your Game/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /View Profile & Stats/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: /Choose a Live Arena mode/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Play 1v1 Duel/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Enter Blitz Rush/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Open Speaking Arcade/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /View Profile & Stats/i })).toBeInTheDocument();
 
-    // Open Profile sub-page -> Arena profile banner + trophy shelf toggle
-    fireEvent.click(screen.getByRole('button', { name: /View Profile & Stats/i }));
+    // Rotate wheel via tabs to verify Blitz, Speaking, and Writing Commons are accessible
+    fireEvent.click(screen.getByRole('tab', { name: /02 Blitz/i }));
+    expect(screen.getByRole('button', { name: /Enter Blitz Rush/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /04 Commons/i }));
+    expect(screen.getByRole('button', { name: /Open Writing Commons/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /03 Speaking/i }));
+    expect(screen.getByRole('button', { name: /Open Speaking Arcade/i })).toBeInTheDocument();
+
+    // Open Profile via top-right Rookie XP pill -> Arena profile banner + trophy shelf toggle
+    fireEvent.click(screen.getByRole('button', { name: /Rookie.*XP/i }));
     expect(screen.getByLabelText(/Arena rank and daily challenge/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /View Trophy Shelf/i }));
     expect(screen.getByText('First Blood')).toBeInTheDocument();
@@ -199,17 +206,21 @@ describe('Gamified Live Battle Arena (non-Speaking)', () => {
     expect(screen.queryByRole('radiogroup', { name: /Battle match mode/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Play Speed Pronunciation/i })).toBeInTheDocument();
 
-    // Back to Game Menu -> 1v1 Skill Duel -> pick Vocabulary -> focused Match Setup
+    // Back to Game Menu -> 1v1 Skill Duel -> pick Vocabulary -> streamlined Match Setup (no 3 Match Mode cards)
     fireEvent.click(screen.getByRole('button', { name: /Back to Game Menu/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /01 Duel/i }));
     fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
     expect(screen.getByText('Word Blitz')).toBeInTheDocument();
     expect(screen.getByText('Syntax Duel')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: /Vocabulary/i }));
-    expect(screen.getByRole('radiogroup', { name: /Battle match mode/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: /Double Stakes/i }));
+    expect(screen.queryByRole('radiogroup', { name: /Battle match mode/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Double Stakes/i }));
     fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
     fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));
+
+    // 1v1 match shows 5-minute countdown timer
+    expect(screen.getByLabelText(/Time remaining/i)).toHaveTextContent('05:00');
 
     // Use 50/50 power-up on Q1 -> eliminates exactly 2 wrong options
     fireEvent.click(screen.getByRole('button', { name: /50\/50/i }));
@@ -296,5 +307,80 @@ describe('Gamified Live Battle Arena (non-Speaking)', () => {
     // Guest sends +10s Freeze -> clock boosts cleanly
     fireEvent.click(within(guestView.container).getByRole('button', { name: /\+10s Freeze/i }));
     expect(within(guestView.container).getByText(/Clock Boosted/i)).toBeInTheDocument();
+  });
+
+  it('gives 15s reading time in Blitz Reading before starting the shot clock and supports Double Stakes in Blitz', () => {
+    vi.useFakeTimers();
+    const seed = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: /02 Blitz/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Enter Blitz Rush/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Reading/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Double Stakes/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));
+
+    // Reading preview phase appears first before the 15s shot clock widget
+    expect(screen.getByText(/Reading Time · 15s/i)).toBeInTheDocument();
+    expect(document.querySelector('.arena-shot-clock')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Start Answering Now/i }));
+    expect(document.querySelector('.arena-shot-clock')).not.toBeNull();
+    expect(screen.getByText(/^Shot Clock$/i)).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('auto-finishes a 1v1 match when the 5-minute time limit expires', () => {
+    vi.useFakeTimers();
+    const seed = createInitialState();
+
+    render(
+      <LiveBattleView
+        session={{
+          role: 'student',
+          accessId: 'STU-00001-1-1',
+          instituteId: '00001',
+          teacherCode: '1',
+          displayName: 'Demo Student',
+          signedInAt: new Date().toISOString(),
+        }}
+        bank={seed.bank}
+        accessIds={seed.accessIds}
+        battleHistory={[]}
+        onRecordBattle={vi.fn()}
+        onBackToHome={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Play 1v1 Duel/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Grammar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Create Battle Code/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Compete Against AI Instead/i }));
+
+    expect(screen.getByLabelText(/Time remaining/i)).toHaveTextContent('05:00');
+    act(() => {
+      vi.advanceTimersByTime(5 * 60 * 1000 + 500);
+    });
+
+    expect(screen.getByText(/Full 5-Question Breakdown/i)).toBeInTheDocument();
+    vi.useRealTimers();
   });
 });

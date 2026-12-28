@@ -77,7 +77,8 @@ export type TeacherTab =
   | 'upload'
   | 'bank'
   | 'students'
-  | 'leaderboard';
+  | 'leaderboard'
+  | 'community';
 
 export type TeacherMessageKind = 'remark' | 'warning' | 'announcement';
 

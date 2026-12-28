@@ -8,6 +8,7 @@ import {
   BellIcon,
   BrandSealIcon,
   ClassroomIcon,
+  CommentIcon,
   EditIcon,
   HomeIcon,
   MistakeIcon,
@@ -331,6 +332,18 @@ export function HeaderNav({
                   >
                     <TrophyIcon size={16} />
                     <span>Leaderboard</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="nav-tab-btn"
+                    aria-current={teacherTab === 'community' ? 'page' : undefined}
+                    onClick={() => {
+                      playSound('click');
+                      onSelectTeacherTab('community');
+                    }}
+                  >
+                    <CommentIcon size={16} />
+                    <span>Community</span>
                   </button>
                 </nav>
               ) : (

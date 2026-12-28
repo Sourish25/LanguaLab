@@ -26,6 +26,8 @@ export const BATTLE_SKILLS: readonly BattleSkill[] = [
   'life-skills',
 ] as const;
 export const BATTLE_QUESTION_COUNT = 5;
+export const ONE_V_ONE_MAX_MS = 5 * 60 * 1000;
+export const BLITZ_READING_PREVIEW_SEC = 15;
 
 const BATTLE_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOMS_STORAGE_KEY = 'langualab:live-battle:rooms:v1';
@@ -68,6 +70,7 @@ export interface LiveBattleRoom {
   createdAt: number;
   startedAt?: number;
   arenaFormat?: ArenaFormat;
+  doubleStakes?: boolean;
   host: BattlePlayerSnapshot;
   guest?: BattlePlayerSnapshot;
   rematch?: LiveBattleRematchState;
@@ -493,12 +496,17 @@ export function mergeLiveBattleRooms(
       : (incoming.startedAt ?? base.startedAt);
   const rematch = mergeRematchState(base.rematch, incoming.rematch);
   const arenaFormat = incoming.arenaFormat ?? base.arenaFormat;
+  const doubleStakes =
+    typeof incoming.doubleStakes === 'boolean' || typeof base.doubleStakes === 'boolean'
+      ? Boolean(incoming.doubleStakes || base.doubleStakes)
+      : undefined;
   const feed = mergeBattleFeed(base.feed, incoming.feed);
   return {
     ...incoming,
     status,
     ...(typeof startedAt === 'number' ? { startedAt } : {}),
     ...(arenaFormat ? { arenaFormat } : {}),
+    ...(typeof doubleStakes === 'boolean' ? { doubleStakes } : {}),
     host,
     ...(guest ? { guest } : {}),
     ...(rematch ? { rematch } : {}),

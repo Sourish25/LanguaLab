@@ -730,3 +730,100 @@ export function DictionaryIcon({ size = 18 }: IconProps) {
     </svg>
   );
 }
+
+export function HeartIcon({ size = 16, filled = false }: IconProps & { filled?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 20L4.8 12.8C2.9 10.9 2.9 7.8 4.8 5.9C6.6 4.1 9.5 4.2 11.2 6.1L12 7L12.8 6.1C14.5 4.2 17.4 4.1 19.2 5.9C21.1 7.8 21.1 10.9 19.2 12.8L12 20Z"
+        fill={filled ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function CommentIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 5H20V16.5H10L5.5 20V16.5H4V5Z"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function ShareIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 15V4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path
+        d="M7.5 8.5L12 4L16.5 8.5"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path
+        d="M5 13V19.5H19V13"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function TrashIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4.5 7H19.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="square" />
+      <path d="M9 7V4.5H15V7" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="miter" />
+      <path
+        d="M6.5 7L7.5 19.5H16.5L17.5 7"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinejoin="miter"
+      />
+      <path d="M10.5 11V16M13.5 11V16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 15 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 12.5L9.8 17.3L19 7"
+        stroke="currentColor"
+        strokeWidth="2.3"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function SpinIcon({ size = 15 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M19 12A7 7 0 1 1 16.95 7.05"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="square"
+      />
+      <path
+        d="M17 3.5V7.5H13"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}

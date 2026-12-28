@@ -28,6 +28,7 @@ import { SpeakingView } from './components/SpeakingView';
 import { StartupAdminConsole, type AdminTabId } from './components/StartupAdminConsole';
 import { StudyHubView } from './components/StudyHubView';
 import { TeacherStudio } from './components/TeacherStudio';
+import { WritingCommonsView } from './components/WritingCommonsView';
 import { TestRunner } from './components/TestRunner';
 import { WorkspaceRail } from './components/WorkspaceRail';
 import { WritingView } from './components/WritingView';
@@ -395,6 +396,7 @@ export function App() {
   const [dictionaryOpen, setDictionaryOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' && isDictionaryRoute(window.location.pathname),
   );
+  const [commonsOpen, setCommonsOpen] = useState(false);
   const lexiconTransitionSeqRef = useRef(0);
 
   const runLexiconTransition = useCallback(
@@ -2486,8 +2488,35 @@ export function App() {
     return match.rank as 1 | 2 | 3;
   }, [session?.role, session?.accessId, state, isIndividualStudent, activeCredential?.assignedTeacherId]);
 
+  useEffect(() => {
+    if (!session) setCommonsOpen(false);
+  }, [session]);
+
   if (dictionaryOpen && session !== null && runner === null) {
     return <DictionaryPage onGoHome={closeDictionaryPage} />;
+  }
+
+  if (
+    session !== null &&
+    runner === null &&
+    (commonsOpen || (session.role === 'teacher' && teacherTab === 'community'))
+  ) {
+    const isTeacher = session.role === 'teacher' || session.role === 'admin';
+    return (
+      <WritingCommonsView
+        session={session}
+        mode={isTeacher ? 'teacher' : 'student'}
+        standalone
+        onBack={() => {
+          setCommonsOpen(false);
+          if (session.role === 'teacher') {
+            setTeacherTab('home');
+          } else {
+            setStudentTab('live-battle');
+          }
+        }}
+      />
+    );
   }
 
   if (plannerOpen) {
@@ -2883,6 +2912,7 @@ export function App() {
               battleHistory={state.liveBattleHistory ?? []}
               onRecordBattle={handleRecordLiveBattle}
               onRecordArenaSession={handleRecordLiveArenaSession}
+              onOpenWritingCommons={() => setCommonsOpen(true)}
               onBackToHome={() => handleSelectStudentTab('home')}
             />
           ) : studentTab === 'skill' ? (

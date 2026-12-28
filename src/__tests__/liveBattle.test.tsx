@@ -324,6 +324,7 @@ describe('Live Battle Practice', () => {
 
     // No separate top-level mode switcher; Speaking skill holds Speed Pronunciation, Role Play, Debates, and GD
     expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /03 Speaking/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('heading', { name: /Choose a Role-Play Scenario/i })).toBeInTheDocument();
@@ -385,6 +386,7 @@ describe('Live Battle Practice', () => {
     );
 
     expect(screen.queryByRole('tablist', { name: /Live Battle and Role Play modes/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /03 Speaking/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Debates/i }));
     expect(screen.getByRole('heading', { name: /Select a Debate Motion/i })).toBeInTheDocument();
@@ -791,13 +793,14 @@ describe('Live Battle Practice', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /View Profile & Stats/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Rookie.*XP/i }));
     expect(screen.getByText('Tie')).toBeInTheDocument();
     expect(screen.getByText('1T')).toBeInTheDocument();
     expect(screen.queryByText('Defeat')).not.toBeInTheDocument();
 
     // Return to Game Menu -> Speaking Arcade -> Role Play -> Go Random exists -> Create Code hides Back to Speaking Modes
     fireEvent.click(screen.getByRole('button', { name: /Back to Game Menu/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /03 Speaking/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Speaking Arcade/i }));
     fireEvent.click(screen.getByRole('button', { name: /Open Role Play/i }));
     expect(screen.getByRole('button', { name: /^Go Random$/i })).toBeInTheDocument();

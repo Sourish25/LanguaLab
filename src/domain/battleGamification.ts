@@ -325,10 +325,12 @@ export function computeArenaPoints(params: {
   correctIndices: number[];
   questionMs: number[];
   arenaFormat: ArenaFormat;
+  doubleStakes?: boolean;
   doubleBoostIndex: number | null;
   frozenIndices?: number[];
 }): { totalPoints: number; perQuestion: number[] } {
   const frozenSet = new Set(params.frozenIndices ?? []);
+  const hasDoubleStakes = Boolean(params.doubleStakes || params.arenaFormat === 'double-stakes');
   const perQuestion = params.correctIndices.map((correctIdx, idx) => {
     const picked = params.answers[idx] ?? -1;
     if (picked !== correctIdx) return 0;
@@ -336,7 +338,7 @@ export function computeArenaPoints(params: {
     const ms = params.questionMs[idx] ?? 12000;
     const speedBonus = ms <= FAST_LOCK_THRESHOLD_MS || frozenSet.has(idx) ? 50 : Math.max(0, Math.round((12000 - ms) / 240));
     base += speedBonus;
-    const isFinalBoss = params.arenaFormat === 'double-stakes' && idx === params.correctIndices.length - 1;
+    const isFinalBoss = hasDoubleStakes && idx === params.correctIndices.length - 1;
     if (isFinalBoss) base *= 2;
     if (params.doubleBoostIndex === idx) base *= 2;
     return base;
@@ -373,6 +375,7 @@ export function applyCompletedBattleToProfile(params: {
   playerTotalMs: number;
   fastLockCount: number;
   arenaFormat: ArenaFormat;
+  doubleStakes?: boolean;
   usedDoubleHit: boolean;
   totalBattlesAfter: number;
   now?: Date;
@@ -381,6 +384,7 @@ export function applyCompletedBattleToProfile(params: {
   const prevRank = getRankForXp(prev.xp).current;
   const challenge = getDailyArenaChallenge(params.now);
   const dayKey = challenge.dayKey;
+  const hasDoubleStakes = Boolean(params.doubleStakes || params.arenaFormat === 'double-stakes');
 
   const baseXp = 40;
   const accuracyXp = Math.max(0, params.score) * 20;
@@ -388,7 +392,7 @@ export function applyCompletedBattleToProfile(params: {
   const speedXp = Math.max(0, params.fastLockCount) * 10;
   const nextStreak = params.outcome === 'win' ? prev.currentWinStreak + 1 : 0;
   const streakXp = params.outcome === 'win' && nextStreak >= 2 ? Math.min(100, (nextStreak - 1) * 25) : 0;
-  const powerUpXp = (params.usedDoubleHit ? 30 : 0) + (params.arenaFormat === 'double-stakes' && params.outcome === 'win' ? 30 : 0);
+  const powerUpXp = (params.usedDoubleHit ? 30 : 0) + (hasDoubleStakes && params.outcome === 'win' ? 30 : 0);
 
   const prevDay = prev.dailyProgress[dayKey] ?? { matches: 0, wins: 0, skillWins: {} };
   const nextDay = {
@@ -442,7 +446,7 @@ export function applyCompletedBattleToProfile(params: {
   if (params.totalQuestions >= 5 && params.score === params.totalQuestions) {
     unlock('perfectionist');
   }
-  if (params.arenaFormat === 'double-stakes' && params.outcome === 'win') {
+  if (hasDoubleStakes && params.outcome === 'win') {
     unlock('double-down');
   }
   if (Object.values(nextWinsBySkill).filter((v) => (v ?? 0) > 0).length >= 3) {
