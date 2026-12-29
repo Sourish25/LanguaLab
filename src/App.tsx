@@ -8,6 +8,8 @@ import { ContactUsPage } from './components/ContactUsPage';
 import { CoursePlannerPage } from './components/CoursePlannerPage';
 import { DictionaryPage } from './components/DictionaryPage';
 import { HeaderNav } from './components/HeaderNav';
+import { NotificationCapsule } from './components/NotificationCapsule';
+import { NotificationsDialog } from './components/NotificationsDialog';
 import { HomeDashboard } from './components/HomeDashboard';
 import { IdleLettersPlayground } from './components/IdleLettersPlayground';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -3082,107 +3084,14 @@ export function App() {
 
       {session.role === 'student' && (
         <>
-          <ConfirmDialog
+          <NotificationsDialog
             open={notificationsOpen}
-            title="Notifications"
-            confirmLabel={unreadStudentMessages.length > 0 ? 'Acknowledge All' : 'Close'}
-            cancelLabel="Close"
-            showCancel={unreadStudentMessages.length > 0}
-            confirmTone="primary"
-            onConfirm={() => {
-              if (unreadStudentMessages.length > 0) {
-                handleMarkAllMessagesRead();
-              }
-              setNotificationsOpen(false);
-            }}
-            onCancel={() => setNotificationsOpen(false)}
-          >
-            {notificationsOpen && (
-              studentTeacherMessages.length === 0 ? (
-                <p className="muted-copy">
-                  No notifications from your teacher yet. Remarks, warnings, and announcements will appear here.
-                </p>
-              ) : (
-                <ul
-                  aria-label="Teacher notifications"
-                  style={{
-                    margin: 0,
-                    padding: 0,
-                    listStyle: 'none',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                  }}
-                >
-                  {studentTeacherMessages.map((msg) => {
-                    const isWarning = msg.kind === 'warning';
-                    const isAnnouncement = msg.kind === 'announcement';
-                    return (
-                      <li
-                        key={msg.id}
-                        className="section-pill-row"
-                        style={{
-                          flexDirection: 'column',
-                          alignItems: 'stretch',
-                          padding: '12px 14px',
-                          gap: '8px',
-                          background: isWarning
-                            ? 'var(--accent-orange-soft)'
-                            : isAnnouncement
-                              ? 'var(--accent-lime-soft)'
-                              : 'var(--bg-card-hover)',
-                          border: `1px solid ${
-                            isWarning
-                              ? 'var(--accent-orange)'
-                              : isAnnouncement
-                                ? 'var(--accent-lime)'
-                                : 'var(--border-control)'
-                          }`,
-                        }}
-                      >
-                        <div className="row-between">
-                          <div className="row-wrap">
-                            <span
-                              className={`status-tag ${isWarning ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                            >
-                              {isWarning
-                                ? 'Teacher Warning'
-                                : isAnnouncement
-                                  ? 'Teacher Announcement'
-                                  : 'Teacher Remark'}
-                            </span>
-                            <strong>{msg.teacherName}</strong>
-                            {msg.assignmentTitle && (
-                              <span className="meta-label">{msg.assignmentTitle}</span>
-                            )}
-                          </div>
-                          <div className="row-wrap">
-                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                              {new Date(msg.createdAt).toLocaleString()}
-                            </span>
-                            {!msg.readAt ? (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => handleMarkMessageRead(msg.id)}
-                              >
-                                Acknowledge
-                              </button>
-                            ) : (
-                              <span className="meta-label">Read</span>
-                            )}
-                          </div>
-                        </div>
-                        <p style={{ color: 'var(--text-primary)', fontSize: '0.92rem' }}>
-                          {msg.message}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )
-            )}
-          </ConfirmDialog>
+            messages={studentTeacherMessages}
+            isIndividualStudent={isIndividualStudent}
+            onMarkRead={handleMarkMessageRead}
+            onMarkAllRead={handleMarkAllMessagesRead}
+            onClose={() => setNotificationsOpen(false)}
+          />
 
           <ConfirmDialog
             open={pendingClearancePrompt.open}
@@ -3324,6 +3233,15 @@ export function App() {
       <SiteCornerControls
         onOpenAbout={openAboutPage}
         onOpenSupport={openContactPage}
+        centerSlot={
+          session.role === 'student' && runner === null ? (
+            <NotificationCapsule
+              messages={studentTeacherMessages}
+              isIndividualStudent={isIndividualStudent}
+              onOpen={() => setNotificationsOpen(true)}
+            />
+          ) : undefined
+        }
       />
     </div>
   );

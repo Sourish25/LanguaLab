@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
-import { HomeDashboard } from '../components/HomeDashboard';
+import { NotificationsDialog } from '../components/NotificationsDialog';
 import { LeaderboardView } from '../components/LeaderboardView';
 import { createInitialState } from '../data/seedBank';
 import {
@@ -279,20 +279,20 @@ describe('Daily Practice Streak, Correctness Streak & Leaderboard', () => {
     const user = userEvent.setup({ delay: null });
     const state = createInitialState();
 
-    // 1. Individual student Home hides Class Announcements and shows Personal Inbox
-    const homeView = render(
-      <HomeDashboard
-        state={state}
-        studentId="STU-00000-0-1"
+    // 1. Individual student Notifications popup hides Class Announcements and shows Personal Inbox
+    const notifView = render(
+      <NotificationsDialog
+        open={true}
+        messages={[]}
         isIndividualStudent={true}
-        teacherMessages={[]}
-        searchQuery=""
-        onOpenSkill={() => undefined}
+        onMarkRead={() => undefined}
+        onMarkAllRead={() => undefined}
+        onClose={() => undefined}
       />,
     );
-    expect(homeView.queryByText(/Class Announcements/i)).not.toBeInTheDocument();
-    expect(homeView.getByRole('heading', { name: /Personal Inbox/i })).toBeInTheDocument();
-    homeView.unmount();
+    expect(notifView.queryByRole('tab', { name: /Class Announcements/i })).not.toBeInTheDocument();
+    expect(notifView.getByRole('tab', { name: /Personal Inbox/i })).toBeInTheDocument();
+    notifView.unmount();
 
     // 2. Classroom student sees Class Leaderboard (default, scoped to TCH-00001-1) & can switch to Global Leaderboard
     const classBoard = render(

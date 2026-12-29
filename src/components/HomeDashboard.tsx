@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { normalizeAccessId } from '../domain/accessIds';
 import { computeAllSkillCards, computeSkillDetailAnalytics } from '../domain/levels';
 import { playSound } from '../domain/soundFx';
@@ -20,10 +20,7 @@ import {
   type LifeSkillCategoryId,
 } from '../data/lifeSkills';
 import {
-  BellIcon,
-  ChevronDownIcon,
   FlameIcon,
-  InboxIcon,
   LifeSkillCategoryIcon,
   SkillIcon,
   TrophyIcon,
@@ -43,29 +40,15 @@ export interface HomeDashboardProps {
   onMarkMessageRead?: (messageId: string) => void;
 }
 
-function formatNoticeTimestamp(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 export function HomeDashboard({
   state,
   studentId,
-  teacherMessages = [],
   studentTeacherId,
-  isIndividualStudent = false,
   searchQuery,
   onOpenSkill,
   onOpenLifeSkills,
   onOpenLifeSkillsCategory,
   onOpenLeaderboard,
-  onMarkMessageRead,
 }: HomeDashboardProps) {
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -179,280 +162,8 @@ export function HomeDashboard({
     [state.attempts, state.writingSubmissions, state.speakingAttempts, state.mistakes],
   );
 
-  const [isNoticeCollapsed, setIsNoticeCollapsed] = useState(false);
-
-  const { classAnnouncements, personalInbox, unreadAnnouncements, unreadInbox, hasUnreadWarning } =
-    useMemo(() => {
-      const sorted = [...teacherMessages].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-      const announcements: StudentTeacherMessage[] = [];
-      const inbox: StudentTeacherMessage[] = [];
-      let unreadA = 0;
-      let unreadI = 0;
-      let warningUnread = false;
-      for (const msg of sorted) {
-        if (msg.kind === 'announcement') {
-          announcements.push(msg);
-          if (!msg.readAt) unreadA += 1;
-        } else {
-          inbox.push(msg);
-          if (!msg.readAt) {
-            unreadI += 1;
-            if (msg.kind === 'warning') warningUnread = true;
-          }
-        }
-      }
-      return {
-        classAnnouncements: announcements,
-        personalInbox: inbox,
-        unreadAnnouncements: unreadA,
-        unreadInbox: unreadI,
-        hasUnreadWarning: warningUnread,
-      };
-    }, [teacherMessages]);
-
-  const showClassAnnouncements = !isIndividualStudent;
-
   return (
     <div className="stack-lg">
-      <div className="home-notice-dock">
-        <section
-          className={`home-notice-board ${showClassAnnouncements ? '' : 'is-single '} ${isNoticeCollapsed ? 'is-collapsed' : ''}`.trim()}
-          aria-label={
-            showClassAnnouncements
-              ? 'Class announcements and personal inbox'
-              : 'Personal inbox'
-          }
-        >
-          <div className="home-notice-header">
-            {showClassAnnouncements && (
-            <div className="home-notice-header-col">
-              <div className="home-notice-title-wrap">
-                <span
-                  className={`home-notice-icon ${unreadAnnouncements > 0 ? 'is-active' : ''}`}
-                  aria-hidden="true"
-                >
-                  <BellIcon size={14} />
-                </span>
-                <h2 className="home-notice-heading">Class Announcements</h2>
-                {unreadAnnouncements > 0 && (
-                  <span className="home-notice-dot is-lime" aria-hidden="true" />
-                )}
-              </div>
-              <span className={`home-notice-count ${unreadAnnouncements > 0 ? 'is-unread' : ''}`}>
-                {unreadAnnouncements > 0
-                  ? `${unreadAnnouncements} new`
-                  : classAnnouncements.length}
-              </span>
-            </div>
-            )}
-
-            <div className="home-notice-header-col is-right">
-              <div className="home-notice-title-wrap">
-                <span
-                  className={`home-notice-icon ${unreadInbox > 0 ? 'is-active' : ''}`}
-                  aria-hidden="true"
-                >
-                  <InboxIcon size={14} />
-                </span>
-                <h2 className="home-notice-heading">Personal Inbox</h2>
-                {unreadInbox > 0 && (
-                  <span
-                    className={`home-notice-dot ${hasUnreadWarning ? 'is-orange' : 'is-lime'}`}
-                    aria-hidden="true"
-                  />
-                )}
-              </div>
-              <div className="home-notice-head-actions">
-                <span className={`home-notice-count ${unreadInbox > 0 ? 'is-unread' : ''}`}>
-                  {unreadInbox > 0 ? `${unreadInbox} new` : personalInbox.length}
-                </span>
-                <button
-                  type="button"
-                  className="home-notice-toggle"
-                  aria-expanded={!isNoticeCollapsed}
-                  aria-controls="home-notice-body"
-                  aria-label={
-                    showClassAnnouncements
-                      ? isNoticeCollapsed
-                        ? 'Expand class announcements and personal inbox'
-                        : 'Minimize class announcements and personal inbox'
-                      : isNoticeCollapsed
-                        ? 'Expand personal inbox'
-                        : 'Minimize personal inbox'
-                  }
-                  title={isNoticeCollapsed ? 'Expand' : 'Minimize'}
-                  onClick={() => {
-                    playSound('click');
-                    setIsNoticeCollapsed((prev) => !prev);
-                  }}
-                >
-                  <span
-                    className={`home-notice-chevron ${isNoticeCollapsed ? 'is-collapsed' : ''}`}
-                    aria-hidden="true"
-                  >
-                    <ChevronDownIcon size={14} />
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div
-            id="home-notice-body"
-            className={`home-notice-collapse ${isNoticeCollapsed ? 'is-collapsed' : ''}`}
-            aria-hidden={isNoticeCollapsed}
-          >
-            <div className="home-notice-body-inner">
-              <div className="home-notice-grid">
-                {showClassAnnouncements && (
-                <div className="home-notice-col">
-                  <div className="home-notice-mobile-subhead" aria-hidden="true">
-                    <BellIcon size={13} />
-                    <span>Class Announcements</span>
-                    <span className="home-notice-count">
-                      {unreadAnnouncements > 0
-                        ? `${unreadAnnouncements} new`
-                        : classAnnouncements.length}
-                    </span>
-                  </div>
-                  {classAnnouncements.length === 0 ? (
-                    <div className="home-notice-empty">
-                      <span>No class announcements yet.</span>
-                    </div>
-                  ) : (
-                    <ul className="home-notice-list" aria-label="Class announcements">
-                      {classAnnouncements.map((msg) => {
-                        const isUnread = !msg.readAt;
-                        return (
-                          <li
-                            key={msg.id}
-                            className={`home-notice-item ${isUnread ? 'is-unread is-lime-edge' : 'is-read'}`}
-                          >
-                            <div className="home-notice-meta">
-                              <div className="home-notice-meta-left">
-                                <span
-                                  className={`home-notice-item-dot ${isUnread ? 'is-lime' : ''}`}
-                                  aria-hidden="true"
-                                />
-                                <strong className="home-notice-author">{msg.teacherName}</strong>
-                                {msg.assignmentTitle && (
-                                  <span className="home-notice-tag">{msg.assignmentTitle}</span>
-                                )}
-                              </div>
-                              <div className="home-notice-meta-right">
-                                <span className="home-notice-time">
-                                  {formatNoticeTimestamp(msg.createdAt)}
-                                </span>
-                                <span className="home-notice-sep" aria-hidden="true" />
-                                {isUnread && onMarkMessageRead ? (
-                                  <button
-                                    type="button"
-                                    className="home-notice-read-btn"
-                                    tabIndex={isNoticeCollapsed ? -1 : undefined}
-                                    onClick={() => {
-                                      playSound('click');
-                                      onMarkMessageRead(msg.id);
-                                    }}
-                                  >
-                                    Acknowledge
-                                  </button>
-                                ) : (
-                                  <span className="home-notice-read-label">Read</span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="home-notice-text">{msg.message}</p>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-                )}
-
-                <div className="home-notice-col">
-                  <div className="home-notice-mobile-subhead" aria-hidden="true">
-                    <InboxIcon size={13} />
-                    <span>Personal Inbox</span>
-                    <span className="home-notice-count">
-                      {unreadInbox > 0 ? `${unreadInbox} new` : personalInbox.length}
-                    </span>
-                  </div>
-                  {personalInbox.length === 0 ? (
-                    <div className="home-notice-empty">
-                      <span>No personal messages yet.</span>
-                    </div>
-                  ) : (
-                    <ul className="home-notice-list" aria-label="Personal inbox">
-                      {personalInbox.map((msg) => {
-                        const isWarning = msg.kind === 'warning';
-                        const isUnread = !msg.readAt;
-                        return (
-                          <li
-                            key={msg.id}
-                            className={`home-notice-item ${
-                              isUnread
-                                ? isWarning
-                                  ? 'is-unread is-orange-edge'
-                                  : 'is-unread is-lime-edge'
-                                : 'is-read'
-                            }`}
-                          >
-                            <div className="home-notice-meta">
-                              <div className="home-notice-meta-left">
-                                <span
-                                  className={`home-notice-item-dot ${
-                                    isUnread ? (isWarning ? 'is-orange' : 'is-lime') : ''
-                                  }`}
-                                  aria-hidden="true"
-                                />
-                                <span
-                                  className={`home-notice-kind ${isWarning ? 'is-warning' : ''}`}
-                                >
-                                  {isWarning ? 'Warning' : 'Remark'}
-                                </span>
-                                <strong className="home-notice-author">{msg.teacherName}</strong>
-                                {msg.assignmentTitle && (
-                                  <span className="home-notice-tag">{msg.assignmentTitle}</span>
-                                )}
-                              </div>
-                              <div className="home-notice-meta-right">
-                                <span className="home-notice-time">
-                                  {formatNoticeTimestamp(msg.createdAt)}
-                                </span>
-                                <span className="home-notice-sep" aria-hidden="true" />
-                                {isUnread && onMarkMessageRead ? (
-                                  <button
-                                    type="button"
-                                    className="home-notice-read-btn"
-                                    tabIndex={isNoticeCollapsed ? -1 : undefined}
-                                    onClick={() => {
-                                      playSound('click');
-                                      onMarkMessageRead(msg.id);
-                                    }}
-                                  >
-                                    Acknowledge
-                                  </button>
-                                ) : (
-                                  <span className="home-notice-read-label">Read</span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="home-notice-text">{msg.message}</p>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
       <div className="page-header-row">
         <div className="page-title-block">
           <h1>Skill Lab</h1>
