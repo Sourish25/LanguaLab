@@ -3,6 +3,7 @@ import type {
   WritingAiCorrection,
   WritingAiFeedback,
   WritingAiReadability,
+  WritingErrorCategory,
   WritingWordUpgrade,
 } from '../types/domain';
 import {
@@ -10,6 +11,10 @@ import {
   toCanonicalEnglishToken,
   UK_TO_US_SPELLING,
 } from './ukUsVariants';
+import {
+  detectDetailedWritingIssues,
+  extractContainingSentence,
+} from './writingSpellAndGrammar';
 import { countWords } from './writingSpeaking';
 
 export type WritingEvalEngineMode = 'auto' | 'languagetool' | 'offline';
@@ -74,6 +79,7 @@ const TRANSITION_MARKERS = [
 ];
 
 const FORMAL_SECTIONS = new Set(['Essay Writing', 'Report Writing', 'Application Writing']);
+void FORMAL_SECTIONS;
 
 const CURATED_WORD_UPGRADES: Record<string, readonly string[]> = {
   good: ['effective', 'valuable', 'beneficial', 'constructive'],
@@ -103,44 +109,109 @@ const CURATED_WORD_UPGRADES: Record<string, readonly string[]> = {
   problem: ['challenge', 'issue', 'concern', 'obstacle'],
 };
 
-const COMMON_TYPOS: Record<string, string> = {
-  teh: 'the',
-  recieve: 'receive',
-  recieved: 'received',
-  seperate: 'separate',
-  definately: 'definitely',
-  definatly: 'definitely',
-  occured: 'occurred',
-  occuring: 'occurring',
-  untill: 'until',
-  wich: 'which',
-  thier: 'their',
-  becuase: 'because',
-  beacuse: 'because',
-  alot: 'a lot',
-  enviroment: 'environment',
-  goverment: 'government',
-  accomodate: 'accommodate',
-  neccessary: 'necessary',
-  tommorow: 'tomorrow',
-  tomorow: 'tomorrow',
-  writting: 'writing',
-  beleive: 'believe',
-  acheive: 'achieve',
-  succesful: 'successful',
-  sucessful: 'successful',
-  begining: 'beginning',
-  knowlege: 'knowledge',
-  strenght: 'strength',
-  studing: 'studying',
-  imporant: 'important',
-  responsiblity: 'responsibility',
-  experiance: 'experience',
-  grammer: 'grammar',
-  langauge: 'language',
-  diffrent: 'different',
-  freind: 'friend',
-};
+export function extractGrammarIssuesFromText(
+  text: string,
+  section?: string,
+): WritingAiCorrection[] {
+  return detectDetailedWritingIssues(text, section);
+}
+
+function classifyErrorCategory(
+  issueType: string,
+  catId: string,
+  message: string,
+): WritingErrorCategory {
+  const lowerMsg = message.toLowerCase();
+  if (issueType === 'misspelling' || catId.includes('TYPOS') || /spell|misspell/.test(lowerMsg)) {
+    return 'Spelling';
+  }
+  if (issueType === 'uppercase' || catId.includes('CASING') || /capital/.test(lowerMsg)) {
+    return 'Capitalization';
+  }
+  if (catId.includes('PUNCTUATION') || catId.includes('TYPOGRAPHY') || /punctuat|comma|period/.test(lowerMsg)) {
+    return 'Punctuation';
+  }
+  if (/tense/.test(lowerMsg)) return 'Tense';
+  if (/adverb|adjective|word form|part of speech/.test(lowerMsg)) return 'Word Form';
+  if (issueType === 'style' || catId.includes('STYLE') || catId.includes('REDUNDANCY')) {
+    return 'Style';
+  }
+  return 'Grammar';
+}
+
+function enrichCorrectionLocation(
+  text: string,
+  c: WritingAiCorrection,
+): WritingAiCorrection {
+  const category =
+    c.category ?? classifyErrorCategory('', '', `${c.reason} ${c.original}`);
+  if (typeof c.offset === 'number' && typeof c.length === 'number' && c.sentence) {
+    return {
+      ...c,
+      category,
+      original: sanitizeText(c.original),
+      suggestion: sanitizeText(c.suggestion),
+      reason: sanitizeText(c.reason),
+      sentence: sanitizeText(c.sentence),
+    };
+  }
+  const idx = text.toLowerCase().indexOf(c.original.trim().toLowerCase());
+  const offset = idx >= 0 ? idx : undefined;
+  const length = idx >= 0 ? c.original.trim().length : undefined;
+  return {
+    ...c,
+    category,
+    original: sanitizeText(c.original),
+    suggestion: sanitizeText(c.suggestion),
+    reason: sanitizeText(c.reason),
+    ...(offset !== undefined && length !== undefined
+      ? {
+          offset,
+          length,
+          sentence: extractContainingSentence(text, offset, length),
+        }
+      : {}),
+  };
+}
+
+function errorPenalty(category: WritingErrorCategory | undefined): number {
+  switch (category) {
+    case 'Spelling':
+      return 7;
+    case 'Grammar':
+    case 'Tense':
+    case 'Word Form':
+      return 8;
+    case 'Punctuation':
+    case 'Capitalization':
+      return 4;
+    case 'Style':
+      return 3;
+    default:
+      return 6;
+  }
+}
+
+function buildCategoryBreakdownText(corrections: readonly WritingAiCorrection[]): string {
+  const order: readonly WritingErrorCategory[] = [
+    'Spelling',
+    'Grammar',
+    'Tense',
+    'Word Form',
+    'Punctuation',
+    'Capitalization',
+    'Style',
+  ];
+  const counts = new Map<WritingErrorCategory, number>();
+  for (const c of corrections) {
+    const cat = c.category ?? 'Grammar';
+    counts.set(cat, (counts.get(cat) ?? 0) + 1);
+  }
+  return order
+    .filter((cat) => (counts.get(cat) ?? 0) > 0)
+    .map((cat) => `${counts.get(cat)} ${cat}`)
+    .join(', ');
+}
 
 const DICT_SYNONYM_CACHE = new Map<string, string[]>();
 
@@ -250,196 +321,6 @@ function extractPromptKeywords(topic: string, instructions: string): string[] {
     }
   }
   return out.slice(0, 12);
-}
-
-export function extractGrammarIssuesFromText(
-  text: string,
-  section?: string,
-): WritingAiCorrection[] {
-  const corrections: WritingAiCorrection[] = [];
-  const seen = new Set<string>();
-  const push = (original: string, suggestion: string, reason: string) => {
-    const cleanOrig = sanitizeText(original);
-    const cleanSugg = sanitizeText(suggestion);
-    const key = `${cleanOrig.toLowerCase()}->${cleanSugg.toLowerCase()}`;
-    if (!cleanOrig || !cleanSugg || cleanOrig === cleanSugg || seen.has(key)) return;
-    seen.add(key);
-    corrections.push({
-      original: cleanOrig,
-      suggestion: cleanSugg,
-      reason: sanitizeText(reason),
-    });
-  };
-
-  const trimmed = text.trim();
-  if (!trimmed) return corrections;
-
-  // 1. Common spelling slips
-  const wordMatches = trimmed.match(/\b[A-Za-z]+\b/g) ?? [];
-  for (const w of wordMatches) {
-    const fix = COMMON_TYPOS[w.toLowerCase()];
-    if (fix) {
-      const casedFix =
-        w[0] === w[0].toUpperCase() ? fix[0].toUpperCase() + fix.slice(1) : fix;
-      push(w, casedFix, 'Spelling correction.');
-    }
-  }
-
-  // 2. Lowercase pronoun "i" / "i'm" / "i've" / "i'll" / "i'd"
-  const pronounMatch = trimmed.match(/(?:^|[\s("'])(i(?:'m|'ve|'ll|'d)?)(?=$|[\s.,!?;:"')])/);
-  if (pronounMatch) {
-    const tok = pronounMatch[1];
-    push(tok, `I${tok.slice(1)}`, 'Always capitalize the pronoun "I".');
-  }
-
-  // 3. Repeated consecutive words ("the the")
-  const dupMatch = /\b([A-Za-z]+)\s+\1\b/i.exec(trimmed);
-  if (dupMatch && /^[a-z]+$/i.test(dupMatch[1])) {
-    push(dupMatch[0], dupMatch[1], 'Remove the accidentally repeated word.');
-  }
-
-  // 4. Subject-verb agreement
-  const pluralSv = /\b(they|we|you)\s+(is|was|has|goes|does)\b/i.exec(trimmed);
-  if (pluralSv) {
-    const swapMap: Record<string, string> = {
-      is: 'are',
-      was: 'were',
-      has: 'have',
-      goes: 'go',
-      does: 'do',
-    };
-    const fix = swapMap[pluralSv[2].toLowerCase()];
-    if (fix) {
-      push(pluralSv[0], `${pluralSv[1]} ${fix}`, 'Subject-verb agreement with plural subject.');
-    }
-  }
-
-  const singularSv = /\b(he|she|it)\s+(are|have|don['’]?t|do not)\b/i.exec(trimmed);
-  if (singularSv) {
-    const lowerVerb = singularSv[2].toLowerCase();
-    const fix =
-      lowerVerb === 'are'
-        ? 'is'
-        : lowerVerb === 'have'
-          ? 'has'
-          : lowerVerb.includes('not')
-            ? 'does not'
-            : "doesn't";
-    push(singularSv[0], `${singularSv[1]} ${fix}`, 'Subject-verb agreement with singular subject.');
-  }
-
-  const iSv = /(?:^|[\s,.!?])(I)\s+(is|are|has|goes)\b/.exec(trimmed);
-  if (iSv) {
-    const swapMap: Record<string, string> = { is: 'am', are: 'am', has: 'have', goes: 'go' };
-    push(
-      `I ${iSv[2]}`,
-      `I ${swapMap[iSv[2].toLowerCase()]}`,
-      'Match the verb form with the pronoun "I".',
-    );
-  }
-
-  // 5. Articles "a" vs "an"
-  const aVowel = /\b(a)\s+(apple|orange|umbrella|elephant|idea|essay|exam|article|important|hour|honest|animal|opinion|example|issue|effort|office|email|error|ocean|opportunity|exercise|improvement|adult)\b/i.exec(
-    trimmed,
-  );
-  if (aVowel) {
-    const art = aVowel[1][0] === 'A' ? 'An' : 'an';
-    push(aVowel[0], `${art} ${aVowel[2]}`, 'Use "an" before a vowel sound.');
-  }
-
-  const anConsonant = /\b(an)\s+(book|student|teacher|phone|habit|focus|school|device|table|garden|system|university|user|uniform|unique|useful|unit|one)\b/i.exec(
-    trimmed,
-  );
-  if (anConsonant) {
-    const art = anConsonant[1][0] === 'A' ? 'A' : 'a';
-    push(anConsonant[0], `${art} ${anConsonant[2]}`, 'Use "a" before a consonant sound.');
-  }
-
-  // 6. Double comparatives
-  const dblComp = /\bmore\s+(better|worse|faster|slower|easier|harder|bigger|smaller)\b/i.exec(trimmed);
-  if (dblComp) {
-    push(dblComp[0], dblComp[1], 'Avoid double comparatives.');
-  }
-
-  // 7. Base verb after "does/did not" and modals
-  const auxPast = /\b(does|did)\s+not\s+(goes|went|makes|made|takes|took|comes|came|has|had|writes|wrote)\b/i.exec(
-    trimmed,
-  );
-  if (auxPast) {
-    const baseMap: Record<string, string> = {
-      goes: 'go', went: 'go', makes: 'make', made: 'make', takes: 'take', took: 'take',
-      comes: 'come', came: 'come', has: 'have', had: 'have', writes: 'write', wrote: 'write',
-    };
-    const base = baseMap[auxPast[2].toLowerCase()];
-    if (base) {
-      push(auxPast[0], `${auxPast[1]} not ${base}`, 'Use the base verb after "does not" or "did not".');
-    }
-  }
-
-  const modalBad = /\b(should|could|would|must)\s+(is|are|was|were|goes|went|has|had)\b/i.exec(trimmed);
-  if (modalBad) {
-    const baseMap: Record<string, string> = {
-      is: 'be', are: 'be', was: 'be', were: 'be',
-      goes: 'go', went: 'go', has: 'have', had: 'have',
-    };
-    push(
-      modalBad[0],
-      `${modalBad[1]} ${baseMap[modalBad[2].toLowerCase()]}`,
-      'Use the base verb after a modal verb.',
-    );
-  }
-
-  // 8. Start capitalization & ending punctuation
-  const firstAlphaMatch = trimmed.match(/^[a-z]/);
-  if (firstAlphaMatch) {
-    push(
-      trimmed.slice(0, Math.min(20, trimmed.length)),
-      firstAlphaMatch[0].toUpperCase() + trimmed.slice(1, Math.min(20, trimmed.length)),
-      'Start the first sentence with a capital letter.',
-    );
-  }
-
-  if (countWords(trimmed) >= 4 && !/[.!?]["'”’)]*$/.test(trimmed)) {
-    const tail = trimmed.slice(Math.max(0, trimmed.length - 18));
-    push(tail, `${tail}.`, 'Close your final sentence with proper ending punctuation.');
-  }
-
-  // 9. Formal tone contractions for formal writing sections
-  if (section && FORMAL_SECTIONS.has(section)) {
-    const contractionMap: Record<string, string> = {
-      "don't": 'do not',
-      "doesn't": 'does not',
-      "didn't": 'did not',
-      "can't": 'cannot',
-      "won't": 'will not',
-      "isn't": 'is not',
-      "aren't": 'are not',
-      "wasn't": 'was not',
-      "weren't": 'were not',
-      "it's": 'it is',
-      "that's": 'that is',
-      "there's": 'there is',
-      "i'm": 'I am',
-      "you're": 'you are',
-      "they're": 'they are',
-      "we're": 'we are',
-    };
-    const cMatch = /\b(don't|doesn't|didn't|can't|won't|isn't|aren't|wasn't|weren't|it's|that's|there's|i'm|you're|they're|we're)\b/i.exec(
-      trimmed,
-    );
-    if (cMatch) {
-      const expanded = contractionMap[cMatch[1].toLowerCase()];
-      if (expanded) {
-        push(
-          cMatch[1],
-          expanded,
-          `Avoid informal contractions in ${section} for a stronger formal tone.`,
-        );
-      }
-    }
-  }
-
-  return corrections.slice(0, 8);
 }
 
 function evaluateSectionStructure(
@@ -562,26 +443,31 @@ function buildCoreRubric(
 ): WritingAiFeedback {
   const text = input.responseText.trim();
   const readability = computeReadability(text);
-  const localCorrections = extractGrammarIssuesFromText(text, input.section);
+  const localCorrections = detectDetailedWritingIssues(text, input.section);
 
   const mergedCorrections: WritingAiCorrection[] = [];
-  const seenKey = new Set<string>();
-  for (const c of [...externalCorrections, ...localCorrections]) {
-    const key = `${c.original.toLowerCase()}->${c.suggestion.toLowerCase()}`;
-    if (seenKey.has(key)) continue;
-    seenKey.add(key);
-    mergedCorrections.push({
-      original: sanitizeText(c.original),
-      suggestion: sanitizeText(c.suggestion),
-      reason: sanitizeText(c.reason),
+  const overlapsMerged = (candidate: WritingAiCorrection) => {
+    if (candidate.offset === undefined || candidate.length === undefined) return false;
+    const cEnd = candidate.offset + candidate.length;
+    return mergedCorrections.some((m) => {
+      if (m.offset === undefined || m.length === undefined) return false;
+      return candidate.offset! < m.offset + m.length && cEnd > m.offset;
     });
-    if (mergedCorrections.length >= 8) break;
+  };
+  const seenKey = new Set<string>();
+  for (const rawItem of [...externalCorrections, ...localCorrections]) {
+    const c = enrichCorrectionLocation(text, rawItem);
+    const key = `${c.original.toLowerCase()}->${c.suggestion.toLowerCase()}`;
+    if (seenKey.has(key) || overlapsMerged(c)) continue;
+    seenKey.add(key);
+    mergedCorrections.push(c);
+    if (mergedCorrections.length >= 12) break;
   }
+  mergedCorrections.sort((a, b) => (a.offset ?? 999999) - (b.offset ?? 999999));
 
-  // Grammar score
-  const penalty = meta.ltPenalty !== undefined
-    ? meta.ltPenalty + localCorrections.length * 4
-    : localCorrections.length * 9;
+  // Grammar & mechanics score reflecting exact detected error categories
+  const computedPenalty = mergedCorrections.reduce((sum, c) => sum + errorPenalty(c.category), 0);
+  const penalty = Math.max(computedPenalty, meta.ltPenalty ?? 0);
   const runOnCount = splitSentences(text).filter((s) => countWords(s) > 36).length;
   const grammarScore = clampScore(96 - penalty - runOnCount * 6);
 
@@ -692,12 +578,11 @@ function buildCoreRubric(
   }
 
   const band = computeReadinessBand(overallScore);
+  const breakdownText = buildCategoryBreakdownText(mergedCorrections);
   const summary =
     mergedCorrections.length === 0
       ? `${band} level draft (${overallScore}/100). Strong clarity and mechanics; focus on the refinement tips below.`
-      : `${band} level draft (${overallScore}/100). Review ${mergedCorrections.length} suggested edit${
-          mergedCorrections.length === 1 ? '' : 's'
-        } and the improvement pointers to raise your score.`;
+      : `${band} level draft (${overallScore}/100). Found ${breakdownText}. Review the highlighted locations and exact fixes below.`;
 
   return {
     overallScore,
@@ -774,21 +659,36 @@ export async function checkWithLanguageTool(
   }
 
   const clipped = text.slice(0, MAX_LT_CHARS);
-  const params = new URLSearchParams();
-  params.append('text', clipped);
-  params.append('language', variant);
-  params.append('level', 'picky');
+  const makeBody = (includePicky: boolean) => {
+    const params = new URLSearchParams();
+    params.append('text', clipped);
+    params.append('language', variant);
+    if (includePicky) params.append('level', 'picky');
+    return params;
+  };
 
-  const res = await fetchWithTimeout(
+  let res = await fetchWithTimeout(
     fetchFn,
     LANGUAGETOOL_URL,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: params.toString(),
+      body: makeBody(true),
     },
     options?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   );
+
+  // Retry once without "picky" if public endpoint rejects the parameter.
+  if (res.status === 400) {
+    res = await fetchWithTimeout(
+      fetchFn,
+      LANGUAGETOOL_URL,
+      {
+        method: 'POST',
+        body: makeBody(false),
+      },
+      options?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    );
+  }
 
   if (!res.ok) {
     throw new Error(`LanguageTool HTTP ${res.status}`);
@@ -820,15 +720,19 @@ export async function checkWithLanguageTool(
     matchCount += 1;
     const issueType = (m.rule?.issueType ?? '').toLowerCase();
     const catId = (m.rule?.category?.id ?? '').toUpperCase();
-    if (issueType === 'grammar' || catId.includes('GRAMMAR')) weightedPenalty += 7;
-    else if (issueType === 'misspelling' || catId.includes('TYPOS')) weightedPenalty += 6;
-    else weightedPenalty += 3;
+    const reasonText = sanitizeText(m.message ?? m.rule?.category?.name ?? 'Suggested improvement.');
+    const category = classifyErrorCategory(issueType, catId, reasonText);
+    weightedPenalty += errorPenalty(category);
 
-    if (corrections.length < 8) {
+    if (corrections.length < 12) {
       corrections.push({
         original: sanitizeText(original),
         suggestion: sanitizeText(replacement),
-        reason: sanitizeText(m.message ?? m.rule?.category?.name ?? 'Suggested improvement.'),
+        reason: reasonText,
+        category,
+        offset,
+        length,
+        sentence: extractContainingSentence(clipped, offset, length),
       });
     }
   }
@@ -949,11 +853,9 @@ export async function evaluateWritingWithFreeApis(
             summary: sanitizeText(feedback.summary),
             strengths: feedback.strengths.map(sanitizeText),
             improvements: feedback.improvements.map(sanitizeText),
-            corrections: feedback.corrections.map((c) => ({
-              original: sanitizeText(c.original),
-              suggestion: sanitizeText(c.suggestion),
-              reason: sanitizeText(c.reason),
-            })),
+            corrections: feedback.corrections.map((c) =>
+              enrichCorrectionLocation(input.responseText, c),
+            ),
             providerLabel: feedback.providerLabel ?? 'CLSL Gemini AI',
             readinessBand: feedback.readinessBand ?? computeReadinessBand(feedback.overallScore),
             readability: feedback.readability ?? readability,

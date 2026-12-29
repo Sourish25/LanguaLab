@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { WritingEvaluationReport } from '../components/WritingEvaluationReport';
 import { WritingView } from '../components/WritingView';
 import { createInitialState } from '../data/seedBank';
 import {
@@ -9,14 +10,47 @@ import {
   evaluateWritingWithFreeApis,
   extractGrammarIssuesFromText,
 } from '../domain/writingEvaluator';
+import type { WritingSubmission } from '../types/domain';
+
+const SCREENSHOT_ESSAY =
+  'Digital notifications significantly disrupt student concentration by fragmenting attention and interrupting deep learning. Even a breif glance at a phone alert forces the brain to switch tasks, making it harder to retain information and regain moentum. To stay focused during study sessions, learners can adopt two practical habits. First, students should enable Do Not Disturb mode or place their devices in another room to remove immediate temptations. Second, uusing structured study intervals with short scheduled breaks allowed learners to check their messages intentional without sacrificing deep focus or academic productivity.';
 
 describe('Free multi-API writing evaluator', () => {
+  it('catches all 5 real spelling, tense, and word-form mistakes in the sample essay offline with exact context', () => {
+    const fb = evaluateWritingLocally({
+      topic: 'Technology and Deep Focus in Study',
+      instructions:
+        'Discuss how digital notifications affect student concentration and propose two practical habits that help learners stay focused during study sessions.',
+      responseText: SCREENSHOT_ESSAY,
+      minWords: 60,
+      maxWords: 150,
+      section: 'Essay Writing',
+    });
+
+    expect(fb.grammarScore).toBeLessThan(70);
+    expect(fb.summary).toMatch(/3 Spelling/i);
+    expect(fb.summary).toMatch(/1 Tense/i);
+    expect(fb.summary).toMatch(/1 Word Form/i);
+    expect(fb.corrections.some((c) => c.category === 'Spelling' && c.original === 'breif' && c.suggestion === 'brief')).toBe(true);
+    expect(fb.corrections.some((c) => c.category === 'Spelling' && c.original === 'moentum' && c.suggestion === 'momentum')).toBe(true);
+    expect(fb.corrections.some((c) => c.category === 'Spelling' && c.original === 'uusing' && c.suggestion === 'using')).toBe(true);
+    expect(fb.corrections.some((c) => c.category === 'Tense' && c.original === 'allowed' && c.suggestion === 'allows')).toBe(true);
+    expect(fb.corrections.some((c) => c.category === 'Word Form' && c.original === 'intentional' && c.suggestion === 'intentionally')).toBe(true);
+    // Zero false positives on valid words in that essay
+    expect(fb.corrections).toHaveLength(5);
+    for (const c of fb.corrections) {
+      expect(typeof c.offset).toBe('number');
+      expect(c.sentence?.length).toBeGreaterThan(10);
+    }
+    expect(JSON.stringify(fb)).not.toContain('\u2014');
+  });
+
   it('detects UK vs US preference, flags grammar slips, and produces section-specific tips offline', () => {
     expect(detectPreferredEnglishVariant('Our neighbourhood colour programme is organised well.')).toBe('en-GB');
     expect(detectPreferredEnglishVariant('Our neighborhood color program is organized well.')).toBe('en-US');
 
     const issues = extractGrammarIssuesFromText(
-      "yesterday i go to school and they is reading a apple because its very good.",
+      'yesterday i go to school and they is reading a apple because its very good.',
       'Essay Writing',
     );
     expect(issues.some((c) => c.original === 'i' && c.suggestion === 'I')).toBe(true);
@@ -47,7 +81,6 @@ describe('Free multi-API writing evaluator', () => {
         return new Response(
           JSON.stringify({
             matches: [
-              // UK/US equivalence: must be filtered out!
               {
                 message: 'Possible spelling mistake found.',
                 offset: 0,
@@ -55,7 +88,6 @@ describe('Free multi-API writing evaluator', () => {
                 replacements: [{ value: 'color' }],
                 rule: { id: 'MORFOLOGIK_RULE_EN_US', issueType: 'misspelling' },
               },
-              // Real grammar error: must be kept!
               {
                 message: 'Use "are" after plural subject.',
                 offset: 20,
@@ -161,34 +193,75 @@ describe('Free multi-API writing evaluator', () => {
     expect(fallback.fallbackNote).toMatch(/built-in writing rubric/i);
   });
 
-  it('lets students evaluate rough drafts directly inside WritingView and see rubric + upgrades', async () => {
+  it('auto-evaluates on Submit, highlights exact mistakes inline, sends evaluation to teacher, and supports compact expandable teacher view', async () => {
     const prompt = createInitialState().writingPrompts[0];
-    render(
+    let capturedSub: WritingSubmission | null = null;
+    const onSubmitWriting = vi.fn((payload) => {
+      capturedSub = {
+        id: 'wsub-test-1',
+        promptId: payload.prompt.id,
+        topic: payload.prompt.topic,
+        minWords: payload.prompt.minWords,
+        maxWords: payload.prompt.maxWords,
+        studentName: 'Demo Student',
+        responseText: payload.responseText.trim(),
+        wordCount: payload.responseText.trim().split(/\s+/).length,
+        timeSpentMs: payload.timeSpentMs,
+        submittedAt: new Date().toISOString(),
+        authorship: payload.authorship,
+        aiFeedback: payload.aiFeedback,
+        aiScore: payload.aiFeedback?.overallScore,
+      };
+      return capturedSub;
+    });
+
+    const { unmount } = render(
       <WritingView
         prompts={[prompt]}
         submissions={[]}
         classroomName="Test Lab"
         initialPracticing
-        onSubmitWriting={vi.fn()}
+        onSubmitWriting={onSubmitWriting}
       />,
     );
 
     const box = screen.getByLabelText(/Your Written Response/i);
-    fireEvent.change(box, {
-      target: {
-        value: 'yesterday i saw they is reading a apple because reading is very good and good habits help',
-      },
-    });
-    expect(screen.getByLabelText(/Writing evaluation engine/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Evaluate & Suggest Improvements/i }));
+    fireEvent.change(box, { target: { value: SCREENSHOT_ESSAY } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Writing Response/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('region', { name: /AI writing feedback/i })).toBeInTheDocument();
+      expect(onSubmitWriting).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByText(/CLSL Offline Rubric/i)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Vocabulary Upgrades/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Suggested Edits/i })).toBeInTheDocument();
-    expect(screen.getByText(/they are/i)).toBeInTheDocument();
+    expect(capturedSub!.aiFeedback).toBeDefined();
+    expect(capturedSub!.aiFeedback!.corrections).toHaveLength(5);
+
+    // Auto-shown immediately after submit with exact highlighted essay + detailed cards
+    expect(screen.getByRole('heading', { name: /Submission Evaluation \(Sent to Teacher\)/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Highlighted mistakes in response/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Detailed Mistakes & Fixes \(5\)/i })).toBeInTheDocument();
+    const errorPills = screen.getByLabelText(/Error breakdown by type/i);
+    expect(within(errorPills).getByText(/3 Spelling/i)).toBeInTheDocument();
+    expect(within(errorPills).getByText(/1 Tense/i)).toBeInTheDocument();
+    expect(within(errorPills).getByText(/1 Word Form/i)).toBeInTheDocument();
     expect(document.body.textContent ?? '').not.toContain('\u2014');
+    unmount();
+
+    // Teacher compact view expands to reveal the exact same detailed report
+    render(
+      <WritingEvaluationReport
+        feedback={capturedSub!.aiFeedback!}
+        responseText={capturedSub!.responseText}
+        title="Student Writing Evaluation"
+        compact
+      />,
+    );
+    expect(screen.getByText(/3 Spelling · 1 Tense · 1 Word Form/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /View Full Evaluation/i }));
+    expect(screen.getByRole('heading', { name: /Student Writing Evaluation/i })).toBeInTheDocument();
+    expect(screen.getByText(/breif/i, { selector: 'del' })).toBeInTheDocument();
+    expect(screen.getByText(/moentum/i, { selector: 'del' })).toBeInTheDocument();
+    expect(screen.getByText(/uusing/i, { selector: 'del' })).toBeInTheDocument();
+    expect(screen.getByText(/allowed/i, { selector: 'del' })).toBeInTheDocument();
+    expect(screen.getByText(/intentional/i, { selector: 'del' })).toBeInTheDocument();
   });
 });

@@ -71,6 +71,7 @@ import {
 } from '../data/lifeSkills';
 import { ArrowLeftIcon, AssessmentsIcon, BattleIcon, LifeSkillCategoryIcon, SkillIcon } from './Icons';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
+import { WritingEvaluationReport } from './WritingEvaluationReport';
 
 export interface TeacherStudentReportsPanelProps {
   state: LanguaLabState;
@@ -3118,6 +3119,14 @@ export function TeacherStudentReportsPanel({
                   >
                     {sub.responseText}
                   </p>
+                  {sub.aiFeedback && (
+                    <WritingEvaluationReport
+                      feedback={sub.aiFeedback}
+                      responseText={sub.responseText}
+                      title="Student Writing Evaluation"
+                      compact
+                    />
+                  )}
                   {sub.teacherFeedback && (
                     <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
                       <strong>Teacher Feedback:</strong> {sub.teacherFeedback}

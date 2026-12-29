@@ -342,10 +342,23 @@ export interface WritingPrompt {
   createdAt: string;
 }
 
+export type WritingErrorCategory =
+  | 'Spelling'
+  | 'Grammar'
+  | 'Tense'
+  | 'Word Form'
+  | 'Punctuation'
+  | 'Capitalization'
+  | 'Style';
+
 export interface WritingAiCorrection {
   original: string;
   suggestion: string;
   reason: string;
+  category?: WritingErrorCategory;
+  sentence?: string;
+  offset?: number;
+  length?: number;
 }
 
 export interface WritingAiReadability {

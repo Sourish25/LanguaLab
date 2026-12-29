@@ -77,6 +77,7 @@ import {
 } from './Icons';
 import { LifeSkillsQuestionAuthorForm } from './LifeSkillsQuestionAuthorForm';
 import { ListeningAudioAuthorPanel } from './ListeningAudioAuthorPanel';
+import { WritingEvaluationReport } from './WritingEvaluationReport';
 import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
@@ -4075,6 +4076,14 @@ export function TeacherStudio({
                         >
                           {sub.responseText}
                         </p>
+                        {sub.aiFeedback && (
+                          <WritingEvaluationReport
+                            feedback={sub.aiFeedback}
+                            responseText={sub.responseText}
+                            title="Student Writing Evaluation"
+                            compact
+                          />
+                        )}
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <label className="visually-hidden" htmlFor={`writing-fb-${sub.id}`}>
                             Feedback for {sub.studentName} on {sub.topic}
