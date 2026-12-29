@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { playSound } from '../domain/soundFx';
 import {
-  addWritingComment,
+  addWritingCommentCloud,
   canModerateWritingItem,
   COMMENT_MAX,
   computeTopEngagers,
-  createWritingPost,
-  deleteWritingComment,
-  deleteWritingPost,
+  createWritingPostCloud,
+  deleteWritingCommentCloud,
+  deleteWritingPostCloud,
+  fetchWritingPostsFromCloud,
   formatPostShareText,
   formatRelativeAge,
   formatTimeRemaining,
   getWeeklyPostQuota,
   loadWritingPosts,
-  recordWritingPostView,
+  recordWritingPostViewCloud,
   sortWritingPosts,
   subscribeToWritingFeed,
-  toggleLikeWritingPost,
+  toggleLikeWritingPostCloud,
   WRITING_BODY_MAX,
   WRITING_BODY_MIN,
   WRITING_FEED_TOPICS,
@@ -25,6 +26,7 @@ import {
   type WritingFeedSort,
   type WritingFeedTopic,
 } from '../domain/writingFeed';
+import { isSupabaseConfigured } from '../lib/supabase';
 import type { UserSession } from '../types/domain';
 import {
   ArrowLeftIcon,
@@ -58,6 +60,8 @@ export function WritingCommonsView({
   const actorName = session.displayName || 'Writer';
 
   const [posts, setPosts] = useState<WritingFeedPost[]>(() => loadWritingPosts());
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedLoading, setFeedLoading] = useState<boolean>(() => isSupabaseConfigured);
   const [sort, setSort] = useState<WritingFeedSort>('top');
   const [topicFilter, setTopicFilter] = useState<'all' | WritingFeedTopic>('all');
   const [localSearch, setLocalSearch] = useState('');
@@ -81,14 +85,27 @@ export function WritingCommonsView({
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let active = true;
     const refresh = () => {
       const now = Date.now();
       setNowMs(now);
-      setPosts(loadWritingPosts(now));
+      if (isSupabaseConfigured) {
+        void fetchWritingPostsFromCloud(now).then((res) => {
+          if (!active) return;
+          setFeedLoading(false);
+          setPosts(res.posts);
+          setFeedError(res.ok ? null : res.error);
+        });
+      } else {
+        setFeedLoading(false);
+        setPosts(loadWritingPosts(now));
+      }
     };
+    refresh();
     const unsubscribe = subscribeToWritingFeed(refresh);
     const interval = window.setInterval(refresh, 60_000);
     return () => {
+      active = false;
       unsubscribe();
       window.clearInterval(interval);
       if (copyTimerRef.current !== null) {
@@ -123,7 +140,6 @@ export function WritingCommonsView({
 
   // Passively record one view per user per post shown in the feed.
   useEffect(() => {
-    let latestPosts: WritingFeedPost[] | null = null;
     for (const post of visiblePosts) {
       const key = `${actorId}:${post.id}`;
       if (recordedViewsRef.current.has(key) || post.viewedBy.includes(actorId)) {
@@ -131,17 +147,16 @@ export function WritingCommonsView({
         continue;
       }
       recordedViewsRef.current.add(key);
-      latestPosts = recordWritingPostView(post.id, actorId);
-    }
-    if (latestPosts) {
-      setPosts(latestPosts);
+      void recordWritingPostViewCloud(post.id, actorId).then((updated) => {
+        if (updated) setPosts(updated);
+      });
     }
   }, [visiblePosts, actorId]);
 
-  const handlePublish = (event: React.FormEvent) => {
+  const handlePublish = async (event: React.FormEvent) => {
     event.preventDefault();
     setComposerError(null);
-    const result = createWritingPost({
+    const result = await createWritingPostCloud({
       authorId: actorId,
       authorName: actorName,
       authorRole: actorRole,
@@ -154,16 +169,22 @@ export function WritingCommonsView({
       return;
     }
     playSound('success');
+    setFeedError(null);
     setPosts(result.posts);
     setDraftBody('');
     setComposerOpen(false);
     setNowMs(Date.now());
   };
 
-  const handleToggleLike = (postId: string) => {
+  const handleToggleLike = async (postId: string) => {
     playSound('select');
-    const updated = toggleLikeWritingPost(postId, actorId);
-    setPosts(updated);
+    const result = await toggleLikeWritingPostCloud(postId, actorId);
+    if (!result.ok) {
+      setFeedError(result.error);
+      return;
+    }
+    setFeedError(null);
+    setPosts(result.posts);
   };
 
   const handleToggleComments = (postId: string) => {
@@ -205,10 +226,10 @@ export function WritingCommonsView({
     }
   };
 
-  const handleAddComment = (postId: string, event: React.FormEvent) => {
+  const handleAddComment = async (postId: string, event: React.FormEvent) => {
     event.preventDefault();
     const draft = replyDrafts[postId] ?? '';
-    const result = addWritingComment({
+    const result = await addWritingCommentCloud({
       postId,
       authorId: actorId,
       authorName: actorName,
@@ -220,6 +241,7 @@ export function WritingCommonsView({
       return;
     }
     playSound('click');
+    setFeedError(null);
     setPosts(result.posts);
     setReplyDrafts((prev) => ({ ...prev, [postId]: '' }));
     setReplyErrors((prev) => {
@@ -229,28 +251,36 @@ export function WritingCommonsView({
     });
   };
 
-  const handleDeletePost = (postId: string) => {
-    const result = deleteWritingPost({
+  const handleDeletePost = async (postId: string) => {
+    const result = await deleteWritingPostCloud({
       postId,
       actorId,
       actorRole,
     });
     setConfirmDeletePostId(null);
-    if (!result.ok) return;
+    if (!result.ok) {
+      setFeedError(result.error);
+      return;
+    }
     playSound('click');
+    setFeedError(null);
     setPosts(result.posts);
   };
 
-  const handleDeleteComment = (postId: string, commentId: string) => {
-    const result = deleteWritingComment({
+  const handleDeleteComment = async (postId: string, commentId: string) => {
+    const result = await deleteWritingCommentCloud({
       postId,
       commentId,
       actorId,
       actorRole,
     });
     setConfirmDeleteCommentKey(null);
-    if (!result.ok) return;
+    if (!result.ok) {
+      setFeedError(result.error);
+      return;
+    }
     playSound('click');
+    setFeedError(null);
     setPosts(result.posts);
   };
 
@@ -321,8 +351,14 @@ export function WritingCommonsView({
         )}
       </header>
 
+      {feedError && (
+        <div className="status-banner status-banner-warn" role="alert">
+          {feedError}
+        </div>
+      )}
+
       {composerOpen && (
-        <form className="commons-composer" onSubmit={handlePublish}>
+        <form className="commons-composer" onSubmit={(e) => { void handlePublish(e); }}>
           <div className="commons-composer-topics" role="radiogroup" aria-label="Choose post topic">
             {WRITING_FEED_TOPICS.map((topic) => {
               const active = draftTopic === topic;
@@ -467,24 +503,32 @@ export function WritingCommonsView({
           {visiblePosts.length === 0 ? (
             <div className="commons-empty">
               <h2>
-                {posts.length === 0 ? 'No posts yet this week.' : 'No matching posts.'}
+                {feedLoading
+                  ? 'Loading posts...'
+                  : posts.length === 0
+                    ? 'No posts yet this week.'
+                    : 'No matching posts.'}
               </h2>
-              <p>
-                {posts.length === 0
-                  ? 'Every post lives here for 7 days and then clears automatically. Start the conversation with one clear paragraph.'
-                  : 'Try switching topics or clearing your search.'}
-              </p>
-              {posts.length === 0 && quota.remaining > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    playSound('select');
-                    setComposerOpen(true);
-                  }}
-                >
-                  Write the First Post
-                </button>
+              {!feedLoading && (
+                <>
+                  <p>
+                    {posts.length === 0
+                      ? 'Every post lives here for 7 days and then clears automatically. Start the conversation with one clear paragraph.'
+                      : 'Try switching topics or clearing your search.'}
+                  </p>
+                  {posts.length === 0 && quota.remaining > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        playSound('select');
+                        setComposerOpen(true);
+                      }}
+                    >
+                      Write the First Post
+                    </button>
+                  )}
+                </>
               )}
             </div>
           ) : (
@@ -521,7 +565,9 @@ export function WritingCommonsView({
                       className={`commons-action-btn${liked ? ' is-liked' : ''}`}
                       aria-pressed={liked}
                       aria-label={liked ? `Unlike post (${post.likedBy.length})` : `Like post (${post.likedBy.length})`}
-                      onClick={() => handleToggleLike(post.id)}
+                      onClick={() => {
+                        void handleToggleLike(post.id);
+                      }}
                     >
                       <HeartIcon size={15} filled={liked} />
                       <span>{post.likedBy.length}</span>
@@ -568,7 +614,9 @@ export function WritingCommonsView({
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
-                          onClick={() => handleDeletePost(post.id)}
+                          onClick={() => {
+                            void handleDeletePost(post.id);
+                          }}
                         >
                           Confirm
                         </button>
@@ -620,7 +668,9 @@ export function WritingCommonsView({
                                   <button
                                     type="button"
                                     className="commons-comment-delete"
-                                    onClick={() => handleDeleteComment(post.id, comment.id)}
+                                    onClick={() => {
+                                      void handleDeleteComment(post.id, comment.id);
+                                    }}
                                   >
                                     Confirm
                                   </button>
@@ -641,7 +691,9 @@ export function WritingCommonsView({
 
                       <form
                         className="commons-reply-form"
-                        onSubmit={(e) => handleAddComment(post.id, e)}
+                        onSubmit={(e) => {
+                          void handleAddComment(post.id, e);
+                        }}
                       >
                         <label htmlFor={`reply-${post.id}`} className="visually-hidden">
                           Write a reply

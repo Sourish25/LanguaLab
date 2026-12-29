@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HeaderNav } from '../components/HeaderNav';
 import { WritingCommonsView } from '../components/WritingCommonsView';
@@ -161,7 +161,7 @@ describe('Writing Commons domain and UI', () => {
     expect(loadWritingPosts(now + 10_300)).toHaveLength(1);
   });
 
-  it('uses silent student-writing-response id for students and renders Community tab for teachers', () => {
+  it('uses silent student-writing-response id for students and renders Community tab for teachers', async () => {
     const onBack = vi.fn();
     const { rerender } = render(
       <WritingCommonsView session={STUDENT_A} mode="student" standalone onBack={onBack} />,
@@ -178,7 +178,9 @@ describe('Writing Commons domain and UI', () => {
       target: { value: 'Clear sentences respect the reader more than ornate vocabulary ever could.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Publish Post/i }));
-    expect(screen.getByText(/Clear sentences respect the reader/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Clear sentences respect the reader/i)).toBeInTheDocument();
+    });
     expect(screen.getByText(/2\/3 posts left/i)).toBeInTheDocument();
 
     // Teacher view shows Remove button for moderation
@@ -186,7 +188,9 @@ describe('Writing Commons domain and UI', () => {
     expect(screen.getByText(/Community Moderation/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Delete post/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm/i }));
-    expect(screen.getByText(/No posts yet this week/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/No posts yet this week/i)).toBeInTheDocument();
+    });
 
     // HeaderNav includes Community tab for teachers
     const onSelectTeacherTab = vi.fn();

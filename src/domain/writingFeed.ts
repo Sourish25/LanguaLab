@@ -1,3 +1,5 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+
 export const WRITING_FEED_STORAGE_KEY = 'clsl:writing-feed:v1';
 export const WRITING_FEED_CHANNEL_NAME = 'clsl:writing-feed:v1';
 export const WRITING_POST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -5,6 +7,8 @@ export const MAX_POSTS_PER_WEEK = 3;
 export const WRITING_BODY_MIN = 15;
 export const WRITING_BODY_MAX = 500;
 export const COMMENT_MAX = 280;
+
+const WRITING_COMMONS_TABLE = 'writing_commons_posts';
 
 export type WritingFeedTopic = 'Reflection' | 'Argument' | 'Story' | 'Prompt' | 'Note';
 export type WritingFeedSort = 'top' | 'new';
@@ -215,10 +219,292 @@ export function subscribeToWritingFeed(onChange: () => void): () => void {
   window.addEventListener('storage', handleStorage);
   ch?.addEventListener('message', handleMessage);
 
+  let realtimeChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const channelName = `writing-commons-${Math.random().toString(36).slice(2, 8)}`;
+      realtimeChannel = supabase
+        .channel(channelName)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: WRITING_COMMONS_TABLE },
+          () => onChange(),
+        )
+        .subscribe();
+    } catch {
+      realtimeChannel = null;
+    }
+  }
+
   return () => {
     window.removeEventListener('storage', handleStorage);
     ch?.removeEventListener('message', handleMessage);
+    if (realtimeChannel && supabase) {
+      void supabase.removeChannel(realtimeChannel);
+    }
   };
+}
+
+interface RawWritingCommonsRow {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_role: string;
+  topic: string;
+  body: string;
+  created_at: string;
+  expires_at?: string;
+  liked_by?: string[] | null;
+  viewed_by?: string[] | null;
+  comments?: unknown;
+}
+
+function mapCloudRow(row: RawWritingCommonsRow, now = Date.now()): WritingFeedPost | null {
+  const createdMs = Date.parse(row.created_at);
+  if (!Number.isFinite(createdMs)) return null;
+  return sanitizePost(
+    {
+      id: row.id,
+      authorId: row.author_id,
+      authorName: row.author_name,
+      authorRole: row.author_role,
+      topic: row.topic,
+      body: row.body,
+      createdAt: createdMs,
+      likedBy: Array.isArray(row.liked_by) ? row.liked_by : [],
+      viewedBy: Array.isArray(row.viewed_by) ? row.viewed_by : [],
+      comments: Array.isArray(row.comments) ? row.comments : [],
+    },
+    now,
+  );
+}
+
+function formatCloudError(message: string): string {
+  if (/relation .*writing_commons_posts.* does not exist/i.test(message) || /could not find the table/i.test(message)) {
+    return 'Writing Commons database table is not set up yet. Ask the admin to run supabase/migrations/20261230_writing_commons_posts.sql.';
+  }
+  return message;
+}
+
+function mergeSinglePostIntoLocal(updated: WritingFeedPost): WritingFeedPost[] {
+  const current = loadWritingPosts();
+  const exists = current.some((p) => p.id === updated.id);
+  const next = exists
+    ? current.map((p) => (p.id === updated.id ? updated : p))
+    : [updated, ...current];
+  writePosts(next);
+  return next;
+}
+
+export async function fetchWritingPostsFromCloud(
+  now = Date.now(),
+): Promise<{ ok: true; posts: WritingFeedPost[] } | { ok: false; error: string; posts: WritingFeedPost[] }> {
+  const cached = loadWritingPosts(now);
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: true, posts: cached };
+  }
+  try {
+    const cutoffIso = new Date(now).toISOString();
+    const { data, error } = await supabase
+      .from(WRITING_COMMONS_TABLE)
+      .select('id, author_id, author_name, author_role, topic, body, created_at, expires_at, liked_by, viewed_by, comments')
+      .gt('expires_at', cutoffIso)
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error) {
+      return { ok: false, error: formatCloudError(error.message), posts: cached };
+    }
+
+    const mapped = (Array.isArray(data) ? data : [])
+      .map((row) => mapCloudRow(row as RawWritingCommonsRow, now))
+      .filter((p): p is WritingFeedPost => p !== null);
+    writePosts(mapped, false);
+    return { ok: true, posts: mapped };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to reach Writing Commons.';
+    return { ok: false, error: formatCloudError(msg), posts: cached };
+  }
+}
+
+export async function createWritingPostCloud(params: {
+  authorId: string;
+  authorName: string;
+  authorRole: 'student' | 'teacher' | 'admin';
+  topic: WritingFeedTopic;
+  body: string;
+}): Promise<{ ok: true; post: WritingFeedPost; posts: WritingFeedPost[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return createWritingPost(params);
+  }
+  const trimmed = params.body.trim();
+  if (trimmed.length < WRITING_BODY_MIN) {
+    return {
+      ok: false,
+      error: `Write at least ${WRITING_BODY_MIN} characters so readers have a complete thought.`,
+    };
+  }
+  if (trimmed.length > WRITING_BODY_MAX) {
+    return { ok: false, error: `Keep posts under ${WRITING_BODY_MAX} characters.` };
+  }
+  const now = Date.now();
+  const id = makeId('wc');
+  const authorId = normalizeId(params.authorId);
+  try {
+    const { data, error } = await supabase
+      .from(WRITING_COMMONS_TABLE)
+      .insert({
+        id,
+        author_id: authorId,
+        author_name: params.authorName.trim() || 'Writer',
+        author_role: params.authorRole,
+        topic: params.topic,
+        body: trimmed,
+        created_at: new Date(now).toISOString(),
+        expires_at: new Date(now + WRITING_POST_TTL_MS).toISOString(),
+        liked_by: [],
+        viewed_by: [authorId],
+        comments: [],
+      })
+      .select('id, author_id, author_name, author_role, topic, body, created_at, expires_at, liked_by, viewed_by, comments')
+      .single();
+
+    if (error) {
+      if (/row-level security/i.test(error.message)) {
+        return {
+          ok: false,
+          error: `Weekly limit reached (${MAX_POSTS_PER_WEEK}/${MAX_POSTS_PER_WEEK}) or session expired.`,
+        };
+      }
+      return { ok: false, error: formatCloudError(error.message) };
+    }
+    const post = mapCloudRow(data as RawWritingCommonsRow, Date.now());
+    if (!post) return { ok: false, error: 'Saved post could not be read back.' };
+    const posts = mergeSinglePostIntoLocal(post);
+    return { ok: true, post, posts };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to publish post.';
+    return { ok: false, error: formatCloudError(msg) };
+  }
+}
+
+export async function toggleLikeWritingPostCloud(
+  postId: string,
+  userId: string,
+): Promise<{ ok: true; posts: WritingFeedPost[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: true, posts: toggleLikeWritingPost(postId, userId) };
+  }
+  try {
+    const { data, error } = await supabase.rpc('toggle_writing_commons_like', {
+      target_post_id: postId,
+    });
+    if (error) return { ok: false, error: formatCloudError(error.message) };
+    const post = mapCloudRow(data as RawWritingCommonsRow);
+    if (!post) return { ok: false, error: 'Post is no longer available.' };
+    return { ok: true, posts: mergeSinglePostIntoLocal(post) };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Could not update like.';
+    return { ok: false, error: formatCloudError(msg) };
+  }
+}
+
+export async function recordWritingPostViewCloud(
+  postId: string,
+  userId: string,
+): Promise<WritingFeedPost[] | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    return recordWritingPostView(postId, userId);
+  }
+  try {
+    const { data, error } = await supabase.rpc('record_writing_commons_view', {
+      target_post_id: postId,
+    });
+    if (error || !data) return null;
+    const post = mapCloudRow(data as RawWritingCommonsRow);
+    if (!post) return null;
+    return mergeSinglePostIntoLocal(post);
+  } catch {
+    return null;
+  }
+}
+
+export async function addWritingCommentCloud(params: {
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorRole: 'student' | 'teacher' | 'admin';
+  body: string;
+}): Promise<{ ok: true; posts: WritingFeedPost[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return addWritingComment(params);
+  }
+  const trimmed = params.body.trim();
+  if (!trimmed) return { ok: false, error: 'Write a short reply before posting.' };
+  if (trimmed.length > COMMENT_MAX) {
+    return { ok: false, error: `Keep replies under ${COMMENT_MAX} characters.` };
+  }
+  try {
+    const { data, error } = await supabase.rpc('add_writing_commons_comment', {
+      target_post_id: params.postId,
+      comment_id: makeId('cm'),
+      comment_body: trimmed,
+    });
+    if (error) return { ok: false, error: formatCloudError(error.message) };
+    const post = mapCloudRow(data as RawWritingCommonsRow);
+    if (!post) return { ok: false, error: 'This post is no longer available.' };
+    return { ok: true, posts: mergeSinglePostIntoLocal(post) };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Could not post reply.';
+    return { ok: false, error: formatCloudError(msg) };
+  }
+}
+
+export async function deleteWritingPostCloud(params: {
+  postId: string;
+  actorId: string;
+  actorRole: 'student' | 'teacher' | 'admin';
+}): Promise<{ ok: true; posts: WritingFeedPost[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return deleteWritingPost(params);
+  }
+  try {
+    const { error } = await supabase
+      .from(WRITING_COMMONS_TABLE)
+      .delete()
+      .eq('id', params.postId);
+    if (error) return { ok: false, error: formatCloudError(error.message) };
+    const next = loadWritingPosts().filter((p) => p.id !== params.postId);
+    writePosts(next);
+    return { ok: true, posts: next };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Could not delete post.';
+    return { ok: false, error: formatCloudError(msg) };
+  }
+}
+
+export async function deleteWritingCommentCloud(params: {
+  postId: string;
+  commentId: string;
+  actorId: string;
+  actorRole: 'student' | 'teacher' | 'admin';
+}): Promise<{ ok: true; posts: WritingFeedPost[] } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return deleteWritingComment(params);
+  }
+  try {
+    const { data, error } = await supabase.rpc('delete_writing_commons_comment', {
+      target_post_id: params.postId,
+      target_comment_id: params.commentId,
+    });
+    if (error) return { ok: false, error: formatCloudError(error.message) };
+    const post = mapCloudRow(data as RawWritingCommonsRow);
+    if (!post) return { ok: false, error: 'Post not found.' };
+    return { ok: true, posts: mergeSinglePostIntoLocal(post) };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Could not remove reply.';
+    return { ok: false, error: formatCloudError(msg) };
+  }
 }
 
 export function getWeeklyPostQuota(
