@@ -494,7 +494,7 @@ export function DictionaryPage({ onGoHome }: DictionaryPageProps) {
       <main className="lexicon-main" id="main-content">
         {view === 'home' && (
           <section className="lexicon-landing lexicon-view-enter" aria-labelledby="lexicon-hero-title">
-            <span className="lexicon-eyebrow">CLSL Dictionary</span>
+            <span className="lexicon-eyebrow">THE ECLSL DICTIONARY</span>
             <h1 id="lexicon-hero-title" className="lexicon-hero-title">
               Welcome to{' '}
               <br />

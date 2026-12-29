@@ -41,7 +41,7 @@
   padding: 0 14px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(20, 20, 20, 0.95);
+  background: #121212;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
@@ -62,8 +62,8 @@
 }
 
 .notif-capsule.is-ticker {
-  width: min(640px, calc(100vw - 320px));
-  max-width: min(640px, calc(100vw - 320px));
+  width: min(1040px, calc(100vw - 320px));
+  max-width: min(1040px, calc(100vw - 320px));
   min-width: 240px;
   justify-content: flex-start;
   padding: 0 12px 0 14px;
