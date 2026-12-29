@@ -9,6 +9,7 @@ import { getSkillSections } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import type { AllSkill } from '../types/domain';
 import { GrammarStudyGuideView } from './GrammarStudyGuideView';
+import { WritingStudyGuideView } from './WritingStudyGuideView';
 import {
   ArrowLeftIcon,
   LifeSkillCategoryIcon,
@@ -78,7 +79,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
       {
         id: 'writing',
         label: 'Writing',
-        tagline: 'Structure, tone, and formats for academic and formal writing.',
+        tagline: 'Blueprints, annotated models, checklists, and craft handbooks across all 6 formats.',
         sections: getSkillSections('writing'),
       },
       {
@@ -127,6 +128,20 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
   if (activeSkill?.id === 'grammar') {
     return (
       <GrammarStudyGuideView
+        selectedSection={selectedSection}
+        onSelectSection={(sec) => setSelectedSection(sec)}
+        onBackToAllSkills={() => {
+          setSelectedSection(null);
+          setSelectedSkillId(null);
+        }}
+        onBackToHome={onBackToHome}
+      />
+    );
+  }
+
+  if (activeSkill?.id === 'writing') {
+    return (
+      <WritingStudyGuideView
         selectedSection={selectedSection}
         onSelectSection={(sec) => setSelectedSection(sec)}
         onBackToAllSkills={() => {
@@ -301,7 +316,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
             <h1>Study Library</h1>
           </div>
           <p className="page-subtitle">
-            Browse all 7 skills for theory, notes, and reference resources (content will be added soon).
+            Browse all 7 skills for theory, notes, and reference guides.
           </p>
         </div>
         <button
@@ -351,9 +366,17 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                       </div>
                     </div>
                     <span
-                      className={`status-tag ${sk.id === 'grammar' ? 'status-tag-passed' : 'status-tag-neutral'}`}
+                      className={`status-tag ${
+                        sk.id === 'grammar' || sk.id === 'writing'
+                          ? 'status-tag-passed'
+                          : 'status-tag-neutral'
+                      }`}
                     >
-                      {sk.id === 'grammar' ? '6 Guides Ready' : 'Coming Soon'}
+                      {sk.id === 'grammar'
+                        ? '6 Guides Ready'
+                        : sk.id === 'writing'
+                          ? '6 Craft Guides'
+                          : 'Coming Soon'}
                     </span>
                   </div>
 
