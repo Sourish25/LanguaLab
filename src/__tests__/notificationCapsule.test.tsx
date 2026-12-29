@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { NotificationCapsule } from '../components/NotificationCapsule';
 import { NotificationsDialog } from '../components/NotificationsDialog';
@@ -39,11 +39,12 @@ const SAMPLE_MESSAGES: StudentTeacherMessage[] = [
 ];
 
 describe('NotificationCapsule and NotificationsDialog', () => {
-  it('shows calm idle state when there are no unread messages', () => {
+  it('shows small matched Inbox pill when there are no unread messages', () => {
     const onOpen = vi.fn();
     render(<NotificationCapsule messages={[SAMPLE_MESSAGES[2]]} onOpen={onOpen} />);
     const capsule = screen.getByTestId('notification-capsule');
-    expect(capsule).toHaveTextContent(/Inbox/i);
+    expect(capsule).toHaveTextContent(/^Inbox$/i);
+    expect(capsule).not.toHaveClass('is-ticker');
     expect(capsule).toHaveAttribute('title', expect.stringMatching(/All caught up/i));
     expect(capsule).toHaveAttribute('aria-label', 'Open notifications (0 unread)');
     fireEvent.click(capsule);
@@ -51,24 +52,22 @@ describe('NotificationCapsule and NotificationsDialog', () => {
     expect(capsule.textContent ?? '').not.toContain('\u2014');
   });
 
-  it('rotates smoothly through unread warnings and class announcements every 4.5s', () => {
-    vi.useFakeTimers();
+  it('expands into a continuous scrolling news ticker pill when unread notifications exist', () => {
     render(<NotificationCapsule messages={SAMPLE_MESSAGES} onOpen={vi.fn()} />);
 
     const capsule = screen.getByTestId('notification-capsule');
+    expect(capsule).toHaveClass('is-ticker');
     expect(capsule).toHaveAttribute('aria-label', 'Open notifications (2 unread)');
     expect(capsule).toHaveTextContent(/Warning/i);
-    expect(capsule).toHaveAttribute('title', expect.stringMatching(/missed tense items/i));
-    expect(capsule).toHaveTextContent('1/2');
-
-    act(() => {
-      vi.advanceTimersByTime(4500);
-    });
+    expect(capsule).toHaveTextContent(/missed tense items/i);
     expect(capsule).toHaveTextContent(/Class/i);
-    expect(capsule).toHaveAttribute('title', expect.stringMatching(/Listening quiz opens tomorrow/i));
-    expect(capsule).toHaveTextContent('2/2');
-
-    vi.useRealTimers();
+    expect(capsule).toHaveTextContent(/Listening quiz opens tomorrow/i);
+    expect(capsule).toHaveTextContent('2');
+    // Hovering pauses the marquee cleanly
+    fireEvent.mouseEnter(capsule);
+    expect(capsule).toHaveClass('is-paused');
+    fireEvent.mouseLeave(capsule);
+    expect(capsule).not.toHaveClass('is-paused');
   });
 
   it('filters between All, Class Announcements, and Personal Inbox and supports Acknowledge actions', () => {

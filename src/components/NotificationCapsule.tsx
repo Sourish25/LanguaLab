@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { playSound } from '../domain/soundFx';
 import type { StudentTeacherMessage } from '../types/domain';
 import { BellIcon, InboxIcon } from './Icons';
@@ -9,7 +9,11 @@ export interface NotificationCapsuleProps {
   onOpen: () => void;
 }
 
-const ROTATE_INTERVAL_MS = 4500;
+function getKindLabel(kind: StudentTeacherMessage['kind']): string {
+  if (kind === 'warning') return 'Warning';
+  if (kind === 'announcement') return 'Class';
+  return 'Inbox';
+}
 
 export function NotificationCapsule({
   messages,
@@ -27,57 +31,77 @@ export function NotificationCapsule({
       });
   }, [messages, isIndividualStudent]);
 
-  const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
-  useEffect(() => {
-    if (unreadItems.length === 0) {
-      setActiveIndex(0);
-      return;
-    }
-    setActiveIndex((prev) => prev % unreadItems.length);
-  }, [unreadItems.length]);
-
-  useEffect(() => {
-    if (paused || unreadItems.length <= 1) return undefined;
-    const id = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % unreadItems.length);
-    }, ROTATE_INTERVAL_MS);
-    return () => window.clearInterval(id);
-  }, [paused, unreadItems.length]);
-
-  const active = unreadItems.length > 0 ? unreadItems[activeIndex % unreadItems.length] : null;
-  const isWarning = active?.kind === 'warning';
-  const isAnnouncement = active?.kind === 'announcement';
   const hasUnread = unreadItems.length > 0;
+  const hasWarning = unreadItems.some((item) => item.kind === 'warning');
+  const firstUnread = unreadItems[0] ?? null;
 
-  const badgeLabel = active
-    ? isWarning
-      ? 'Warning'
-      : isAnnouncement
-        ? 'Class'
-        : 'Remark'
-    : 'Inbox';
+  // Scale loop duration smoothly to total message length (~12s minimum, calm reading pace).
+  const durationSec = useMemo(() => {
+    if (!hasUnread) return 14;
+    const totalChars = unreadItems.reduce(
+      (sum, item) => sum + item.message.length + item.teacherName.length + 14,
+      0,
+    );
+    return Math.max(12, Math.min(48, Math.round(totalChars * 0.24)));
+  }, [hasUnread, unreadItems]);
 
-  const counterLabel =
-    unreadItems.length > 1
-      ? `${(activeIndex % unreadItems.length) + 1}/${unreadItems.length}`
-      : hasUnread
-        ? '1'
-        : '';
-
-  const fullTitle = active
-    ? `${badgeLabel}: ${active.message}`
+  const tooltip = hasUnread
+    ? unreadItems.map((item) => `${getKindLabel(item.kind)}: ${item.message}`).join(' | ')
     : isIndividualStudent
       ? 'No unread messages in your inbox'
       : 'All caught up. No unread updates';
 
+  const renderSequence = (copyKey: string, ariaHidden?: boolean) => (
+    <span className="notif-marquee-group" key={copyKey} aria-hidden={ariaHidden}>
+      {unreadItems.map((item) => {
+        const isWarning = item.kind === 'warning';
+        return (
+          <span className="notif-marquee-entry" key={`${copyKey}-${item.id}`}>
+            <span
+              className={`notif-marquee-tag${isWarning ? ' is-warning' : ' is-lime'}`}
+            >
+              {getKindLabel(item.kind)}
+            </span>
+            <span className="notif-marquee-text">{item.message}</span>
+            <span className="notif-marquee-sep" aria-hidden="true">
+              •
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+
+  if (!hasUnread) {
+    return (
+      <button
+        type="button"
+        className="site-corner-btn notif-capsule"
+        data-testid="notification-capsule"
+        title={tooltip}
+        aria-label="Open notifications (0 unread)"
+        onClick={() => {
+          playSound('click');
+          onOpen();
+        }}
+      >
+        <span className="notif-capsule-dot" aria-hidden="true" />
+        <span className="notif-capsule-icon" aria-hidden="true">
+          <InboxIcon size={15} />
+        </span>
+        <span className="notif-capsule-label">Inbox</span>
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"
-      className={`site-corner-btn notif-capsule${hasUnread ? ' has-unread' : ''}${isWarning ? ' is-warning' : isAnnouncement ? ' is-announcement' : ''}`}
+      className={`site-corner-btn notif-capsule has-unread is-ticker${hasWarning ? ' is-warning' : ' is-announcement'}${paused ? ' is-paused' : ''}`}
       data-testid="notification-capsule"
-      title={fullTitle}
+      title={tooltip}
       aria-label={`Open notifications (${unreadItems.length} unread)`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -89,24 +113,25 @@ export function NotificationCapsule({
       }}
     >
       <span
-        className={`notif-capsule-dot${isWarning ? ' is-orange' : hasUnread ? ' is-lime' : ''}`}
+        className={`notif-capsule-dot${hasWarning ? ' is-orange' : ' is-lime'}`}
         aria-hidden="true"
       />
       <span className="notif-capsule-icon" aria-hidden="true">
-        {isAnnouncement ? <BellIcon size={15} /> : <InboxIcon size={15} />}
+        {firstUnread?.kind === 'announcement' ? <BellIcon size={14} /> : <InboxIcon size={14} />}
       </span>
 
-      <span className="notif-capsule-track" aria-live="polite">
-        <span className="notif-capsule-slide" key={active ? active.id : 'idle'}>
-          <span className={`notif-capsule-label${isWarning ? ' is-warning' : hasUnread ? ' is-unread' : ''}`}>
-            {badgeLabel}
-          </span>
-          {counterLabel && (
-            <span className={`notif-capsule-count${isWarning ? ' is-warning' : ''}`}>
-              {counterLabel}
-            </span>
-          )}
+      <span className="notif-marquee-viewport">
+        <span
+          className="notif-marquee-track"
+          style={{ animationDuration: `${durationSec}s` }}
+        >
+          {renderSequence('a')}
+          {renderSequence('b', true)}
         </span>
+      </span>
+
+      <span className={`notif-capsule-count${hasWarning ? ' is-warning' : ''}`}>
+        {unreadItems.length}
       </span>
     </button>
   );
