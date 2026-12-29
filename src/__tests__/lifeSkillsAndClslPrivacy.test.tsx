@@ -31,8 +31,8 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Critical Thinking',
       'Problem Solving and Decision Making',
       'Innovation and Creativity',
-      'Leadership',
-      'Teamwork',
+      'Leadership and Cultural Intelligence',
+      'Human-AI Interaction',
       'Emotional Intelligence',
       'Compassion',
       'Resilience',
@@ -57,9 +57,9 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Resilience',
     ]);
     expect(getLifeSkillSectionsByCategory('collaboration').map((s) => s.label)).toEqual([
-      'Leadership',
-      'Teamwork',
+      'Leadership and Cultural Intelligence',
       'Ethicality',
+      'Human-AI Interaction',
     ]);
   });
 
@@ -132,8 +132,8 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     expect(screen.queryByRole('heading', { name: 'Problem Solving and Decision Making' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Collaborating \(3\)/i }));
-    expect(screen.getByRole('heading', { name: 'Leadership' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Teamwork' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Leadership and Cultural Intelligence' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Human-AI Interaction' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Ethicality' })).toBeInTheDocument();
   });
 
@@ -154,8 +154,8 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Emotional Intelligence',
       'Compassion',
       'Resilience',
-      'Leadership',
-      'Teamwork',
+      'Leadership and Cultural Intelligence',
+      'Human-AI Interaction',
       'Ethicality',
     ]) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();

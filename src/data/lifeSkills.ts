@@ -238,7 +238,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'leadership-skills',
-    label: 'Leadership',
+    label: 'Leadership and Cultural Intelligence',
     tagline: 'Align people with clarity, ownership, and trust.',
     description: 'Set clear direction, delegate thoughtfully, give constructive feedback, and model accountability.',
     takeaways: [
@@ -303,7 +303,7 @@ export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   },
   {
     id: 'collaboration',
-    label: 'Teamwork',
+    label: 'Human-AI Interaction',
     tagline: 'Coordinate openly so the team achieves more together.',
     description: 'Communicate progress clearly, share context early, invite diverse perspectives, and honor commitments.',
     takeaways: [
@@ -706,8 +706,8 @@ export const LIFE_SKILL_CATEGORIES: readonly LifeSkillCategoryMeta[] = [
   {
     id: 'collaboration',
     label: 'Collaborating',
-    tagline: 'Practice leadership, teamwork, and everyday ethics together.',
-    sectionIds: ['leadership-skills', 'collaboration', 'ethics'],
+    tagline: 'Practice leadership, everyday ethics, and human-AI interaction.',
+    sectionIds: ['leadership-skills', 'ethics', 'collaboration'],
   },
 ];
 
