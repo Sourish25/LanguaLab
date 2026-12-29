@@ -7,10 +7,13 @@ import {
   type WritingSectionTitle,
 } from '../data/writingStudyGuides';
 import { playSound } from '../domain/soundFx';
-import { ArrowLeftIcon, SkillIcon, StudyIcon } from './Icons';
+import { ArrowLeftIcon, SkillIcon } from './Icons';
 
 const READ_STORAGE_KEY = 'clsl:writing-study:read:v1';
 const CHECKLIST_STORAGE_KEY = 'clsl:writing-study:checklist:v1';
+
+type IndexTab = 'formats' | 'craft';
+type GuideTab = 'overview' | 'model' | 'examples' | 'checklist' | 'quiz';
 
 const PHRASE_FILTERS: readonly ('All' | PhrasePurpose)[] = [
   'All',
@@ -26,6 +29,14 @@ const CRAFT_FILTERS: readonly ('All' | 'Planning' | 'Drafting' | 'Revision' | 'I
   'Drafting',
   'Revision',
   'Integrity',
+];
+
+const GUIDE_TABS: readonly { id: GuideTab; label: string }[] = [
+  { id: 'overview', label: 'Overview & Structure' },
+  { id: 'model', label: 'Sample Model' },
+  { id: 'examples', label: 'Examples & Phrases' },
+  { id: 'checklist', label: 'Checklist' },
+  { id: 'quiz', label: 'Self-Check' },
 ];
 
 function loadStringList(key: string): string[] {
@@ -65,13 +76,13 @@ export function WritingStudyGuideView({
     loadStringList(CHECKLIST_STORAGE_KEY),
   );
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [indexTab, setIndexTab] = useState<IndexTab>('formats');
+  const [guideTab, setGuideTab] = useState<GuideTab>('overview');
   const [phraseFilter, setPhraseFilter] = useState<'All' | PhrasePurpose>('All');
   const [craftFilter, setCraftFilter] = useState<
     'All' | 'Planning' | 'Drafting' | 'Revision' | 'Integrity'
   >('All');
-  const [expandedCraftId, setExpandedCraftId] = useState<string | null>(
-    WRITING_CRAFT_GUIDES[0]?.id ?? null,
-  );
+  const [expandedCraftId, setExpandedCraftId] = useState<string | null>(null);
 
   const readSet = useMemo(() => new Set(readList), [readList]);
   const checkedSet = useMemo(() => new Set(checkedItems), [checkedItems]);
@@ -96,7 +107,13 @@ export function WritingStudyGuideView({
     });
   };
 
-  // ---- OPENED WRITING SECTION GUIDE ----
+  const switchSection = (section: WritingSectionTitle | null) => {
+    setPhraseFilter('All');
+    setGuideTab('overview');
+    onSelectSection(section);
+  };
+
+  // ---- OPENED WRITING SECTION GUIDE (Clean single-column, one tab at a time) ----
   if (guide) {
     const idx = WRITING_SECTION_GUIDES.findIndex((g) => g.section === guide.section);
     const prevGuide = idx > 0 ? WRITING_SECTION_GUIDES[idx - 1] : null;
@@ -124,7 +141,7 @@ export function WritingStudyGuideView({
               <h1>{guide.section}</h1>
             </div>
             <p className="page-subtitle">
-              Writing Workshop · Guide {guide.code} of 6 · {guide.readTime} read
+              {guide.readTime} read · {guide.typicalLength} · {guide.tone}
             </p>
           </div>
           <div className="row-wrap" style={{ gap: '8px' }}>
@@ -133,12 +150,11 @@ export function WritingStudyGuideView({
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 playSound('click');
-                setPhraseFilter('All');
-                onSelectSection(null);
+                switchSection(null);
               }}
             >
               <ArrowLeftIcon size={16} />
-              <span>Back to Writing Sections</span>
+              <span>All Formats</span>
             </button>
             <button
               type="button"
@@ -163,165 +179,167 @@ export function WritingStudyGuideView({
           </div>
         </div>
 
-        <section className="panel-card stack-md" aria-label={`${guide.section} writing study guide`}>
-          {/* Format quick facts */}
+        <section
+          className="panel-card stack-lg"
+          aria-label={`${guide.section} writing study guide`}
+          style={{ maxWidth: '820px', width: '100%' }}
+        >
+          {/* Simple 5-tab bar */}
           <div
+            role="tablist"
+            aria-label={`${guide.section} study sections`}
             style={{
-              borderBottom: '2px solid var(--border-control)',
-              paddingBottom: '14px',
               display: 'flex',
-              flexDirection: 'column',
-              gap: '10px',
+              flexWrap: 'wrap',
+              gap: '8px',
+              paddingBottom: '14px',
+              borderBottom: '1px solid var(--border-subtle)',
             }}
           >
-            <div className="row-wrap" style={{ gap: '8px' }}>
-              <span className="status-tag status-tag-passed">Tone: {guide.tone}</span>
-              <span className="status-tag status-tag-neutral">Length: {guide.typicalLength}</span>
-              <span className="status-tag status-tag-neutral">Audience: {guide.audience}</span>
-            </div>
-            <div className="stack-sm">
-              {guide.overview.map((para, i) => (
-                <p
-                  key={`${guide.code}-ov-${i}`}
-                  className="muted-copy"
-                  style={{ fontSize: '0.92rem', lineHeight: 1.65, margin: 0 }}
-                >
-                  {para}
-                </p>
-              ))}
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))',
-              gap: '20px',
-              alignItems: 'start',
-            }}
-          >
-            {/* Left column: Blueprint, Annotated Model, Weak vs Strong, Phrase Bank */}
-            <div className="stack-md">
-              <div className="stack-sm">
-                <h2
-                  style={{
-                    fontSize: '1.08rem',
-                    margin: 0,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                    borderTop: '2px solid var(--accent-lime)',
-                    paddingTop: '10px',
+            {GUIDE_TABS.map((tab) => {
+              const active = guideTab === tab.id;
+              const suffix =
+                tab.id === 'checklist' ? ` (${completedChecks}/${guide.checklist.length})` : '';
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    playSound('click');
+                    setGuideTab(tab.id);
                   }}
                 >
-                  Structure Blueprint
-                </h2>
-                {guide.blueprint.map((step) => (
-                  <article
-                    key={step.part}
+                  {tab.label}
+                  {suffix}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* TAB 1: Overview & Structure */}
+          {guideTab === 'overview' && (
+            <div className="stack-lg">
+              <div className="stack-sm">
+                <p className="muted-copy" style={{ margin: 0, fontSize: '0.84rem' }}>
+                  Audience: {guide.audience}
+                </p>
+                {guide.overview.map((para, i) => (
+                  <p
+                    key={`${guide.code}-ov-${i}`}
                     style={{
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-control)',
-                      background: 'var(--bg-card-hover)',
-                      border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px',
+                      margin: 0,
+                      fontSize: '0.96rem',
+                      lineHeight: 1.72,
+                      color: 'var(--text-primary)',
                     }}
                   >
-                    <strong style={{ fontSize: '0.94rem', color: 'var(--accent-lime-text)' }}>
-                      {step.part}
-                    </strong>
-                    <span style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>
-                      {step.goal}
-                    </span>
-                    <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                      Tip: {step.tip}
-                    </span>
-                  </article>
+                    {para}
+                  </p>
                 ))}
               </div>
 
-              <div className="stack-sm">
-                <h2
-                  style={{
-                    fontSize: '1.08rem',
-                    margin: 0,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                    borderTop: '2px solid var(--border-control)',
-                    paddingTop: '10px',
-                  }}
-                >
-                  Annotated Model: {guide.annotatedModel.title}
-                </h2>
-                <div
-                  style={{
-                    padding: '14px',
-                    borderRadius: 'var(--radius-tile)',
-                    background: 'var(--bg-pill)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '12px',
-                  }}
-                >
-                  {guide.annotatedModel.segments.map((seg) => (
+              <div className="stack-md">
+                <h2 style={{ fontSize: '1.12rem', margin: 0 }}>Structure Blueprint</h2>
+                <div className="stack-sm">
+                  {guide.blueprint.map((step) => (
                     <div
-                      key={seg.label}
+                      key={step.part}
                       style={{
-                        borderLeft: '3px solid var(--accent-lime)',
-                        paddingLeft: '12px',
+                        padding: '12px 0',
+                        borderBottom: '1px solid var(--border-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '4px',
                       }}
                     >
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.72rem',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.06em',
-                          color: 'var(--accent-lime-text)',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {seg.label}
+                      <strong style={{ fontSize: '0.96rem', color: 'var(--accent-lime-text)' }}>
+                        {step.part}
+                      </strong>
+                      <span style={{ fontSize: '0.92rem', lineHeight: 1.55, color: 'var(--text-primary)' }}>
+                        {step.goal}
                       </span>
-                      <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.6, color: 'var(--text-primary)' }}>
-                        {seg.text}
-                      </p>
-                      <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                        Why it works: {seg.annotation}
+                      <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                        Tip: {step.tip}
                       </span>
                     </div>
                   ))}
                 </div>
               </div>
+            </div>
+          )}
 
-              <div className="stack-sm">
-                <h2
-                  style={{
-                    fontSize: '1.08rem',
-                    margin: 0,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                    borderTop: '2px solid var(--accent-orange)',
-                    paddingTop: '10px',
-                  }}
-                >
-                  Weak vs Strong Comparisons
+          {/* TAB 2: Sample Model */}
+          {guideTab === 'model' && (
+            <div className="stack-md">
+              <div>
+                <h2 style={{ fontSize: '1.16rem', margin: '0 0 4px' }}>
+                  Annotated Model: {guide.annotatedModel.title}
                 </h2>
+                <p className="muted-copy" style={{ margin: 0, fontSize: '0.86rem' }}>
+                  Read each part from top to bottom and note why it works.
+                </p>
+              </div>
+              <div className="stack-md">
+                {guide.annotatedModel.segments.map((seg) => (
+                  <div
+                    key={seg.label}
+                    style={{
+                      borderLeft: '3px solid var(--accent-lime)',
+                      paddingLeft: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.74rem',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
+                        color: 'var(--accent-lime-text)',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {seg.label}
+                    </span>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: '0.98rem',
+                        lineHeight: 1.72,
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {seg.text}
+                    </p>
+                    <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
+                      Why it works: {seg.annotation}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: Examples & Phrases */}
+          {guideTab === 'examples' && (
+            <div className="stack-lg">
+              <div className="stack-md">
+                <h2 style={{ fontSize: '1.12rem', margin: 0 }}>Weak vs Strong Comparisons</h2>
                 {guide.weakVsStrong.map((pair) => (
                   <article key={pair.label} className="stack-sm">
-                    <strong style={{ fontSize: '0.92rem' }}>{pair.label}</strong>
+                    <strong style={{ fontSize: '0.94rem' }}>{pair.label}</strong>
                     <div
                       style={{
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-control)',
-                        background: 'var(--accent-orange-soft)',
-                        border: '1px solid var(--accent-orange)',
-                        fontSize: '0.84rem',
+                        padding: '10px 14px',
+                        borderLeft: '3px solid var(--accent-orange)',
+                        background: 'var(--bg-card-hover)',
+                        fontSize: '0.9rem',
+                        lineHeight: 1.55,
                       }}
                     >
                       <strong style={{ color: 'var(--accent-orange-text)' }}>Weak: </strong>
@@ -329,27 +347,35 @@ export function WritingStudyGuideView({
                     </div>
                     <div
                       style={{
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-control)',
-                        background: 'var(--accent-lime-soft)',
-                        border: '1px solid var(--accent-lime)',
-                        fontSize: '0.84rem',
+                        padding: '10px 14px',
+                        borderLeft: '3px solid var(--accent-lime)',
+                        background: 'var(--bg-card-hover)',
+                        fontSize: '0.9rem',
+                        lineHeight: 1.55,
                       }}
                     >
                       <strong style={{ color: 'var(--accent-lime-text)' }}>Strong: </strong>
                       <span>{pair.strong}</span>
                     </div>
-                    <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                    <span className="muted-copy" style={{ fontSize: '0.84rem' }}>
                       {pair.why}
                     </span>
                   </article>
                 ))}
               </div>
 
-              <div className="stack-sm">
+              <div
+                className="stack-md"
+                style={{ paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}
+              >
                 <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                  <h2 style={{ fontSize: '1.04rem', margin: 0 }}>Useful Phrase Bank</h2>
-                  <div className="row-wrap" style={{ gap: '6px' }} role="group" aria-label="Filter phrases by purpose">
+                  <h2 style={{ fontSize: '1.12rem', margin: 0 }}>Useful Phrase Bank</h2>
+                  <div
+                    className="row-wrap"
+                    style={{ gap: '6px' }}
+                    role="group"
+                    aria-label="Filter phrases by purpose"
+                  >
                     {PHRASE_FILTERS.map((pf) => (
                       <button
                         key={pf}
@@ -365,51 +391,42 @@ export function WritingStudyGuideView({
                     ))}
                   </div>
                 </div>
-                <div className="stack-sm" style={{ gap: '6px' }}>
+                <div className="stack-sm" style={{ gap: '4px' }}>
                   {filteredPhrases.map((entry) => (
                     <div
                       key={`${entry.purpose}-${entry.phrase}`}
                       style={{
                         display: 'flex',
                         justifyContent: 'space-between',
-                        gap: '10px',
+                        gap: '12px',
                         flexWrap: 'wrap',
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-control)',
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
-                        fontSize: '0.84rem',
+                        padding: '10px 0',
+                        borderBottom: '1px solid var(--border-subtle)',
+                        fontSize: '0.92rem',
                       }}
                     >
                       <span>{entry.phrase}</span>
-                      <span className="status-tag status-tag-neutral">{entry.purpose}</span>
+                      <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                        {entry.purpose}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
+          )}
 
-            {/* Right sidebar: Revision Checklist, Related Craft Guides, Self-Check */}
-            <aside className="stack-md" aria-label={`${guide.section} checklist and self-check`}>
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-tile)',
-                  background: 'var(--bg-pill)',
-                  border: '1px solid var(--border-subtle)',
-                  borderTop: '2px solid var(--accent-lime)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
+          {/* TAB 4: Revision Checklist & Related Handbooks */}
+          {guideTab === 'checklist' && (
+            <div className="stack-lg">
+              <div className="stack-md">
                 <div className="row-between" style={{ gap: '8px' }}>
-                  <h2 style={{ fontSize: '1rem', margin: 0 }}>Revision Checklist</h2>
+                  <h2 style={{ fontSize: '1.12rem', margin: 0 }}>Revision Checklist</h2>
                   <span className="status-tag status-tag-passed">
                     {completedChecks}/{guide.checklist.length}
                   </span>
                 </div>
-                <div className="stack-sm" style={{ gap: '8px' }}>
+                <div className="stack-sm" style={{ gap: '12px' }}>
                   {guide.checklist.map((item, i) => {
                     const key = `${guide.code}-${i}`;
                     const checked = checkedSet.has(key);
@@ -419,9 +436,11 @@ export function WritingStudyGuideView({
                         style={{
                           display: 'flex',
                           alignItems: 'flex-start',
-                          gap: '8px',
-                          fontSize: '0.85rem',
-                          lineHeight: 1.45,
+                          gap: '10px',
+                          padding: '10px 0',
+                          borderBottom: '1px solid var(--border-subtle)',
+                          fontSize: '0.94rem',
+                          lineHeight: 1.5,
                           cursor: 'pointer',
                           color: checked ? 'var(--accent-lime-text)' : 'var(--text-primary)',
                         }}
@@ -430,7 +449,7 @@ export function WritingStudyGuideView({
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleChecklist(key)}
-                          style={{ marginTop: '3px', accentColor: '#B8F25A' }}
+                          style={{ marginTop: '4px', accentColor: '#B8F25A' }}
                         />
                         <span>{item}</span>
                       </label>
@@ -440,183 +459,166 @@ export function WritingStudyGuideView({
               </div>
 
               {relatedCrafts.length > 0 && (
-                <div
-                  style={{
-                    padding: '14px',
-                    borderRadius: 'var(--radius-tile)',
-                    background: 'var(--bg-pill)',
-                    border: '1px solid var(--border-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px',
-                  }}
-                >
-                  <strong style={{ fontSize: '0.94rem' }}>Related Craft Handbooks</strong>
+                <div className="stack-sm">
+                  <h3 style={{ fontSize: '1rem', margin: 0 }}>Related Craft Handbooks</h3>
                   {relatedCrafts.map((craft) => (
                     <div
                       key={craft.id}
                       style={{
-                        padding: '10px',
-                        borderRadius: 'var(--radius-control)',
-                        background: 'var(--bg-card)',
-                        border: '1px solid var(--border-subtle)',
+                        padding: '10px 0',
+                        borderBottom: '1px solid var(--border-subtle)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '4px',
                       }}
                     >
-                      <strong style={{ fontSize: '0.86rem' }}>{craft.title}</strong>
-                      <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
+                      <strong style={{ fontSize: '0.92rem' }}>{craft.title}</strong>
+                      <span className="muted-copy" style={{ fontSize: '0.86rem', lineHeight: 1.5 }}>
                         {craft.takeaway}
                       </span>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
 
-              <div
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-tile)',
-                  background: 'var(--bg-pill)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                <div className="row-between" style={{ gap: '8px' }}>
-                  <strong style={{ fontSize: '0.92rem' }}>Quick Self-Check</strong>
-                  <span className="meta-label">Study Only</span>
-                </div>
-                {guide.selfCheck.map((item, qIdx) => {
-                  const chosen = answers[item.id];
-                  const answered = typeof chosen === 'number';
-                  const right = chosen === item.correctIndex;
-                  return (
-                    <div
-                      key={item.id}
-                      style={{
-                        paddingTop: qIdx > 0 ? '10px' : 0,
-                        borderTop: qIdx > 0 ? '1px solid var(--border-subtle)' : 'none',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                      }}
-                    >
-                      <p style={{ margin: 0, fontSize: '0.86rem', fontWeight: 600 }}>
-                        {qIdx + 1}. {item.prompt}
-                      </p>
-                      <div className="stack-sm" style={{ gap: '5px' }}>
-                        {item.options.map((opt, optIdx) => {
-                          const isChosen = chosen === optIdx;
-                          const isCorrectOpt = optIdx === item.correctIndex;
-                          const borderColor = answered
-                            ? isCorrectOpt
-                              ? 'var(--accent-lime)'
-                              : isChosen
-                                ? 'var(--accent-orange)'
-                                : 'var(--border-subtle)'
-                            : 'var(--border-subtle)';
-                          return (
-                            <button
-                              key={`${item.id}-${optIdx}`}
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              style={{
-                                justifyContent: 'flex-start',
-                                textAlign: 'left',
-                                fontWeight: isChosen ? 700 : 500,
-                                borderColor,
-                                background:
-                                  answered && isCorrectOpt
-                                    ? 'var(--accent-lime-soft)'
-                                    : answered && isChosen && !isCorrectOpt
-                                      ? 'var(--accent-orange-soft)'
-                                      : 'var(--bg-card)',
-                              }}
-                              onClick={() => {
-                                playSound(optIdx === item.correctIndex ? 'success' : 'click');
-                                setAnswers((prev) => ({ ...prev, [item.id]: optIdx }));
-                              }}
-                            >
-                              {opt}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {answered && (
-                        <p
-                          role="status"
-                          style={{
-                            margin: '2px 0 0',
-                            fontSize: '0.8rem',
-                            color: right ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
-                          }}
-                        >
-                          {right ? 'Correct: ' : 'Check guide: '}
-                          {item.rationale}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+          {/* TAB 5: Quick Self-Check */}
+          {guideTab === 'quiz' && (
+            <div className="stack-lg">
+              <div className="row-between" style={{ gap: '8px' }}>
+                <h2 style={{ fontSize: '1.12rem', margin: 0 }}>Quick Self-Check</h2>
+                <span className="meta-label">Study Only</span>
               </div>
+              {guide.selfCheck.map((item, qIdx) => {
+                const chosen = answers[item.id];
+                const answered = typeof chosen === 'number';
+                const right = chosen === item.correctIndex;
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      paddingBottom: '16px',
+                      borderBottom:
+                        qIdx < guide.selfCheck.length - 1
+                          ? '1px solid var(--border-subtle)'
+                          : 'none',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <p style={{ margin: 0, fontSize: '0.96rem', fontWeight: 600, lineHeight: 1.5 }}>
+                      {qIdx + 1}. {item.prompt}
+                    </p>
+                    <div className="stack-sm" style={{ gap: '8px' }}>
+                      {item.options.map((opt, optIdx) => {
+                        const isChosen = chosen === optIdx;
+                        const isCorrectOpt = optIdx === item.correctIndex;
+                        const borderColor = answered
+                          ? isCorrectOpt
+                            ? 'var(--accent-lime)'
+                            : isChosen
+                              ? 'var(--accent-orange)'
+                              : 'var(--border-subtle)'
+                          : 'var(--border-subtle)';
+                        return (
+                          <button
+                            key={`${item.id}-${optIdx}`}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              justifyContent: 'flex-start',
+                              textAlign: 'left',
+                              padding: '10px 14px',
+                              fontWeight: isChosen ? 700 : 500,
+                              borderColor,
+                              background:
+                                answered && isCorrectOpt
+                                  ? 'var(--accent-lime-soft)'
+                                  : answered && isChosen && !isCorrectOpt
+                                    ? 'var(--accent-orange-soft)'
+                                    : 'var(--bg-card)',
+                            }}
+                            onClick={() => {
+                              playSound(optIdx === item.correctIndex ? 'success' : 'click');
+                              setAnswers((prev) => ({ ...prev, [item.id]: optIdx }));
+                            }}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {answered && (
+                      <p
+                        role="status"
+                        style={{
+                          margin: '2px 0 0',
+                          fontSize: '0.88rem',
+                          color: right ? 'var(--accent-lime-text)' : 'var(--accent-orange-text)',
+                        }}
+                      >
+                        {right ? 'Correct: ' : 'Check guide: '}
+                        {item.rationale}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-              <button
-                type="button"
-                className={isRead ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
-                onClick={() => markRead(guide.section)}
-              >
-                {isRead ? 'Section Marked as Read' : 'Mark Section as Read'}
-              </button>
-            </aside>
-          </div>
-
+          {/* Clean footer: Mark as Read + Prev / Next */}
           <div
             className="row-between"
             style={{
               flexWrap: 'wrap',
-              gap: '8px',
-              paddingTop: '12px',
+              gap: '10px',
+              paddingTop: '14px',
               borderTop: '1px solid var(--border-subtle)',
             }}
           >
-            {prevGuide ? (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  playSound('click');
-                  setPhraseFilter('All');
-                  onSelectSection(prevGuide.section);
-                }}
-              >
-                Prev: {prevGuide.code}. {prevGuide.section}
-              </button>
-            ) : (
-              <span />
-            )}
-            {nextGuide && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  playSound('click');
-                  setPhraseFilter('All');
-                  onSelectSection(nextGuide.section);
-                }}
-              >
-                Next: {nextGuide.code}. {nextGuide.section}
-              </button>
-            )}
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              {prevGuide && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    switchSection(prevGuide.section);
+                  }}
+                >
+                  Prev: {prevGuide.code}. {prevGuide.section}
+                </button>
+              )}
+              {nextGuide && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    playSound('click');
+                    switchSection(nextGuide.section);
+                  }}
+                >
+                  Next: {nextGuide.code}. {nextGuide.section}
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className={isRead ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
+              onClick={() => markRead(guide.section)}
+            >
+              {isRead ? 'Section Marked as Read' : 'Mark Section as Read'}
+            </button>
           </div>
         </section>
       </div>
     );
   }
 
-  // ---- WRITING WORKSHOP INDEX (6 Sections + Core Craft Toolkit) ----
+  // ---- CLEAN WRITING STUDY INDEX (Simple 2-tab switcher, no wall of text) ----
   const visibleCraftGuides =
     craftFilter === 'All'
       ? WRITING_CRAFT_GUIDES
@@ -633,10 +635,13 @@ export function WritingStudyGuideView({
             <h1>Writing Study Resources</h1>
           </div>
           <p className="page-subtitle">
-            Structured blueprints, annotated models, revision checklists, and core craft handbooks for all 6 Writing sections.
+            Pick a format guide or browse core writing skills.
           </p>
         </div>
         <div className="row-wrap" style={{ gap: '8px' }}>
+          <span className="status-tag status-tag-passed">
+            Read: {readList.length}/6
+          </span>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -661,172 +666,153 @@ export function WritingStudyGuideView({
         </div>
       </div>
 
-      {/* Section Guides Index */}
-      <section className="panel-card stack-md" aria-label="Writing Workshop format guides">
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-          <div>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.72rem',
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                color: 'var(--accent-lime-text)',
-              }}
-            >
-              CLSL Writing Workshop · 6 Formats
-            </span>
-            <h2 style={{ fontSize: '1.35rem', margin: '4px 0 0' }}>
-              Format Blueprints &amp; Annotated Models
-            </h2>
-          </div>
-          <span className="status-tag status-tag-passed">
-            Read: {readList.length}/6
-          </span>
-        </div>
+      {/* Simple 2-tab switch so students never face 12 stacked cards at once */}
+      <div
+        role="tablist"
+        aria-label="Writing study resource categories"
+        style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={indexTab === 'formats'}
+          className={`btn btn-sm ${indexTab === 'formats' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => {
+            playSound('click');
+            setIndexTab('formats');
+          }}
+        >
+          Writing Formats (6)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={indexTab === 'craft'}
+          className={`btn btn-sm ${indexTab === 'craft' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => {
+            playSound('click');
+            setIndexTab('craft');
+          }}
+        >
+          Core Writing Skills (6)
+        </button>
+      </div>
 
-        <div className="skills-grid">
-          {WRITING_SECTION_GUIDES.map((item) => {
-            const isRead = readSet.has(item.section);
-            const doneChecks = item.checklist.filter((_, i) =>
-              checkedSet.has(`${item.code}-${i}`),
-            ).length;
-            return (
-              <article key={item.section} className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <StudyIcon size={16} />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{item.section}</h3>
-                      <span className="skill-format-tag">
-                        {item.code} · {item.readTime} · {item.typicalLength}
-                      </span>
-                    </div>
+      {indexTab === 'formats' ? (
+        <section className="panel-card stack-md" aria-label="Writing Workshop format guides">
+          <div className="skills-grid">
+            {WRITING_SECTION_GUIDES.map((item) => {
+              const isRead = readSet.has(item.section);
+              return (
+                <article
+                  key={item.section}
+                  className="skill-card"
+                  style={{ gap: '10px', padding: '18px' }}
+                >
+                  <div className="row-between" style={{ gap: '8px', alignItems: 'flex-start' }}>
+                    <h2 style={{ fontSize: '1.08rem', margin: 0 }}>{item.section}</h2>
+                    {isRead ? (
+                      <span className="status-tag status-tag-passed">Read</span>
+                    ) : (
+                      <span className="meta-label">{item.readTime}</span>
+                    )}
                   </div>
-                  <span className={`status-tag ${isRead ? 'status-tag-passed' : 'status-tag-neutral'}`}>
-                    {isRead ? 'Read' : `${doneChecks}/${item.checklist.length} Checked`}
-                  </span>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0, lineHeight: 1.5 }}>
-                  {item.tagline}
-                </p>
-                <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                  Tone: {item.tone}
-                </span>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      setPhraseFilter('All');
-                      onSelectSection(item.section);
-                    }}
-                  >
-                    Open {item.section}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Core Craft Toolkit (inspired by university writing-center handbooks) */}
-      <section className="panel-card stack-md" aria-label="Core Writing Craft Toolkit">
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
-          <div>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.72rem',
-                letterSpacing: '0.1em',
-                textTransform: 'uppercase',
-                color: 'var(--accent-orange-text)',
-              }}
-            >
-              Craft Toolkit · Cross-Format Handbooks
-            </span>
-            <h2 style={{ fontSize: '1.25rem', margin: '4px 0 0' }}>
-              Core Writing Skills
-            </h2>
-          </div>
-          <div className="row-wrap" style={{ gap: '6px' }} role="group" aria-label="Filter craft handbooks">
-            {CRAFT_FILTERS.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={`btn btn-sm ${craftFilter === cat ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  playSound('click');
-                  setCraftFilter(cat);
-                }}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="stack-sm">
-          {visibleCraftGuides.map((craft) => {
-            const open = expandedCraftId === craft.id;
-            return (
-              <article
-                key={craft.id}
-                style={{
-                  borderRadius: 'var(--radius-tile)',
-                  background: 'var(--bg-pill)',
-                  border: `1px solid ${open ? 'var(--accent-lime)' : 'var(--border-subtle)'}`,
-                  padding: '14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
-                <div className="row-between" style={{ gap: '10px', flexWrap: 'wrap' }}>
-                  <div>
-                    <div className="row-wrap" style={{ gap: '6px', marginBottom: '4px' }}>
-                      <span className="status-tag status-tag-neutral">{craft.category}</span>
-                      <span className="meta-label">{craft.readTime} read</span>
-                    </div>
-                    <h3 style={{ margin: 0, fontSize: '1.02rem' }}>{craft.title}</h3>
-                    <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.84rem' }}>
-                      {craft.summary}
-                    </p>
+                  <p className="muted-copy" style={{ fontSize: '0.88rem', margin: 0, lineHeight: 1.55 }}>
+                    {item.tagline}
+                  </p>
+                  <div style={{ marginTop: 'auto', paddingTop: '4px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        playSound('click');
+                        switchSection(item.section);
+                      }}
+                    >
+                      Open {item.section}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${open ? 'btn-secondary' : 'btn-primary'}`}
-                    onClick={() => {
-                      playSound('click');
-                      setExpandedCraftId(open ? null : craft.id);
-                    }}
-                  >
-                    {open ? 'Hide Guide' : 'Open Guide'}
-                  </button>
-                </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <section
+          className="panel-card stack-md"
+          aria-label="Core Writing Craft Toolkit"
+          style={{ maxWidth: '820px', width: '100%' }}
+        >
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '10px' }}>
+            <h2 style={{ fontSize: '1.16rem', margin: 0 }}>Core Writing Skills</h2>
+            <div
+              className="row-wrap"
+              style={{ gap: '6px' }}
+              role="group"
+              aria-label="Filter craft handbooks"
+            >
+              {CRAFT_FILTERS.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`btn btn-sm ${craftFilter === cat ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    playSound('click');
+                    setCraftFilter(cat);
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
 
-                {open && (
-                  <div
-                    className="stack-sm"
-                    style={{ paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}
-                  >
-                    <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '0.86rem', lineHeight: 1.6 }}>
-                      {craft.steps.map((step, i) => (
-                        <li key={`${craft.id}-st-${i}`}>{step}</li>
-                      ))}
-                    </ol>
-                    <div className="responsive-two-col" style={{ gap: '8px' }}>
+          <div className="stack-sm" style={{ gap: '0' }}>
+            {visibleCraftGuides.map((craft) => {
+              const open = expandedCraftId === craft.id;
+              return (
+                <article
+                  key={craft.id}
+                  style={{
+                    padding: '14px 0',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div className="row-between" style={{ gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: '1 1 260px' }}>
+                      <h3 style={{ margin: 0, fontSize: '1rem' }}>{craft.title}</h3>
+                      <p className="muted-copy" style={{ margin: '4px 0 0', fontSize: '0.86rem' }}>
+                        {craft.summary}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${open ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => {
+                        playSound('click');
+                        setExpandedCraftId(open ? null : craft.id);
+                      }}
+                    >
+                      {open ? 'Hide' : 'Read'}
+                    </button>
+                  </div>
+
+                  {open && (
+                    <div className="stack-sm" style={{ paddingLeft: '14px', borderLeft: '3px solid var(--accent-lime)' }}>
+                      <ol style={{ margin: 0, paddingLeft: '18px', fontSize: '0.9rem', lineHeight: 1.65 }}>
+                        {craft.steps.map((step, i) => (
+                          <li key={`${craft.id}-st-${i}`}>{step}</li>
+                        ))}
+                      </ol>
                       <div
                         style={{
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-control)',
-                          background: 'var(--accent-orange-soft)',
-                          border: '1px solid var(--accent-orange)',
-                          fontSize: '0.82rem',
+                          padding: '8px 12px',
+                          borderLeft: '3px solid var(--accent-orange)',
+                          background: 'var(--bg-card-hover)',
+                          fontSize: '0.86rem',
                         }}
                       >
                         <strong style={{ color: 'var(--accent-orange-text)' }}>Weak: </strong>
@@ -834,31 +820,30 @@ export function WritingStudyGuideView({
                       </div>
                       <div
                         style={{
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-control)',
-                          background: 'var(--accent-lime-soft)',
-                          border: '1px solid var(--accent-lime)',
-                          fontSize: '0.82rem',
+                          padding: '8px 12px',
+                          borderLeft: '3px solid var(--accent-lime)',
+                          background: 'var(--bg-card-hover)',
+                          fontSize: '0.86rem',
                         }}
                       >
                         <strong style={{ color: 'var(--accent-lime-text)' }}>Strong: </strong>
                         <span>{craft.strongExample}</span>
                       </div>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--accent-lime-text)' }}>
+                        <strong>Key Takeaway:</strong> {craft.takeaway}
+                      </p>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--accent-lime-text)' }}>
-                      <strong>Key Takeaway:</strong> {craft.takeaway}
-                    </p>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-        <p className="muted-copy" style={{ margin: 0, fontSize: '0.78rem' }}>
-          Workshop structure inspired by university writing-center guide libraries. All text, models, checklists, and self-checks are original CLSL study material.
-        </p>
-      </section>
+      <p className="muted-copy" style={{ margin: 0, fontSize: '0.78rem' }}>
+        Workshop structure inspired by university writing-center guide libraries. All text, models, checklists, and self-checks are original CLSL study material.
+      </p>
     </div>
   );
 }
