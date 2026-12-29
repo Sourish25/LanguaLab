@@ -77,7 +77,6 @@ import {
 } from './Icons';
 import { LifeSkillsQuestionAuthorForm } from './LifeSkillsQuestionAuthorForm';
 import { ListeningAudioAuthorPanel } from './ListeningAudioAuthorPanel';
-import { WritingEvaluationReport } from './WritingEvaluationReport';
 import { LeaderboardView } from './LeaderboardView';
 import { TeacherHomeDashboard } from './TeacherHomeDashboard';
 import { TeacherStudentReportsPanel } from './TeacherStudentReportsPanel';
@@ -108,7 +107,7 @@ export interface TeacherStudioProps {
   onRemoveProgressionDeadline: (deadlineId: string) => void;
   onAddWritingPrompt: (prompt: WritingPrompt) => void;
   onRemoveWritingPrompt: (promptId: string) => void;
-  onReviewWritingSubmission: (submissionId: string, feedback: string) => void;
+  onReviewWritingSubmission?: (submissionId: string, feedback: string) => void;
   onAddSpeakingParagraph: (paragraph: SpeakingParagraph) => void;
   onRemoveSpeakingParagraph: (paragraphId: string) => void;
   onReviewSpeakingAttempt: (attemptId: string, feedback: string) => void;
@@ -175,7 +174,6 @@ export function TeacherStudio({
   onRemoveProgressionDeadline,
   onAddWritingPrompt,
   onRemoveWritingPrompt,
-  onReviewWritingSubmission,
   onAddSpeakingParagraph,
   onRemoveSpeakingParagraph,
   onReviewSpeakingAttempt,
@@ -280,8 +278,6 @@ export function TeacherStudio({
   const [writingMinWords, setWritingMinWords] = useState('50');
   const [writingMaxWords, setWritingMaxWords] = useState('150');
   const [writingFeedbackMsg, setWritingFeedbackMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [writingReviewDrafts, setWritingReviewDrafts] = useState<Record<string, string>>({});
-  const [writingReviewNotice, setWritingReviewNotice] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [deleteWritingTarget, setDeleteWritingTarget] = useState<WritingPrompt | null>(null);
 
   const [speakingSection, setSpeakingSection] = useState('');
@@ -1423,16 +1419,6 @@ export function TeacherStudio({
       return true;
     });
   }, [state.writingPrompts, isAdminMode, currentTeacherId, skillFilter, lifeCategoryFilter, bankSectionFilter, difficultyFilter, sourceFilter, normalizedQuery]);
-
-  const filteredWritingSubmissions = useMemo(() => {
-    const list = (state.writingSubmissions ?? []).filter(
-      (s) => !s.studentId || assignedStudentIdSet.has(normalizeAccessId(s.studentId)),
-    );
-    if (!normalizedQuery) return list;
-    return list.filter((s) =>
-      `${s.topic} ${s.studentName} ${s.studentId ?? ''} ${s.responseText}`.toLowerCase().includes(normalizedQuery),
-    );
-  }, [state.writingSubmissions, assignedStudentIdSet, normalizedQuery]);
 
   const filteredSpeakingParagraphs = useMemo(() => {
     if (lifeCategoryFilter !== 'none') return [];
@@ -4002,155 +3988,6 @@ export function TeacherStudio({
                   </tbody>
                 </table>
               </div>
-            )}
-
-            {(skillFilter === 'all' || skillFilter === 'writing') &&
-              (filteredWritingSubmissions.length > 0 || skillFilter === 'writing') && (
-              <section style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <h3>Student Writing Submissions ({filteredWritingSubmissions.length})</h3>
-                {filteredWritingSubmissions.length === 0 ? (
-                  <div className="empty-state-box">
-                    <h4>No Student Writing Submissions Yet</h4>
-                    <p className="muted-copy">
-                      Student responses and word counts will appear here once submitted.
-                    </p>
-                  </div>
-                ) : (
-                  filteredWritingSubmissions.map((sub) => {
-                    const draftFb = writingReviewDrafts[sub.id] ?? sub.teacherFeedback ?? '';
-                    return (
-                      <article
-                        key={sub.id}
-                        style={{
-                          padding: '16px',
-                          borderRadius: 'var(--radius-tile)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-card-hover)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '10px',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: '8px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div>
-                            <strong>{sub.topic}</strong>
-                            <div className="muted-copy" style={{ fontSize: '0.8rem' }}>
-                              {sub.studentName} ({sub.studentId || 'Student'}) ·{' '}
-                              {formatDurationLabel(sub.timeSpentMs)} ·{' '}
-                              {new Date(sub.submittedAt).toLocaleString()}
-                            </div>
-                          </div>
-                          <span className="status-tag status-tag-passed">
-                            {sub.wordCount} words ({sub.minWords}-{sub.maxWords})
-                          </span>
-                        </div>
-                        {sub.authorship && (
-                          <div className="row-wrap">
-                            <span
-                              className={`status-tag ${sub.authorship.flagged ? 'status-tag-blocked' : 'status-tag-passed'}`}
-                            >
-                              {sub.authorship.flagged ? 'Integrity Flagged' : 'Original Typing Verified'}
-                            </span>
-                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                              {sub.authorship.summary}
-                            </span>
-                          </div>
-                        )}
-                        <p
-                          style={{
-                            fontSize: '0.88rem',
-                            color: 'var(--text-primary)',
-                            whiteSpace: 'pre-wrap',
-                            background: 'var(--bg-pill)',
-                            padding: '10px 12px',
-                            borderRadius: 'var(--radius-control)',
-                          }}
-                        >
-                          {sub.responseText}
-                        </p>
-                        {sub.aiFeedback && (
-                          <WritingEvaluationReport
-                            feedback={sub.aiFeedback}
-                            responseText={sub.responseText}
-                            title="Student Writing Evaluation"
-                            compact
-                          />
-                        )}
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          <label className="visually-hidden" htmlFor={`writing-fb-${sub.id}`}>
-                            Feedback for {sub.studentName} on {sub.topic}
-                          </label>
-                          <input
-                            id={`writing-fb-${sub.id}`}
-                            type="text"
-                            className="field-control"
-                            style={{ flex: '1 1 220px' }}
-                            value={draftFb}
-                            onChange={(e) => {
-                              const nextVal = e.target.value;
-                              setWritingReviewDrafts((prev) => ({ ...prev, [sub.id]: nextVal }));
-                              if (writingReviewNotice[sub.id]) {
-                                setWritingReviewNotice((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy[sub.id];
-                                  return copy;
-                                });
-                              }
-                            }}
-                            placeholder="Add teacher feedback on structure, grammar, or vocabulary..."
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => {
-                              const trimmed = draftFb.trim();
-                              if (!trimmed) {
-                                setWritingReviewNotice((prev) => ({
-                                  ...prev,
-                                  [sub.id]: { ok: false, text: 'Enter feedback before saving.' },
-                                }));
-                                return;
-                              }
-                              onReviewWritingSubmission(sub.id, trimmed);
-                              setWritingReviewNotice((prev) => ({
-                                ...prev,
-                                [sub.id]: { ok: true, text: 'Feedback saved for student.' },
-                              }));
-                            }}
-                          >
-                            Save Feedback
-                          </button>
-                        </div>
-                        {writingReviewNotice[sub.id] ? (
-                          <p
-                            role="status"
-                            className={
-                              writingReviewNotice[sub.id].ok ? 'alert-inline-pass' : 'alert-inline-error'
-                            }
-                            style={{ fontSize: '0.82rem' }}
-                          >
-                            {writingReviewNotice[sub.id].text}
-                          </p>
-                        ) : (
-                          sub.reviewedAt && (
-                            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                              Reviewed {new Date(sub.reviewedAt).toLocaleString()}
-                            </span>
-                          )
-                        )}
-                      </article>
-                    );
-                  })
-                )}
-              </section>
             )}
 
             {(skillFilter === 'all' || skillFilter === 'speaking') &&
