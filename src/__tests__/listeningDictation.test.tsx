@@ -248,17 +248,30 @@ describe('CLSL Listening Studio engine and UI', () => {
     expect(screen.getByText(/Echo Accuracy:/i)).toBeInTheDocument();
   });
 
-  it('keeps all built-in lessons at 1 to 5 minutes with distinct voice profiles and studio MP3 audio metadata', () => {
-    const profileIds = new Set(DICTATION_LESSONS.map((l) => l.voiceProfileId));
-    expect(profileIds.size).toBe(DICTATION_LESSONS.length);
+  it('keeps all built-in lessons with valid durations, distinct core voice profiles, 10 Movies scenes, and Apache-2.0 MP3 audio metadata', () => {
+    const coreLessons = DICTATION_LESSONS.filter((l) => l.trackId !== 'movies');
+    const movieLessons = DICTATION_LESSONS.filter((l) => l.trackId === 'movies');
+    expect(movieLessons).toHaveLength(10);
 
-    for (const lesson of DICTATION_LESSONS) {
+    const coreProfiles = new Set(coreLessons.map((l) => l.voiceProfileId));
+    expect(coreProfiles.size).toBe(coreLessons.length);
+
+    for (const lesson of coreLessons) {
       const sec = estimateLessonDurationSeconds(lesson.sentences, 1);
       expect(sec, `${lesson.id} estimated ${sec}s`).toBeGreaterThanOrEqual(75);
       expect(sec, `${lesson.id} estimated ${sec}s`).toBeLessThanOrEqual(300);
       expect(lesson.audioUrl).toBe(`/audio/listening/${lesson.id}.mp3`);
       expect(lesson.audioLicense).toContain('Apache-2.0');
       expect(lesson.audioVoices?.length).toBeGreaterThan(0);
+    }
+
+    for (const movie of movieLessons) {
+      const sec = estimateLessonDurationSeconds(movie.sentences, 1);
+      expect(sec, `${movie.id} estimated ${sec}s`).toBeGreaterThanOrEqual(30);
+      expect(sec, `${movie.id} estimated ${sec}s`).toBeLessThanOrEqual(120);
+      expect(movie.audioUrl).toBe(`/audio/listening/${movie.id}.mp3`);
+      expect(movie.audioLicense).toContain('Apache-2.0');
+      expect(movie.audioVoices?.length).toBeGreaterThanOrEqual(2);
     }
 
     const parsed = parseWrittenScriptToSentences(

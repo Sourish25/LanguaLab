@@ -32,6 +32,7 @@ import {
 } from '../domain/writingSpeaking';
 import type { LiveArenaSessionRecord, SpeakingAttempt, SpeakingParagraph, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
+import { ChatPartnerStudio } from './ChatPartnerStudio';
 import { LearnPhoneticsStudio } from './LearnPhoneticsStudio';
 import { SpeakingAudioPlayer } from './SpeakingAudioPlayer';
 
@@ -175,6 +176,7 @@ export interface SpeakingViewProps {
 }
 
 export function SpeakingView({
+  session,
   paragraphs,
   attempts,
   deadlineDueDate,
@@ -190,6 +192,8 @@ export function SpeakingView({
     initialPracticing ? 'All' : null,
   );
   const [learnPhoneticsOpen, setLearnPhoneticsOpen] = useState(false);
+  const [chatPartnerOpen, setChatPartnerOpen] = useState(false);
+  const chatStudentKey = session?.accessId ?? session?.handle ?? session?.displayName ?? 'guest';
   const [selectedId, setSelectedId] = useState<string>(() => paragraphs[0]?.id ?? '');
   const [speechLang, setSpeechLang] = useState<string>('en-US');
   const [isReading, setIsReading] = useState(false);
@@ -1323,6 +1327,7 @@ export function SpeakingView({
                   onClick={() => {
                     playSound('click');
                     setLearnPhoneticsOpen(false);
+                    setChatPartnerOpen(false);
                     setSelectedSection(null);
                   }}
                 >
@@ -1365,6 +1370,39 @@ export function SpeakingView({
 
       {!isPracticing ? (
         <>
+          {chatPartnerOpen ? (
+            <ChatPartnerStudio
+              studentKey={chatStudentKey}
+              onBack={() => setChatPartnerOpen(false)}
+            />
+          ) : (
+            <>
+          {!selectedSection && (
+            <section className="chatp-featured-card scroll-reveal" aria-label="Chat Partner featured studio">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '640px' }}>
+                <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
+                  <span className="status-tag status-tag-passed">Real-Time Voice + Coaching</span>
+                </div>
+                <h2 style={{ fontSize: '1.22rem', margin: 0 }}>Chat Partner</h2>
+                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                  Practice live conversations with instant grammar edits, pronunciation checks, adaptive proficiency levels, and personalized study goals.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  playSound('click');
+                  setLearnPhoneticsOpen(false);
+                  setChatPartnerOpen(true);
+                }}
+              >
+                <SpeakingIcon size={16} />
+                <span>Open Chat Partner</span>
+              </button>
+            </section>
+          )}
+
           {!selectedSection && (
           <section className="panel-card scroll-reveal" aria-labelledby="speaking-sections-heading">
             <div className="section-header-row" style={{ marginBottom: '12px' }}>
@@ -1771,6 +1809,8 @@ export function SpeakingView({
               )}
             </article>
           </section>
+            </>
+          )}
             </>
           )}
         </>

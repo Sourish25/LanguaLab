@@ -1130,8 +1130,11 @@ export function detectDetailedWritingIssues(
   const trimmedEnd = text.trimEnd();
   const wordTotal = trimmedEnd.split(/\s+/).filter(Boolean).length;
   if (wordTotal >= 4 && !/[.!?]["'”’)]*$/.test(trimmedEnd)) {
-    const tailLen = Math.min(14, trimmedEnd.length);
-    const tailStart = trimmedEnd.length - tailLen;
+    let tailStart = trimmedEnd.length - Math.min(14, trimmedEnd.length);
+    while (tailStart < trimmedEnd.length && /\s/.test(trimmedEnd[tailStart])) {
+      tailStart += 1;
+    }
+    const tailLen = trimmedEnd.length - tailStart;
     const tail = trimmedEnd.slice(tailStart);
     push({
       original: tail,

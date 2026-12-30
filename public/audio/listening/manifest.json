@@ -102,5 +102,115 @@
       "bm_george"
     ],
     "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-western-front-letter": {
+    "url": "/audio/listening/mv-western-front-letter.mp3",
+    "durationSec": 42.4,
+    "bytes": 254828,
+    "accent": "en-GB",
+    "voices": [
+      "bm_george",
+      "bm_lewis"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-broadway-curtain": {
+    "url": "/audio/listening/mv-broadway-curtain.mp3",
+    "durationSec": 37.9,
+    "bytes": 227900,
+    "accent": "en-US",
+    "voices": [
+      "af_bella",
+      "am_michael"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-harbour-farewell": {
+    "url": "/audio/listening/mv-harbour-farewell.mp3",
+    "durationSec": 36.0,
+    "bytes": 216524,
+    "accent": "en-GB",
+    "voices": [
+      "bm_fable",
+      "bf_isabella"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-courtroom-conscience": {
+    "url": "/audio/listening/mv-courtroom-conscience.mp3",
+    "durationSec": 35.1,
+    "bytes": 211196,
+    "accent": "en-US",
+    "voices": [
+      "af_heart",
+      "am_adam"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-dawn-training": {
+    "url": "/audio/listening/mv-dawn-training.mp3",
+    "durationSec": 38.0,
+    "bytes": 228476,
+    "accent": "en-US",
+    "voices": [
+      "am_fenrir",
+      "am_michael"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-bench-stories": {
+    "url": "/audio/listening/mv-bench-stories.mp3",
+    "durationSec": 34.9,
+    "bytes": 210044,
+    "accent": "en-US",
+    "voices": [
+      "am_adam",
+      "af_sarah"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-stone-hope": {
+    "url": "/audio/listening/mv-stone-hope.mp3",
+    "durationSec": 46.4,
+    "bytes": 279308,
+    "accent": "en-US",
+    "voices": [
+      "bm_george",
+      "am_fenrir"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-chalkboard-spark": {
+    "url": "/audio/listening/mv-chalkboard-spark.mp3",
+    "durationSec": 44.5,
+    "bytes": 267788,
+    "accent": "en-US",
+    "voices": [
+      "am_michael",
+      "bf_emma"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-newsroom-deadline": {
+    "url": "/audio/listening/mv-newsroom-deadline.mp3",
+    "durationSec": 42.7,
+    "bytes": 256700,
+    "accent": "en-GB",
+    "voices": [
+      "bf_alice",
+      "bm_lewis"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
+  },
+  "mv-rehearsal-tempo": {
+    "url": "/audio/listening/mv-rehearsal-tempo.mp3",
+    "durationSec": 52.6,
+    "bytes": 316172,
+    "accent": "en-GB",
+    "voices": [
+      "bm_fable",
+      "af_nicole"
+    ],
+    "license": "Apache-2.0 (Kokoro-82M) + Original CLSL Script"
   }
 }

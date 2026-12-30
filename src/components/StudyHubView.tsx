@@ -61,6 +61,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
           'News & Global Briefs',
           'Academic & IELTS',
           'Sounds & Minimal Pairs',
+          'Movies',
           'Audio-Video Lessons',
         ],
       },

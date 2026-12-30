@@ -43,7 +43,7 @@ export interface LifeSkillSection {
 export const LIFE_SKILL_SECTIONS: readonly LifeSkillSection[] = [
   {
     id: 'critical-thinking',
-    label: 'Critical Thinking',
+    label: 'Critical Thinking and Metacognition',
     tagline: 'Question assumptions, verify evidence, and reason clearly.',
     description: 'Evaluate arguments logically, spot bias or missing evidence, and distinguish facts from opinions.',
     takeaways: [

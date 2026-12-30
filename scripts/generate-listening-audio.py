@@ -43,6 +43,17 @@ LESSON_VOICE_CAST: Dict[str, Tuple[str, List[Tuple[str, float]]]] = {
     "ai-cognitive-load": ("en-gb", [("bm_fable", 0.95)]),
     "mp-vowels": ("en-us", [("af_sarah", 0.93)]),
     "mp-silent-homophones": ("en-gb", [("bf_isabella", 0.96), ("bm_george", 0.95)]),
+    # Movies (10 original CLSL dramatic scenes inspired by Oscar-winning cinema themes)
+    "mv-western-front-letter": ("en-gb", [("bm_george", 0.92), ("bm_lewis", 0.94)]),
+    "mv-broadway-curtain": ("en-us", [("af_bella", 0.98), ("am_michael", 0.95)]),
+    "mv-harbour-farewell": ("en-gb", [("bm_fable", 0.92), ("bf_isabella", 0.93)]),
+    "mv-courtroom-conscience": ("en-us", [("af_heart", 0.96), ("am_adam", 0.92)]),
+    "mv-dawn-training": ("en-us", [("am_fenrir", 0.98), ("am_michael", 0.97)]),
+    "mv-bench-stories": ("en-us", [("am_adam", 0.94), ("af_sarah", 0.96)]),
+    "mv-stone-hope": ("en-us", [("bm_george", 0.91), ("am_fenrir", 0.94)]),
+    "mv-chalkboard-spark": ("en-us", [("am_michael", 0.93), ("bf_emma", 0.96)]),
+    "mv-newsroom-deadline": ("en-gb", [("bf_alice", 1.00), ("bm_lewis", 0.98)]),
+    "mv-rehearsal-tempo": ("en-gb", [("bm_fable", 0.94), ("af_nicole", 0.96)]),
 }
 
 SAMPLE_RATE = 24000

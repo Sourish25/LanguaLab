@@ -28,7 +28,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
 
   it('defines all 9 Life Skills sections with exact requested labels', () => {
     expect(LIFE_SKILL_SECTIONS.map((s) => s.label)).toEqual([
-      'Critical Thinking',
+      'Critical Thinking and Metacognition',
       'Problem Solving and Decision Making',
       'Innovation and Creativity',
       'Leadership and Cultural Intelligence',
@@ -47,7 +47,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       'Collaborating',
     ]);
     expect(getLifeSkillSectionsByCategory('thinking').map((s) => s.label)).toEqual([
-      'Critical Thinking',
+      'Critical Thinking and Metacognition',
       'Problem Solving and Decision Making',
       'Innovation and Creativity',
     ]);
@@ -120,7 +120,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Critical Thinking and Metacognition' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Problem Solving and Decision Making' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Innovation and Creativity' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Emotional Intelligence' })).not.toBeInTheDocument();
@@ -148,7 +148,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     );
 
     for (const label of [
-      'Critical Thinking',
+      'Critical Thinking and Metacognition',
       'Problem Solving and Decision Making',
       'Innovation and Creativity',
       'Emotional Intelligence',
@@ -177,7 +177,7 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     }
 
     expect(screen.getByText(/Session Complete/i)).toBeInTheDocument();
-    expect(screen.getByText(/Critical Thinking: 4\/4 \(100%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Critical Thinking and Metacognition: 4\/4 \(100%\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Key Takeaways/i)).toBeInTheDocument();
   });
 
@@ -346,12 +346,12 @@ describe('Life Skills, CLSL branding, and browser-only Live Battle privacy', () 
     // Drill into Thinking category -> see 3 sub-sections -> inspect Critical Thinking
     await user.click(screen.getByRole('button', { name: /^Open Thinking$/i }));
     expect(screen.getByRole('heading', { name: /Thinking Progress & Sub-Sections/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Critical Thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Critical Thinking and Metacognition' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Problem Solving and Decision Making' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Innovation and Creativity' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Inspect Critical Thinking/i }));
-    expect(screen.getByRole('heading', { name: /Critical Thinking Overview/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Inspect Critical Thinking and Metacognition/i }));
+    expect(screen.getByRole('heading', { name: /Critical Thinking and Metacognition Overview/i })).toBeInTheDocument();
 
     // Return to All 9 Skills and drill into Grammar sub-sections
     await user.click(screen.getByRole('button', { name: /^All 9 Skills$/i }));

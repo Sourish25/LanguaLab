@@ -114,7 +114,7 @@ const LIFE_SKILL_PILLARS = [
   {
     category: 'thinking' as const,
     title: 'Thinking',
-    sections: ['Critical Thinking', 'Problem Solving and Decision Making', 'Innovation and Creativity'],
+    sections: ['Critical Thinking and Metacognition', 'Problem Solving and Decision Making', 'Innovation and Creativity'],
   },
   {
     category: 'feeling' as const,

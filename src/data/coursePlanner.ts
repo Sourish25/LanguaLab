@@ -146,7 +146,7 @@ export const PLANNER_WEEKS: readonly PlannerWeek[] = [
       { skill: 'Grammar', topic: 'Articles & Determiners', detail: 'Study Guide: a, an, the, and zero article basics' },
       { skill: 'Vocabulary', topic: 'Word of the Day', detail: 'Daily meanings, example sentences, and applications' },
       { skill: 'Listening', topic: 'Video MCQ Lessons', detail: 'Starter YouTube comprehension checks (Foundational)' },
-      { skill: 'Life Skills', topic: 'Critical Thinking', detail: 'Thinking category: separating facts from assumptions' },
+      { skill: 'Life Skills', topic: 'Critical Thinking and Metacognition', detail: 'Thinking category: separating facts from assumptions' },
       { skill: 'Practice', topic: 'Mistakes & Practice Again', detail: 'Month 1 revision sweep across all missed items' },
     ],
     checkpoint: 'Clear pending Week 1 to 3 mistakes and build a 5-day Daily Drilling streak.',
@@ -379,7 +379,7 @@ export const PLANNER_WEEKS: readonly PlannerWeek[] = [
       { skill: 'Vocabulary', topic: 'Synonyms', detail: 'Exact academic register and connotation control' },
       { skill: 'Listening', topic: 'Academic & Lectures: Mini-Lecture: Working Memory', detail: 'Full 55-second lecture + Comprehension + Ear Notes' },
       { skill: 'Writing', topic: 'Report Writing', detail: 'Executive summary, findings, data cues, and recommendations' },
-      { skill: 'Life Skills', topic: 'Critical Thinking', detail: 'Advanced bias spotting and evidence evaluation' },
+      { skill: 'Life Skills', topic: 'Critical Thinking and Metacognition', detail: 'Advanced bias spotting and evidence evaluation' },
     ],
     checkpoint: 'Submit 1 structured Report Writing draft and pass Mini-Lecture: Working Memory.',
   },
@@ -567,7 +567,7 @@ export const PLANNER_COVERAGE_MATRIX: readonly PlannerCoverageRow[] = [
   {
     skill: 'Life Skills',
     sections: [
-      { name: 'Critical Thinking', weeks: 'W4, W18' },
+      { name: 'Critical Thinking and Metacognition', weeks: 'W4, W18' },
       { name: 'Problem Solving and Decision Making', weeks: 'W10, W20' },
       { name: 'Innovation and Creativity', weeks: 'W15' },
       { name: 'Emotional Intelligence', weeks: 'W3, W22' },
