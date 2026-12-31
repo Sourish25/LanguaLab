@@ -12,6 +12,7 @@ import {
   type ArenaParticipant,
 } from '../domain/arenaCloudSync';
 import { difficultyDisplayLabel } from '../domain/levels';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { playSound } from '../domain/soundFx';
 import { isSupabaseConfigured } from '../lib/supabase';
 import type { LiveArenaSessionRecord, UserSession } from '../types/domain';
@@ -138,26 +139,6 @@ function findLocalRandomRolePlayRoom(excludeHostId: string): RolePlayRoom | null
   return null;
 }
 
-interface SpeechRecLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
 function speakLine(text: string): void {
   try {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -201,10 +182,7 @@ export function RolePlayStudio({
   const startedAtRef = useRef<number>(Date.now());
   const aiTimerRef = useRef<number | null>(null);
   const randomTimerRef = useRef<number | null>(null);
-  const recRef = useRef<SpeechRecLike | null>(null);
-  const mediaRecRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+  const micRef = useRef<TinyAsrMicSession | null>(null);
   const activeCodeRef = useRef<string | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const sessionRecordedRef = useRef<string | null>(null);
@@ -226,23 +204,12 @@ export function RolePlayStudio({
   const isMyTurn = Boolean(currentTurn && currentTurn.speaker === myRole);
 
   const stopRecording = () => {
-    try {
-      recRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    recRef.current = null;
-    try {
-      if (mediaRecRef.current && mediaRecRef.current.state !== 'inactive') {
-        mediaRecRef.current.stop();
-      }
-    } catch {
-      // ignore
-    }
-    mediaRecRef.current = null;
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
+    const active = micRef.current;
+    micRef.current = null;
+    if (active) {
+      void active.stop().then((finalText) => {
+        if (finalText.trim()) setDraftText(finalText.trim());
+      });
     }
     setIsRecording(false);
   };
@@ -607,65 +574,31 @@ export function RolePlayStudio({
       return;
     }
     setMicNotice(null);
-    const SpeechCtor = getSpeechCtor();
-
-    // Try capturing audio for Sanako-style self-review playback
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-        const recorder = new MediaRecorder(stream);
-        audioChunksRef.current = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-        };
-        recorder.onstop = () => {
-          if (audioChunksRef.current.length > 0) {
-            const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+    if (!isTinyAsrMicSupported()) {
+      setMicNotice('TinyASR microphone capture is unavailable in this browser. Type your response to complete this turn.');
+      return;
+    }
+    setIsRecording(true);
+    playSound('click');
+    try {
+      const session = await startTinyAsrMic({
+        recordAudio: true,
+        onTranscript: (text) => setDraftText(text),
+        onAudioBlob: (blob) => {
+          if (typeof URL.createObjectURL === 'function') {
             setLatestAudioUrl(URL.createObjectURL(blob));
           }
-        };
-        recorder.start();
-        mediaRecRef.current = recorder;
-      } catch {
-        setMicNotice('Microphone access unavailable — you can still type your spoken turn below.');
-      }
-    }
-
-    if (SpeechCtor) {
-      try {
-        const rec = new SpeechCtor();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = 'en-US';
-        rec.onresult = (event) => {
-          let text = '';
-          for (let i = 0; i < event.results.length; i += 1) {
-            text += `${event.results[i]?.[0]?.transcript ?? ''} `;
-          }
-          setDraftText(text.trim());
-        };
-        rec.onerror = () => {
+        },
+        onError: (_code, message) => {
+          micRef.current = null;
           setIsRecording(false);
-        };
-        rec.onend = () => {
-          setIsRecording(false);
-        };
-        rec.start();
-        recRef.current = rec;
-        setIsRecording(true);
-        playSound('click');
-        return;
-      } catch {
-        // Fall through to notice
-      }
-    }
-
-    if (mediaRecRef.current) {
-      setIsRecording(true);
-      setMicNotice('Recording audio! Live speech-to-text is not supported in this browser, so type a quick note of your response before sending.');
-    } else {
-      setMicNotice('Voice recording is not available in this browser — type your response to complete this turn.');
+          setMicNotice(`${message} You can still type your spoken turn below.`);
+        },
+      });
+      micRef.current = session;
+    } catch {
+      micRef.current = null;
+      setIsRecording(false);
     }
   };
 

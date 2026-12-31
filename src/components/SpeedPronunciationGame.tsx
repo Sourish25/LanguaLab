@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { playSound } from '../domain/soundFx';
 import { formatDurationLabel, formatTimerClock } from '../domain/time';
 import { toCanonicalEnglishToken } from '../domain/ukUsVariants';
@@ -103,26 +104,6 @@ const BASE_POINTS: Record<BlitzDifficulty, number> = {
   medium: 150,
   hard: 200,
 };
-
-interface SpeechRecLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { resultIndex?: number; results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 export function getTileFallDurationMs(
   difficulty: BlitzDifficulty,
@@ -250,7 +231,7 @@ export function SpeedPronunciationGame({
   const startTimeRef = useRef(0);
   const wordShownAtRef = useRef(0);
   const wordLockedRef = useRef(false);
-  const recRef = useRef<SpeechRecLike | null>(null);
+  const micRef = useRef<TinyAsrMicSession | null>(null);
   const recordedRef = useRef(false);
   const activeWordRef = useRef<BlitzWord>(deck[0]);
   const advanceRef = useRef<((matched: boolean, reason?: 'skip' | 'missed') => void)>(() => undefined);
@@ -260,12 +241,11 @@ export function SpeedPronunciationGame({
   activeWordRef.current = currentWord;
 
   const stopMic = useCallback(() => {
-    try {
-      recRef.current?.stop();
-    } catch {
-      // Ignore stop errors.
+    const active = micRef.current;
+    micRef.current = null;
+    if (active) {
+      active.abort();
     }
-    recRef.current = null;
     setIsMicActive(false);
   }, []);
 
@@ -387,52 +367,42 @@ export function SpeedPronunciationGame({
   advanceRef.current = advanceWord;
 
   const startMic = useCallback(() => {
-    const SpeechCtor = getSpeechCtor();
-    if (!SpeechCtor) {
-      setMicNotice('Live microphone speech recognition is unavailable in this browser. Type each word and press Enter to score.');
+    if (!isTinyAsrMicSupported()) {
+      setMicNotice('TinyASR microphone capture is unavailable in this browser. Type each word and press Enter to score.');
       return;
     }
-    try {
-      stopMic();
-      const rec = new SpeechCtor();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang = accent;
-      rec.onresult = (event) => {
+    stopMic();
+    setIsMicActive(true);
+    setMicNotice(null);
+    void startTinyAsrMic({
+      pauseCommitMs: 360,
+      previewIntervalMs: 380,
+      maxSegmentMs: 2800,
+      onTranscript: (cleaned) => {
         if (phaseRef.current !== 'playing') return;
-        const startIdx = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
-        let combined = '';
-        for (let i = startIdx; i < event.results.length; i += 1) {
-          combined += ` ${event.results[i]?.[0]?.transcript ?? ''}`;
-        }
-        const cleaned = combined.trim();
         setLiveTranscript(cleaned);
         if (doesSpokenMatchTarget(cleaned, activeWordRef.current.word)) {
           advanceRef.current(true);
         }
-      };
-      rec.onerror = () => {
+      },
+      onError: (_code, message) => {
         setIsMicActive(false);
-        setMicNotice('Microphone blocked or unavailable. You can still type the word below and press Enter.');
-      };
-      rec.onend = () => {
-        if (phaseRef.current === 'playing' && recRef.current === rec) {
-          try {
-            rec.start();
-          } catch {
-            setIsMicActive(false);
-          }
+        micRef.current = null;
+        setMicNotice(`${message} You can still type the word below and press Enter.`);
+      },
+    })
+      .then((session) => {
+        if (phaseRef.current !== 'playing') {
+          session.abort();
+          return;
         }
-      };
-      rec.start();
-      recRef.current = rec;
-      setIsMicActive(true);
-      setMicNotice(null);
-    } catch {
-      setIsMicActive(false);
-      setMicNotice('Could not start microphone. Type each word below and press Enter to play.');
-    }
-  }, [accent, stopMic]);
+        micRef.current = session;
+      })
+      .catch(() => {
+        setIsMicActive(false);
+        micRef.current = null;
+      });
+  }, [stopMic]);
 
   useEffect(() => {
     return () => {

@@ -531,8 +531,10 @@ function trimDeadSilence(
   return pcm.slice(startSample, endSample);
 }
 
+export const TINYASR_MODEL_LABEL = 'TelegramMessenger/TinyASR';
+
 /**
- * Stateful VAD-gated committed-segment + live-tail streaming engine for local Moonshine ASR.
+ * Stateful VAD-gated committed-segment + live-tail streaming engine for local TinyASR.
  * Keeps every inference within a short 1.5s-8.5s active speech window so CPU latency stays low
  * and accuracy stays consistent across 30s-120s+ read-aloud passages.
  */

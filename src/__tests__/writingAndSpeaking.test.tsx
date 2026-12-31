@@ -18,6 +18,7 @@ import {
   scopeStateForStudent,
 } from '../domain/actions';
 import { loadWorkspaceState } from '../domain/storage';
+import * as localAsr from '../domain/localAsr';
 import {
   createLocalAsrStreamer,
   resampleTo16k,
@@ -412,24 +413,62 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
   it('lets Teacher set a Speaking paragraph and lets Student read aloud with live speech recognition and fallback', async () => {
     const user = userEvent.setup({ delay: null });
 
-    let latestRec: {
-      onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    } | null = null;
-
-    class MockSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = 'en-US';
-      onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null = null;
-      onerror = null;
-      onend = null;
-      start() {
-        latestRec = this;
+    let emitStreamUpdate: ((u: localAsr.LocalAsrStreamUpdate) => void) | null = null;
+    const availSpy = vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(true);
+    const readySpy = vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(true);
+    vi.spyOn(localAsr, 'preloadLocalAsr').mockImplementation(() => undefined);
+    vi.spyOn(localAsr, 'createLocalAsrStreamer').mockImplementation((opts) => {
+      emitStreamUpdate = opts?.onUpdate ?? null;
+      return {
+        sessionId: 1,
+        pushAudio: () => undefined,
+        hasSpeech: () => true,
+        getTranscript: () => 'Solar panels convert sunlight into clean electricity',
+        flush: async () => 'Solar panels convert sunlight into clean electricity',
+        abort: () => undefined,
+      };
+    });
+    class MockAudioContext {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
       }
-      stop() {}
+      createAnalyser() {
+        return {
+          fftSize: 128,
+          smoothingTimeConstant: 0.72,
+          frequencyBinCount: 64,
+          getByteFrequencyData: vi.fn(),
+          getByteTimeDomainData: vi.fn(),
+        };
+      }
+      createScriptProcessor() {
+        return { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createGain() {
+        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close() {
+        return Promise.resolve();
+      }
     }
+    class MockMediaRecorder {
+      mimeType = 'audio/webm';
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.onstop?.(); }
+    }
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })),
+      },
+    });
 
     render(<App />);
 
@@ -458,7 +497,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_STUDENT_ID);
 
-    vi.stubGlobal('SpeechRecognition', MockSpeechRecognition);
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
     expect(screen.getByRole('region', { name: /Speaking analytics/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: /Speaking Practice/i })).toBeInTheDocument();
@@ -469,10 +507,19 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Solar Power Basics' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
-    expect(latestRec).not.toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(emitStreamUpdate).not.toBeNull();
     act(() => {
-      latestRec?.onresult?.({
-        results: [{ 0: { transcript: 'Solar panels convert sunlight into clean electricity' } }],
+      emitStreamUpdate?.({
+        transcript: 'Solar panels convert sunlight into clean electricity',
+        committedTranscript: 'Solar panels convert sunlight into clean electricity',
+        liveTailTranscript: '',
+        isCommitting: false,
+        isBusy: false,
+        committedSegmentCount: 1,
+        pendingAudioMs: 0,
       });
     });
 
@@ -482,13 +529,15 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/Saved speaking practice for "Solar Power Basics"/i);
     expect(screen.getByRole('heading', { name: /Your Speaking Practice History \(1\)/i })).toBeInTheDocument();
 
-    vi.unstubAllGlobals();
+    availSpy.mockReturnValue(false);
+    readySpy.mockReturnValue(false);
     await user.click(screen.getByRole('button', { name: /Read Aloud Again/i }));
-    expect(screen.getByRole('status')).toHaveTextContent(/Live speech recognition is not supported/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/TinyASR is not supported/i);
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     await user.click(screen.getByRole('button', { name: /Save Speaking Practice/i }));
     expect(screen.getByRole('heading', { name: /Your Speaking Practice History \(2\)/i })).toBeInTheDocument();
     expectNoEmDashesInUi();
+    vi.restoreAllMocks();
 
     await user.click(screen.getByRole('button', { name: /Sign Out/i }));
     await signInWithId(user, DEMO_TEACHER_ID);
@@ -509,29 +558,11 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(within(speakingBankRegion).getByText((_, el) => el?.textContent === '2 Questions')).toBeInTheDocument();
   });
 
-  it('prevents getUserMedia race after Stop, restarts SpeechRecognition across pauses, and resets Writing timer on new prompt arrival', async () => {
+  it('prevents getUserMedia race after Stop and resets Writing timer on new prompt arrival', async () => {
     const user = userEvent.setup({ delay: null });
-
-    const instances: Array<{
-      onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
-      onend: (() => void) | null;
-      onerror: ((e: { error?: string }) => void) | null;
-      start: ReturnType<typeof vi.fn>;
-      stop: ReturnType<typeof vi.fn>;
-    }> = [];
-
-    class RestartingSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = 'en-US';
-      onresult = null;
-      onerror = null;
-      onend = null;
-      start = vi.fn(() => {
-        instances.push(this);
-      });
-      stop = vi.fn();
-    }
+    vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(true);
+    vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(true);
+    vi.spyOn(localAsr, 'preloadLocalAsr').mockImplementation(() => undefined);
 
     const trackStop = vi.fn();
     let resolveMic!: (stream: MediaStream) => void;
@@ -548,7 +579,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
       stop = vi.fn();
     }
 
-    vi.stubGlobal('SpeechRecognition', RestartingSpeechRecognition);
     vi.stubGlobal('MediaRecorder', MockMediaRecorder);
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -567,26 +597,6 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
     await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
-    expect(instances).toHaveLength(1);
-
-    // Simulate a browser pause ending recognition while reading remains active
-    act(() => {
-      instances[0].onresult?.({
-        results: [{ 0: { transcript: 'Consistent sleep schedules' } }],
-      });
-      instances[0].onend?.();
-    });
-
-    expect(instances).toHaveLength(2);
-    act(() => {
-      instances[1].onresult?.({
-        results: [{ 0: { transcript: 'strengthen memory retention' } }],
-      });
-    });
-    expect(screen.getByLabelText(/Captured Spoken Transcript/i)).toHaveValue(
-      'Consistent sleep schedules strengthen memory retention',
-    );
-
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     await act(async () => {
       resolveMic({
@@ -596,6 +606,7 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     });
     expect(trackStop).toHaveBeenCalledTimes(1);
     expect(recorderStart).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
 
     vi.useFakeTimers();
     try {
@@ -720,30 +731,63 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
 
   it('renders accent selector, pronunciation scorecard, and stuck words coach in SpeakingView', async () => {
     const user = userEvent.setup({ delay: null });
-    let latestRec: {
-      lang: string;
-      maxAlternatives?: number;
-      onresult: ((e: { results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string; confidence?: number }; 1?: { transcript: string } }> }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    } | null = null;
-    const getLatestRec = () => latestRec;
-
-    class AltSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      maxAlternatives = 1;
-      lang = 'en-US';
-      onresult = null;
-      onerror = null;
-      onend = null;
-      start() {
-        latestRec = this;
+    let emitStreamUpdate: ((u: localAsr.LocalAsrStreamUpdate) => void) | null = null;
+    vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(true);
+    vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(true);
+    vi.spyOn(localAsr, 'preloadLocalAsr').mockImplementation(() => undefined);
+    vi.spyOn(localAsr, 'createLocalAsrStreamer').mockImplementation((opts) => {
+      emitStreamUpdate = opts?.onUpdate ?? null;
+      return {
+        sessionId: 1,
+        pushAudio: () => undefined,
+        hasSpeech: () => true,
+        getTranscript: () => 'um consistent sleep schedules strengthen memory retension',
+        flush: async () => 'um consistent sleep schedules strengthen memory retension',
+        abort: () => undefined,
+      };
+    });
+    class MockAudioContext {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
       }
-      stop() {}
+      createAnalyser() {
+        return {
+          fftSize: 128,
+          smoothingTimeConstant: 0.72,
+          frequencyBinCount: 64,
+          getByteFrequencyData: vi.fn(),
+          getByteTimeDomainData: vi.fn(),
+        };
+      }
+      createScriptProcessor() {
+        return { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createGain() {
+        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close() {
+        return Promise.resolve();
+      }
     }
+    class MockMediaRecorder {
+      mimeType = 'audio/webm';
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.onstop?.(); }
+    }
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })),
+      },
+    });
 
-    vi.stubGlobal('SpeechRecognition', AltSpeechRecognition);
     const paragraph = createInitialState().speakingParagraphs[0];
     render(
       <SpeakingView
@@ -758,19 +802,19 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     const accentSelect = screen.getByLabelText(/Speech accent/i);
     await user.selectOptions(accentSelect, 'en-IN');
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
-
-    expect(getLatestRec()?.lang).toBe('en-IN');
-    expect(getLatestRec()?.maxAlternatives).toBe(3);
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     act(() => {
-      getLatestRec()?.onresult?.({
-        results: [
-          {
-            isFinal: true,
-            0: { transcript: 'um consistent sleep schedules strengthen memory retension', confidence: 0.9 },
-            1: { transcript: 'consistent sleep schedules strengthen memory retention' },
-          },
-        ],
+      emitStreamUpdate?.({
+        transcript: 'um consistent sleep schedules strengthen memory retension',
+        committedTranscript: 'um consistent sleep schedules strengthen memory retension',
+        liveTailTranscript: '',
+        isCommitting: false,
+        isBusy: false,
+        committedSegmentCount: 1,
+        pendingAudioMs: 0,
       });
     });
 
@@ -779,33 +823,14 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(screen.getByText(/Where You Got Stuck/i)).toBeInTheDocument();
     expect(screen.getByText(/Fillers: 1/i)).toBeInTheDocument();
     expectNoEmDashesInUi();
+    vi.restoreAllMocks();
   });
 
-  it('stops retrying and unlocks the empty transcript box when SpeechRecognition fails with network', async () => {
+  it('unlocks the empty transcript box when local TinyASR is unavailable', async () => {
     const user = userEvent.setup({ delay: null });
-    let startCount = 0;
-    let latestRec: {
-      onerror: ((e: { error?: string }) => void) | null;
-      onend: (() => void) | null;
-    } | null = null;
-    const getLatestRec = () => latestRec;
+    vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(false);
+    vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(false);
 
-    class NetworkFailingSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      maxAlternatives = 1;
-      lang = 'en-US';
-      onresult = null;
-      onerror = null;
-      onend = null;
-      start() {
-        startCount += 1;
-        latestRec = this;
-      }
-      stop() {}
-    }
-
-    vi.stubGlobal('SpeechRecognition', NetworkFailingSpeechRecognition);
     const paragraph = createInitialState().speakingParagraphs[0];
     render(
       <SpeakingView
@@ -818,21 +843,13 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
-    expect(startCount).toBe(1);
-
-    act(() => {
-      getLatestRec()?.onerror?.({ error: 'network' });
-      getLatestRec()?.onend?.();
-    });
-
-    // Must not loop-restart after a fatal network error
-    expect(startCount).toBe(1);
-    expect(screen.getByRole('status')).toHaveTextContent(/network/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/TinyASR is not supported/i);
 
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     const box = screen.getByLabelText(/Spoken Transcript Check/i);
     expect(box).not.toHaveAttribute('readonly');
     expectNoEmDashesInUi();
+    vi.restoreAllMocks();
   });
 
   it('merges 30s+ multi-segment overlaps cleanly and resamples 48kHz PCM without aliasing blowup', async () => {
@@ -1034,29 +1051,64 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     expect(farApprox.wordEvaluations.find((w) => w.raw === 'retention')?.status).toBe('approx');
     expect(farApprox.wordEvaluations.find((w) => w.raw === 'prepares')?.status).not.toBe('approx');
 
-    // UI check in SpeakingView: words ahead of last matched word stay neutral during live reading
+    // UI check in SpeakingView: words ahead of last matched word stay neutral during live TinyASR reading
     const user = userEvent.setup({ delay: null });
-    let latestRec: {
-      onresult: ((e: { results: ArrayLike<{ isFinal?: boolean; 0: { transcript: string } }> }) => void) | null;
-      start: () => void;
-      stop: () => void;
-    } | null = null;
-
-    class LiveTrackSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      maxAlternatives = 1;
-      lang = 'en-US';
-      onresult = null;
-      onerror = null;
-      onend = null;
-      start() {
-        latestRec = this;
+    let emitStreamUpdate: ((u: localAsr.LocalAsrStreamUpdate) => void) | null = null;
+    vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(true);
+    vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(true);
+    vi.spyOn(localAsr, 'preloadLocalAsr').mockImplementation(() => undefined);
+    vi.spyOn(localAsr, 'createLocalAsrStreamer').mockImplementation((opts) => {
+      emitStreamUpdate = opts?.onUpdate ?? null;
+      return {
+        sessionId: 1,
+        pushAudio: () => undefined,
+        hasSpeech: () => true,
+        getTranscript: () => 'Consistent sleep schedules strengthen memory solving',
+        flush: async () => 'Consistent sleep schedules strengthen memory solving',
+        abort: () => undefined,
+      };
+    });
+    class MockAudioContext {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
       }
-      stop() {}
+      createAnalyser() {
+        return {
+          fftSize: 128,
+          smoothingTimeConstant: 0.72,
+          frequencyBinCount: 64,
+          getByteFrequencyData: vi.fn(),
+          getByteTimeDomainData: vi.fn(),
+        };
+      }
+      createScriptProcessor() {
+        return { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createGain() {
+        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close() {
+        return Promise.resolve();
+      }
     }
-
-    vi.stubGlobal('SpeechRecognition', LiveTrackSpeechRecognition);
+    class MockMediaRecorder {
+      mimeType = 'audio/webm';
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.onstop?.(); }
+    }
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })),
+      },
+    });
     const paragraph = createInitialState().speakingParagraphs[0];
     render(
       <SpeakingView
@@ -1069,16 +1121,21 @@ describe('Writing Practice, Speaking Read-Aloud & Home Cleanup', () => {
     );
 
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
     act(() => {
-      latestRec?.onresult?.({
-        results: [
-          {
-            isFinal: true,
-            0: { transcript: 'Consistent sleep schedules strengthen memory solving' },
-          },
-        ],
+      emitStreamUpdate?.({
+        transcript: 'Consistent sleep schedules strengthen memory solving',
+        committedTranscript: 'Consistent sleep schedules strengthen memory solving',
+        liveTailTranscript: '',
+        isCommitting: false,
+        isBusy: false,
+        committedSegmentCount: 1,
+        pendingAudioMs: 0,
       });
     });
+    vi.restoreAllMocks();
 
     const passageBox = screen.getByLabelText(new RegExp(`Read-aloud paragraph: ${paragraph.title}`, 'i'));
     const tokenButtons = within(passageBox).getAllByRole('button');

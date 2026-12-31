@@ -25,6 +25,7 @@ import {
   type ChatPartnerProfile,
 } from '../domain/chatPartner';
 import { getRankedVoicesForAccent } from '../domain/listeningAudio';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { playSound } from '../domain/soundFx';
 import { formatTimerClock } from '../domain/time';
 import { ArrowLeftIcon, CheckIcon, SoundOnIcon, SpeakingIcon, StopIcon } from './Icons';
@@ -41,45 +42,6 @@ const ACCENTS: readonly { code: AccentCode; label: string }[] = [
 ];
 
 const SPEED_STEPS = [0.85, 1, 1.15] as const;
-
-interface BrowserSpeechAlternative {
-  transcript?: string;
-  confidence?: number;
-}
-
-interface BrowserSpeechResult {
-  isFinal?: boolean;
-  length?: number;
-  [index: number]: BrowserSpeechAlternative | undefined;
-}
-
-interface BrowserSpeechRecognitionEvent {
-  results: ArrayLike<BrowserSpeechResult>;
-}
-
-interface BrowserSpeechRecognition {
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives?: number;
-  lang: string;
-  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort?: () => void;
-}
-
-type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 function makeMsgId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -164,12 +126,11 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const isAnalyzingRef = useRef(false);
   const echoListeningRef = useRef(false);
   const memoryRef = useRef<ConversationMemory>(memory);
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const echoRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const micSessionRef = useRef<TinyAsrMicSession | null>(null);
+  const echoMicSessionRef = useRef<TinyAsrMicSession | null>(null);
   const listenStartRef = useRef<number>(0);
   const listenTimerRef = useRef<number | null>(null);
   const finalTranscriptRef = useRef('');
-  const confidenceRef = useRef<number[]>([]);
   const userStoppedMicRef = useRef(false);
   const autoListenRef = useRef(false);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
@@ -191,7 +152,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const scenario = useMemo(() => getChatScenario(scenarioId), [scenarioId]);
   const levelConfig = CHAT_LEVEL_CONFIG[selectedLevel];
   const speedFactor = SPEED_STEPS[speedIdx];
-  const speechSupported = getSpeechRecognitionCtor() !== null;
+  const speechSupported = isTinyAsrMicSupported();
   const focusTip = useMemo(() => getPersonalizedFocusTip(profile), [profile]);
   const userMessages = useMemo(
     () => messages.filter((m) => m.role === 'user'),
@@ -283,18 +244,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
   const stopEchoRecognition = useCallback(() => {
     echoTokenRef.current += 1;
-    const rec = echoRecognitionRef.current;
-    echoRecognitionRef.current = null;
-    if (rec) {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try {
-        rec.abort?.();
-      } catch {
-        // Ignore abort errors.
-      }
-    }
+    const active = echoMicSessionRef.current;
+    echoMicSessionRef.current = null;
+    active?.abort();
     setEchoListening(false);
   }, []);
 
@@ -302,18 +254,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     stopListenTimer();
     userStoppedMicRef.current = false;
     finalTranscriptRef.current = '';
-    const rec = recognitionRef.current;
-    recognitionRef.current = null;
-    if (rec) {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try {
-        rec.abort?.();
-      } catch {
-        // Ignore abort errors.
-      }
-    }
+    const active = micSessionRef.current;
+    micSessionRef.current = null;
+    active?.abort();
     setIsListening(false);
     setInterimText('');
     setListenElapsedMs(0);
@@ -489,10 +432,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   };
 
   const startListening = useCallback(() => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
+    if (!isTinyAsrMicSupported()) {
       setVoiceNotice(
-        'Live microphone speech recognition is unavailable in this browser. Type your reply below for full coaching and partner replies.',
+        'TinyASR microphone capture is unavailable in this browser. Type your reply below for full coaching and partner replies.',
       );
       return;
     }
@@ -501,121 +443,83 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     stopListeningSilently();
     setVoiceNotice(null);
 
-    try {
-      const rec = new Ctor();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.maxAlternatives = 3;
-      rec.lang = accent;
-      finalTranscriptRef.current = '';
-      confidenceRef.current = [];
-      userStoppedMicRef.current = false;
-      listenStartRef.current = Date.now();
-      setListenElapsedMs(0);
-      setInterimText('');
-      setIsListening(true);
+    finalTranscriptRef.current = '';
+    userStoppedMicRef.current = false;
+    listenStartRef.current = Date.now();
+    setListenElapsedMs(0);
+    setInterimText('');
+    setIsListening(true);
 
-      listenTimerRef.current = window.setInterval(() => {
+    listenTimerRef.current = window.setInterval(() => {
+      if (!mountedRef.current) return;
+      setListenElapsedMs(Math.max(0, Date.now() - listenStartRef.current));
+    }, 250);
+
+    void startTinyAsrMic({
+      onTranscript: (text) => {
         if (!mountedRef.current) return;
-        setListenElapsedMs(Math.max(0, Date.now() - listenStartRef.current));
-      }, 250);
-
-      rec.onresult = (event) => {
-        let finalized = '';
-        let interim = '';
-        const confSamples: number[] = [];
-        for (let i = 0; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          const alt = result?.[0];
-          const piece = (alt?.transcript ?? '').trim();
-          if (!piece) continue;
-          if (result.isFinal) {
-            finalized = finalized ? `${finalized} ${piece}` : piece;
-            if (typeof alt?.confidence === 'number' && alt.confidence > 0) {
-              confSamples.push(alt.confidence);
-            }
-          } else {
-            interim = interim ? `${interim} ${piece}` : piece;
-          }
-        }
-        finalTranscriptRef.current = finalized;
-        if (confSamples.length > 0) confidenceRef.current = confSamples;
-        setInterimText([finalized, interim].filter(Boolean).join(' '));
-      };
-
-      rec.onerror = (event) => {
+        finalTranscriptRef.current = text;
+        setInterimText(text);
+      },
+      onError: (code, message) => {
         if (!mountedRef.current) return;
         stopListenTimer();
+        micSessionRef.current = null;
         setIsListening(false);
-        const code = event?.error ?? '';
-        if (code !== 'aborted') {
-          finalTranscriptRef.current = '';
-        }
-        if (code === 'not-allowed' || code === 'service-not-allowed') {
+        if (code === 'not-allowed') {
           setVoiceNotice('Microphone permission was denied. Allow mic access or type your reply below.');
         } else if (code === 'no-speech') {
           setVoiceNotice('No speech heard. Tap Start Speaking to try again or type your reply below.');
-        } else if (code !== 'aborted') {
-          setVoiceNotice(`Voice capture paused (${code}). Retry or type your reply below.`);
+        } else {
+          setVoiceNotice(`${message} Retry or type your reply below.`);
         }
-      };
-
-      rec.onend = () => {
+      },
+    })
+      .then((session) => {
+        if (!mountedRef.current || userStoppedMicRef.current) {
+          session.abort();
+          return;
+        }
+        micSessionRef.current = session;
+      })
+      .catch(() => {
         if (!mountedRef.current) return;
         stopListenTimer();
-        recognitionRef.current = null;
+        micSessionRef.current = null;
         setIsListening(false);
-        const captured = finalTranscriptRef.current.trim();
-        const shouldSubmit = userStoppedMicRef.current && captured.length > 0;
-        const elapsed = Math.max(0, Date.now() - listenStartRef.current);
-        const avgConf =
-          confidenceRef.current.length > 0
-            ? confidenceRef.current.reduce((s, v) => s + v, 0) / confidenceRef.current.length
-            : null;
-        userStoppedMicRef.current = false;
-        finalTranscriptRef.current = '';
-        setInterimText('');
-        setListenElapsedMs(0);
-        if (shouldSubmit && phaseRef.current === 'room') {
-          submitTurnRef.current(captured, true, elapsed, avgConf);
-        } else if (captured && phaseRef.current === 'room') {
-          // Put unexpected cut-off transcript safely into input box so nothing is lost or prematurely submitted.
-          setDraft(captured);
-          setVoiceNotice('Mic paused automatically. Review your captured words below and press Send.');
-        }
-      };
-
-      recognitionRef.current = rec;
-      rec.start();
-    } catch {
-      stopListenTimer();
-      setIsListening(false);
-      setVoiceNotice('Could not start microphone capture. Type your reply below instead.');
-    }
-  }, [accent, stopEchoRecognition, stopListenTimer, stopListeningSilently, stopPartnerSpeech]);
+      });
+  }, [stopEchoRecognition, stopListenTimer, stopListeningSilently, stopPartnerSpeech]);
 
   startListeningRef.current = startListening;
 
   const handleStopAndSendMic = () => {
     userStoppedMicRef.current = true;
-    const capturedFallback = interimText.trim();
-    const rec = recognitionRef.current;
-    if (rec) {
-      if (!finalTranscriptRef.current.trim() && capturedFallback) {
-        finalTranscriptRef.current = capturedFallback;
-      }
-      try {
-        rec.stop();
-      } catch {
-        stopListeningSilently();
-        if (capturedFallback) {
-          const elapsed = Math.max(0, Date.now() - listenStartRef.current);
-          submitTurnRef.current(capturedFallback, true, elapsed, null);
+    stopListenTimer();
+    const capturedFallback = (finalTranscriptRef.current || interimText).trim();
+    const elapsed = Math.max(0, Date.now() - listenStartRef.current);
+    const active = micSessionRef.current;
+    micSessionRef.current = null;
+    setIsListening(false);
+    setListenElapsedMs(0);
+    if (active) {
+      setVoiceNotice('Finalizing transcript with TinyASR...');
+      void active.stop().then((finalText) => {
+        if (!mountedRef.current) return;
+        const resolved = (finalText || capturedFallback).trim();
+        userStoppedMicRef.current = false;
+        finalTranscriptRef.current = '';
+        setInterimText('');
+        setVoiceNotice(null);
+        if (resolved && phaseRef.current === 'room') {
+          submitTurnRef.current(resolved, true, elapsed, null);
         }
-      }
-    } else if (capturedFallback) {
-      stopListeningSilently();
-      const elapsed = Math.max(0, Date.now() - listenStartRef.current);
+      });
+      return;
+    }
+    userStoppedMicRef.current = false;
+    finalTranscriptRef.current = '';
+    setInterimText('');
+    if (capturedFallback && phaseRef.current === 'room') {
       submitTurnRef.current(capturedFallback, true, elapsed, null);
     }
   };
@@ -747,9 +651,24 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   };
 
   const handleStartEchoMic = () => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setEchoNotice('Mic check unavailable in this browser. Type what you said below.');
+    if (echoListening) {
+      const active = echoMicSessionRef.current;
+      echoMicSessionRef.current = null;
+      setEchoListening(false);
+      if (active) {
+        const myEchoToken = echoTokenRef.current;
+        void active.stop().then((said) => {
+          if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
+          if (said.trim()) {
+            setEchoInput(said.trim());
+            handleRunEchoCheck(said.trim());
+          }
+        });
+      }
+      return;
+    }
+    if (!isTinyAsrMicSupported()) {
+      setEchoNotice('TinyASR mic check unavailable in this browser. Type what you said below.');
       return;
     }
     stopPartnerSpeech();
@@ -757,41 +676,41 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     stopEchoRecognition();
     setEchoNotice(null);
     const myEchoToken = ++echoTokenRef.current;
-    try {
-      const rec = new Ctor();
-      rec.continuous = false;
-      rec.interimResults = false;
-      rec.lang = accent;
-      setEchoListening(true);
-      rec.onresult = (evt) => {
+    setEchoListening(true);
+    void startTinyAsrMic({
+      pauseCommitMs: 420,
+      previewIntervalMs: 450,
+      onTranscript: (said, meta) => {
         if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
-        const said = evt.results[0]?.[0]?.transcript ?? '';
         setEchoInput(said);
-        handleRunEchoCheck(said);
-      };
-      rec.onerror = (evt) => {
+        if (meta.isFinal) {
+          handleRunEchoCheck(said);
+        }
+      },
+      onError: (code) => {
         if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
+        echoMicSessionRef.current = null;
         setEchoListening(false);
-        const code = evt?.error ?? '';
-        if (code === 'not-allowed' || code === 'service-not-allowed') {
+        if (code === 'not-allowed') {
           setEchoNotice('Microphone access denied. Type what you said instead.');
-        } else if (code !== 'aborted') {
+        } else {
           setEchoNotice('Could not hear that clearly. Try again or type below.');
         }
-      };
-      rec.onend = () => {
-        if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
-        echoRecognitionRef.current = null;
-        setEchoListening(false);
-      };
-      echoRecognitionRef.current = rec;
-      rec.start();
-    } catch {
-      if (echoTokenRef.current === myEchoToken) {
-        setEchoListening(false);
-        setEchoNotice('Could not start Echo Check mic. Type the word below.');
-      }
-    }
+      },
+    })
+      .then((session) => {
+        if (!mountedRef.current || echoTokenRef.current !== myEchoToken) {
+          session.abort();
+          return;
+        }
+        echoMicSessionRef.current = session;
+      })
+      .catch(() => {
+        if (echoTokenRef.current === myEchoToken) {
+          echoMicSessionRef.current = null;
+          setEchoListening(false);
+        }
+      });
   };
 
   const toggleInSet = (

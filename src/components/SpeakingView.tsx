@@ -28,7 +28,6 @@ import { formatDueDateLabel, formatDurationLabel, formatTimerClock, isDueDateOve
 import {
   countWords,
   evaluateSpeakingReadAloud,
-  mergeTranscriptOverlap,
 } from '../domain/writingSpeaking';
 import type { LiveArenaSessionRecord, SpeakingAttempt, SpeakingParagraph, UserSession } from '../types/domain';
 import { ArrowLeftIcon, SkillIcon, SpeakingIcon, StopIcon, TimerIcon } from './Icons';
@@ -79,45 +78,6 @@ function findVoiceForLocale(
 const WAVE_BAR_COUNT = 28;
 const SILENCE_THRESHOLD = 0.032;
 const PAUSE_MIN_MS = 1200;
-
-interface BrowserSpeechAlternative {
-  transcript?: string;
-  confidence?: number;
-}
-
-interface BrowserSpeechResult {
-  isFinal?: boolean;
-  length?: number;
-  [index: number]: BrowserSpeechAlternative | undefined;
-}
-
-interface BrowserSpeechRecognitionEvent {
-  results: ArrayLike<BrowserSpeechResult>;
-}
-
-interface BrowserSpeechRecognition {
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives?: number;
-  lang: string;
-  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort?: () => void;
-}
-
-type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 function getAudioContextCtor(): (new () => AudioContext) | null {
   if (typeof window === 'undefined') return null;
@@ -227,7 +187,6 @@ export function SpeakingView({
   const [scoreAnimated, setScoreAnimated] = useState(false);
 
   const startMsRef = useRef<number>(Date.now());
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -242,18 +201,11 @@ export function SpeakingView({
   const streamerRef = useRef<LocalAsrStreamer | null>(null);
   const scriptNodeRef = useRef<ScriptProcessorNode | null>(null);
   const silentGainRef = useRef<GainNode | null>(null);
-  const webSpeechCapturedRef = useRef(false);
   const localTranscriptRef = useRef('');
   const isMountedRef = useRef(true);
   const isReadingRef = useRef(false);
   const sessionSeqRef = useRef(0);
   const committedTranscriptRef = useRef('');
-  const latestSessionTranscriptRef = useRef('');
-  const committedAltsRef = useRef<string[]>([]);
-  const latestSessionAltsRef = useRef<string[]>([]);
-  const confidenceSamplesRef = useRef<number[]>([]);
-  const fatalRecognitionErrorRef = useRef(false);
-  const recognitionRestartCountRef = useRef(0);
   const keystrokesRef = useRef(0);
   const burstInsertionsRef = useRef(0);
   const blockedPasteRef = useRef(0);
@@ -422,17 +374,6 @@ export function SpeakingView({
   const cleanupCaptureResources = useCallback(() => {
     isReadingRef.current = false;
     stopAudioMeter();
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {
-        // Ignore stop errors if recognition already ended.
-      }
-      recognitionRef.current = null;
-    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
@@ -504,18 +445,11 @@ export function SpeakingView({
       audioUrlRef.current = null;
     }
     committedTranscriptRef.current = '';
-    latestSessionTranscriptRef.current = '';
-    committedAltsRef.current = [];
-    latestSessionAltsRef.current = [];
-    confidenceSamplesRef.current = [];
     hasHeardVoiceRef.current = false;
     silenceStartRef.current = null;
     pauseCountRef.current = 0;
     longestPauseRef.current = 0;
-    webSpeechCapturedRef.current = false;
     localTranscriptRef.current = '';
-    fatalRecognitionErrorRef.current = false;
-    recognitionRestartCountRef.current = 0;
     keystrokesRef.current = 0;
     burstInsertionsRef.current = 0;
     blockedPasteRef.current = 0;
@@ -579,16 +513,12 @@ export function SpeakingView({
       source.connect(analyser);
       audioCtxRef.current = ctx;
 
-      // Capture raw mono PCM samples via serialized segment streamer for real-time local Moonshine ASR.
+      // Capture raw mono PCM samples via serialized segment streamer for real-time local TinyASR.
       if (typeof ctx.createScriptProcessor === 'function' && isLocalAsrAvailable()) {
         try {
           const streamer = createLocalAsrStreamer({
             onUpdate: (update) => {
-              if (
-                !isMountedRef.current ||
-                sessionSeqRef.current !== sessionSeq ||
-                webSpeechCapturedRef.current
-              ) {
+              if (!isMountedRef.current || sessionSeqRef.current !== sessionSeq) {
                 return;
               }
               const clean = update.transcript.trim();
@@ -694,134 +624,6 @@ export function SpeakingView({
     }
   };
 
-  const attachSpeechRecognition = (
-    RecognitionCtor: SpeechRecognitionCtor,
-    sessionSeq: number,
-  ): boolean => {
-    try {
-      const rec = new RecognitionCtor();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.maxAlternatives = 3;
-      rec.lang = speechLang;
-      rec.onresult = (event) => {
-        if (!isMountedRef.current || sessionSeqRef.current !== sessionSeq) return;
-        const primaryParts: string[] = [];
-        const alt1Parts: string[] = [];
-        const alt2Parts: string[] = [];
-        const confs: number[] = [];
-
-        for (let i = 0; i < event.results.length; i++) {
-          const result = event.results[i];
-          const primaryAlt = result?.[0];
-          const chunk = primaryAlt?.transcript?.trim();
-          if (chunk) primaryParts.push(chunk);
-          if (typeof primaryAlt?.confidence === 'number' && primaryAlt.confidence > 0 && result?.isFinal) {
-            confs.push(primaryAlt.confidence);
-          }
-          const a1 = result?.[1]?.transcript?.trim();
-          const a2 = result?.[2]?.transcript?.trim();
-          if (a1) alt1Parts.push(a1);
-          else if (chunk) alt1Parts.push(chunk);
-          if (a2) alt2Parts.push(a2);
-          else if (a1) alt2Parts.push(a1);
-          else if (chunk) alt2Parts.push(chunk);
-        }
-
-        const sessionText = primaryParts.join(' ');
-        if (sessionText) {
-          webSpeechCapturedRef.current = true;
-          if (streamerRef.current) {
-            streamerRef.current.abort();
-            streamerRef.current = null;
-          }
-        }
-        latestSessionTranscriptRef.current = sessionText;
-        const combined = mergeTranscriptOverlap(committedTranscriptRef.current, sessionText);
-        setTranscript(combined);
-
-        const nextSessionAlts = [alt1Parts.join(' '), alt2Parts.join(' ')].filter(Boolean);
-        latestSessionAltsRef.current = nextSessionAlts;
-        const combinedAlts = Array.from(
-          new Set(
-            [...committedAltsRef.current, ...nextSessionAlts].filter(
-              (s) => s && s !== sessionText,
-            ),
-          ),
-        );
-        setAltTranscripts(combinedAlts);
-
-        if (confs.length > 0) {
-          confidenceSamplesRef.current = confs;
-          const avg = confs.reduce((sum, v) => sum + v, 0) / confs.length;
-          setRecognitionConfidence(Number(avg.toFixed(3)));
-        }
-      };
-      rec.onerror = (err) => {
-        if (!isMountedRef.current || sessionSeqRef.current !== sessionSeq) return;
-        const code = err?.error || 'unavailable';
-        const isFatal =
-          code === 'not-allowed' ||
-          code === 'service-not-allowed' ||
-          code === 'audio-capture' ||
-          code === 'network';
-        if (isFatal) {
-          fatalRecognitionErrorRef.current = true;
-          const hasCapturedText =
-            committedTranscriptRef.current.trim().length > 0 ||
-            latestSessionTranscriptRef.current.trim().length > 0;
-          if (!hasCapturedText) {
-            setRecognitionUsed(false);
-          }
-          try {
-            rec.onend = null;
-            rec.stop();
-          } catch {
-            // Ignore stop errors on failed recognition instance.
-          }
-          recognitionRef.current = null;
-        }
-        setSpeechNotice(
-          code === 'network'
-            ? isLocalAsrAvailable()
-              ? isLocalAsrReady()
-                ? 'Live local Moonshine highlighting is active.'
-                : 'Loading local Moonshine voice model for live highlighting...'
-              : 'Live speech-to-text is blocked in this browser ("network"). Official Google Chrome or Microsoft Edge with internet access is needed for live transcription. Your voice recording, waveform, and pause timer are still running, and you can type what you read after stopping to score it.'
-            : `Speech recognition reported "${code}". Your read-aloud timer is still running so you can finish your practice.`,
-        );
-      };
-      rec.onend = () => {
-        recognitionRef.current = null;
-        if (!isMountedRef.current || sessionSeqRef.current !== sessionSeq) return;
-        if (latestSessionTranscriptRef.current) {
-          committedTranscriptRef.current = mergeTranscriptOverlap(
-            committedTranscriptRef.current,
-            latestSessionTranscriptRef.current,
-          );
-          latestSessionTranscriptRef.current = '';
-        }
-        if (latestSessionAltsRef.current.length > 0) {
-          committedAltsRef.current = [...committedAltsRef.current, ...latestSessionAltsRef.current].slice(-6);
-          latestSessionAltsRef.current = [];
-        }
-        if (
-          isReadingRef.current &&
-          !fatalRecognitionErrorRef.current &&
-          recognitionRestartCountRef.current < 8
-        ) {
-          recognitionRestartCountRef.current += 1;
-          attachSpeechRecognition(RecognitionCtor, sessionSeq);
-        }
-      };
-      rec.start();
-      recognitionRef.current = rec;
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   const handleStartReading = async () => {
     if (!selectedParagraph) return;
     playSound('start');
@@ -835,21 +637,18 @@ export function SpeakingView({
     setElapsedMs(0);
     setIsReading(true);
 
-    const RecognitionCtor = getSpeechRecognitionCtor();
-    if (RecognitionCtor) {
-      const started = attachSpeechRecognition(RecognitionCtor, activeSeq);
-      if (started) {
-        setRecognitionUsed(true);
-      } else {
-        setRecognitionUsed(false);
-        setSpeechNotice(
-          'Live speech recognition could not start in this browser. Your timer is active so you can read aloud and finish below.',
-        );
-      }
+    if (isLocalAsrAvailable()) {
+      preloadLocalAsr();
+      setRecognitionUsed(isLocalAsrReady());
+      setSpeechNotice(
+        isLocalAsrReady()
+          ? 'Live on-device TinyASR transcription is active.'
+          : 'Loading TelegramMessenger/TinyASR voice model on-device...',
+      );
     } else {
       setRecognitionUsed(false);
       setSpeechNotice(
-        'Live speech recognition is not supported in this browser. Read the paragraph out loud while the timer runs, then click Stop & Review.',
+        'On-device TinyASR is not supported in this browser. Read the paragraph out loud while the timer runs, then click Stop & Review.',
       );
     }
 
@@ -887,13 +686,9 @@ export function SpeakingView({
             audioUrlRef.current = nextUrl;
             setAudioUrl(nextUrl);
 
-            const hasWebSpeechText =
-              webSpeechCapturedRef.current ||
-              committedTranscriptRef.current.trim().length > 0 ||
-              latestSessionTranscriptRef.current.trim().length > 0;
             const activeStreamer = streamerRef.current;
             streamerRef.current = null;
-            if (hasWebSpeechText || !isLocalAsrAvailable()) {
+            if (!isLocalAsrAvailable()) {
               activeStreamer?.abort();
             } else {
               const job =
@@ -905,7 +700,7 @@ export function SpeakingView({
                     })();
               setIsTranscribingLocal(true);
               if (!localTranscriptRef.current) {
-                setSpeechNotice('Finalizing local transcript with Moonshine...');
+                setSpeechNotice('Finalizing local transcript with TinyASR...');
               }
               void job
                 .then((text) => {
@@ -927,7 +722,7 @@ export function SpeakingView({
                   if (isLocalAsrCancelledError(err)) return;
                   if (!localTranscriptRef.current) {
                     const msg = err instanceof Error ? err.message : 'Local transcription failed.';
-                    setSpeechNotice(`Offline transcription failed (${msg}). You can type what you read below to score it.`);
+                    setSpeechNotice(`Offline TinyASR transcription failed (${msg}). You can type what you read below to score it.`);
                   }
                 })
                 .finally(() => {

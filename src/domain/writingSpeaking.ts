@@ -992,9 +992,9 @@ export interface SpeakingWordIssue {
 }
 
 export interface SpeakingEvaluationOptions {
-  /** Additional SpeechRecognition hypotheses (from maxAlternatives > 1) used to rescue misheard words. */
+  /** Additional TinyASR hypotheses (when available) used to rescue misheard words. */
   alternativeTranscripts?: string[];
-  /** Real average confidence (0..1) reported by SpeechRecognition results when available. */
+  /** Real average confidence (0..1) reported by the ASR engine when available. */
   recognitionConfidence?: number | null;
   /** Real silence hesitation pauses (>1.2s) detected from microphone volume envelope. */
   pauseCount?: number;
@@ -1267,7 +1267,7 @@ function classifyPace(wpm: number | null): 'slow' | 'ideal' | 'fast' | 'none' {
 /**
  * Evaluates spoken transcript against target paragraph using order-preserving LCS
  * with spoken/written number normalization so "7" matches "seven", optional
- * SpeechRecognition alternative rescue, phonetic near-match detection ("almost"),
+ * TinyASR alternative rescue, phonetic near-match detection ("almost"),
  * filler/stutter analysis, and multi-axis pronunciation/fluency scoring.
  */
 export function evaluateSpeakingReadAloud(
@@ -1365,7 +1365,7 @@ export function evaluateSpeakingReadAloud(
     }
   }
 
-  // Optional SpeechRecognition alternative rescue for unmatched canonical tokens
+  // Optional ASR alternative rescue for unmatched canonical tokens
   // (only rescues tokens that appear more times in an alternative hypothesis than already matched).
   if (options?.alternativeTranscripts && options.alternativeTranscripts.length > 0) {
     const matchedFreq = new Map<string, number>();

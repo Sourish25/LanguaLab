@@ -10,6 +10,7 @@ import {
   type PhoneticsQuizFocus,
   type PhoneticsQuizItem,
 } from '../data/phoneticsStudio';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon } from './Icons';
@@ -19,26 +20,6 @@ export interface LearnPhoneticsStudioProps {
 }
 
 type StudioTab = 'lookup' | 'sounds' | 'quiz';
-
-interface SpeechRecLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 function speakWord(text: string, lang: 'en-GB' | 'en-US', rate: number): void {
   try {
@@ -73,7 +54,7 @@ export function LearnPhoneticsStudio({ onClose }: LearnPhoneticsStudioProps) {
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [durationMs, setDurationMs] = useState(0);
   const startRef = useRef<number>(Date.now());
-  const recRef = useRef<SpeechRecLike | null>(null);
+  const micRef = useRef<TinyAsrMicSession | null>(null);
 
   // IPA Sound Lab state
   const [soundGroup, setSoundGroup] = useState<'all' | IpaGroup>('all');
@@ -92,11 +73,8 @@ export function LearnPhoneticsStudio({ onClose }: LearnPhoneticsStudioProps) {
 
   useEffect(() => {
     return () => {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+      micRef.current?.abort();
+      micRef.current = null;
       try {
         window.speechSynthesis?.cancel();
       } catch {
@@ -181,52 +159,49 @@ export function LearnPhoneticsStudio({ onClose }: LearnPhoneticsStudioProps) {
 
   const handleToggleSpeak = () => {
     if (isListening) {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setDurationMs(Math.max(800, Date.now() - startRef.current));
+      const active = micRef.current;
+      micRef.current = null;
       setIsListening(false);
+      setDurationMs(Math.max(800, Date.now() - startRef.current));
+      if (active) {
+        void active.stop().then((finalText) => {
+          if (finalText.trim()) setSpokenText(finalText.trim());
+        });
+      }
       return;
     }
 
     setMicNotice(null);
-    const Ctor = getSpeechCtor();
-    if (!Ctor) {
+    if (!isTinyAsrMicSupported()) {
       setMicNotice(
-        'Live speech recognition is unavailable in this browser. Type what you spoke below to evaluate it (UK and US accepted).',
+        'TinyASR microphone capture is unavailable in this browser. Type what you spoke below to evaluate it (UK and US accepted).',
       );
       return;
     }
 
-    try {
-      const rec = new Ctor();
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.lang = 'en-US';
-      startRef.current = Date.now();
-      rec.onresult = (ev) => {
-        let out = '';
-        for (let i = 0; i < ev.results.length; i += 1) {
-          out += `${ev.results[i]?.[0]?.transcript ?? ''} `;
-        }
-        setSpokenText(out.trim());
-        setDurationMs(Math.max(800, Date.now() - startRef.current));
-      };
-      rec.onerror = () => {
+    startRef.current = Date.now();
+    setIsListening(true);
+    playSound('start');
+    void startTinyAsrMic({
+      pauseCommitMs: 420,
+      previewIntervalMs: 450,
+      onTranscript: (text, meta) => {
+        setSpokenText(text);
+        setDurationMs(Math.max(800, meta.elapsedMs));
+      },
+      onError: (_code, message) => {
         setIsListening(false);
-        setMicNotice('Microphone input could not be captured. Try again or type your spoken attempt below.');
-      };
-      rec.onend = () => setIsListening(false);
-      rec.start();
-      recRef.current = rec;
-      setIsListening(true);
-      playSound('start');
-    } catch {
-      setIsListening(false);
-      setMicNotice('Could not start speech recognition. Try again or type your attempt below.');
-    }
+        micRef.current = null;
+        setMicNotice(`${message} You can also type your spoken attempt below.`);
+      },
+    })
+      .then((session) => {
+        micRef.current = session;
+      })
+      .catch(() => {
+        setIsListening(false);
+        micRef.current = null;
+      });
   };
 
   const handleCheckQuiz = () => {

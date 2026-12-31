@@ -16,6 +16,7 @@ import {
 } from '../domain/accessIds';
 import { computeAllSkillCards, computeSkillLevels } from '../domain/levels';
 import { isSoundEnabled, playSound } from '../domain/soundFx';
+import * as localAsr from '../domain/localAsr';
 
 async function signInWithId(
   user: ReturnType<typeof userEvent.setup>,
@@ -442,26 +443,81 @@ describe('Unified 6-Skill Architecture, Anti-AI Hardening & Sound FX', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
     expect(screen.getByRole('heading', { level: 1, name: /Skill Lab/i })).toBeInTheDocument();
 
-    // Captured SpeechRecognition transcript stays read-only after Stop & Review
-    class LockedSpeechRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = 'en-US';
-      onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null = null;
-      onerror = null;
-      onend = null;
-      start() {
-        this.onresult?.({ results: [{ 0: { transcript: 'Consistent sleep schedules' } }] });
+    // Captured TinyASR transcript stays read-only after Stop & Review
+    let emitStreamUpdate: ((u: localAsr.LocalAsrStreamUpdate) => void) | null = null;
+    vi.spyOn(localAsr, 'isLocalAsrAvailable').mockReturnValue(true);
+    vi.spyOn(localAsr, 'isLocalAsrReady').mockReturnValue(true);
+    vi.spyOn(localAsr, 'preloadLocalAsr').mockImplementation(() => undefined);
+    vi.spyOn(localAsr, 'createLocalAsrStreamer').mockImplementation((opts) => {
+      emitStreamUpdate = opts?.onUpdate ?? null;
+      return {
+        sessionId: 1,
+        pushAudio: () => undefined,
+        hasSpeech: () => true,
+        getTranscript: () => 'Consistent sleep schedules',
+        flush: async () => 'Consistent sleep schedules',
+        abort: () => undefined,
+      };
+    });
+    class MockAudioContext {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
       }
-      stop() {}
+      createAnalyser() {
+        return {
+          fftSize: 128,
+          smoothingTimeConstant: 0.72,
+          frequencyBinCount: 64,
+          getByteFrequencyData: vi.fn(),
+          getByteTimeDomainData: vi.fn(),
+        };
+      }
+      createScriptProcessor() {
+        return { onaudioprocess: null, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createGain() {
+        return { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close() {
+        return Promise.resolve();
+      }
     }
-    vi.stubGlobal('SpeechRecognition', LockedSpeechRecognition);
+    class MockMediaRecorder {
+      mimeType = 'audio/webm';
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.onstop?.(); }
+    }
+    vi.stubGlobal('AudioContext', MockAudioContext);
+    vi.stubGlobal('MediaRecorder', MockMediaRecorder);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })),
+      },
+    });
 
     await user.click(screen.getByRole('button', { name: /Open Speaking/i }));
     await user.click(screen.getByRole('button', { name: /^Practice Speaking$/i }));
     await user.click(screen.getByRole('button', { name: /Start Reading Aloud/i }));
+    act(() => {
+      emitStreamUpdate?.({
+        transcript: 'Consistent sleep schedules',
+        committedTranscript: 'Consistent sleep schedules',
+        liveTailTranscript: '',
+        isCommitting: false,
+        isBusy: false,
+        committedSegmentCount: 1,
+        pendingAudioMs: 0,
+      });
+    });
     await user.click(screen.getByRole('button', { name: /Stop & Review/i }));
     expect(screen.getByLabelText(/Captured Spoken Transcript/i)).toHaveAttribute('readonly');
+    vi.restoreAllMocks();
 
     // Split-window blur during active Speaking task logs focus loss without document.hidden
     act(() => {

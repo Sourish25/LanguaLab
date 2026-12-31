@@ -7,31 +7,12 @@ import {
 } from '../domain/practicedWords';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon } from './Icons';
 import { SyllableDisplay } from './SyllableDisplay';
 
 export interface PronunciationCoachPanelProps {
   onClose: () => void;
-}
-
-interface SpeechRecLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
 function findUnpracticedIndex(
@@ -62,7 +43,7 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
   const [notice, setNotice] = useState<string | null>(null);
   const [durationMs, setDurationMs] = useState(0);
   const startRef = useRef<number>(Date.now());
-  const recRef = useRef<SpeechRecLike | null>(null);
+  const micRef = useRef<TinyAsrMicSession | null>(null);
 
   const entry = WORD_OF_THE_DAY_BANK[index % WORD_OF_THE_DAY_BANK.length];
   const targetPhrase = `${entry.word}. ${entry.example}`;
@@ -73,11 +54,8 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
 
   useEffect(() => {
     return () => {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
+      micRef.current?.abort();
+      micRef.current = null;
       try {
         window.speechSynthesis?.cancel();
       } catch {
@@ -121,52 +99,47 @@ export function PronunciationCoachPanel({ onClose }: PronunciationCoachPanelProp
 
   const handleToggleSpeak = () => {
     if (isListening) {
-      try {
-        recRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setDurationMs(Math.max(800, Date.now() - startRef.current));
+      const active = micRef.current;
+      micRef.current = null;
       setIsListening(false);
+      setDurationMs(Math.max(800, Date.now() - startRef.current));
+      if (active) {
+        void active.stop().then((finalText) => {
+          if (finalText.trim()) setSpokenText(finalText.trim());
+        });
+      }
       return;
     }
 
     setNotice(null);
-    const Ctor = getSpeechCtor();
-    if (!Ctor) {
-      setNotice('Live speech recognition is unavailable in this browser. Type what you spoke below to judge it with the speaking engine.');
+    if (!isTinyAsrMicSupported()) {
+      setNotice('TinyASR microphone capture is unavailable in this browser. Type what you spoke below to judge it with the speaking engine.');
       return;
     }
 
-    try {
-      const rec = new Ctor();
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.lang = accent;
-      startRef.current = Date.now();
-      rec.onresult = (event) => {
-        let out = '';
-        for (let i = 0; i < event.results.length; i += 1) {
-          out += `${event.results[i]?.[0]?.transcript ?? ''} `;
-        }
-        setSpokenText(out.trim());
-        setDurationMs(Math.max(800, Date.now() - startRef.current));
-      };
-      rec.onerror = () => {
+    startRef.current = Date.now();
+    setIsListening(true);
+    playSound('start');
+    void startTinyAsrMic({
+      pauseCommitMs: 420,
+      previewIntervalMs: 450,
+      onTranscript: (text, meta) => {
+        setSpokenText(text);
+        setDurationMs(Math.max(800, meta.elapsedMs));
+      },
+      onError: (_code, message) => {
         setIsListening(false);
-        setNotice('Microphone input could not be captured. You can try again or type your spoken attempt below.');
-      };
-      rec.onend = () => {
+        micRef.current = null;
+        setNotice(`${message} You can also type your spoken attempt below.`);
+      },
+    })
+      .then((session) => {
+        micRef.current = session;
+      })
+      .catch(() => {
         setIsListening(false);
-      };
-      rec.start();
-      recRef.current = rec;
-      setIsListening(true);
-      playSound('start');
-    } catch {
-      setIsListening(false);
-      setNotice('Could not start speech recognition. Try again or type what you spoke below.');
-    }
+        micRef.current = null;
+      });
   };
 
   const switchWord = (nextIdx: number, direction: 1 | -1 = 1) => {

@@ -37,29 +37,10 @@ import {
   type DictationProgressState,
   type DictationSpeed,
 } from '../domain/listeningDictation';
+import { isTinyAsrMicSupported, startTinyAsrMic, type TinyAsrMicSession } from '../domain/tinyAsrMic';
 import { playSound } from '../domain/soundFx';
 import { evaluateSpeakingReadAloud } from '../domain/writingSpeaking';
 import { ArrowLeftIcon, SoundOnIcon, SpeakingIcon } from './Icons';
-
-interface SpeechRecLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { resultIndex?: number; results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-  onerror: ((e: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechCtor(): (new () => SpeechRecLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecLike;
-    webkitSpeechRecognition?: new () => SpeechRecLike;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
 
 const ACCENT_OPTIONS: readonly { code: DictationAccent; short: string; label: string }[] = [
   { code: 'en-US', short: 'US', label: 'US English' },
@@ -159,7 +140,7 @@ export function ListeningDictationStudio({
   const [isMicListening, setIsMicListening] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
-  const recRef = useRef<SpeechRecLike | null>(null);
+  const micRef = useRef<TinyAsrMicSession | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const shadowStartRef = useRef<number>(Date.now());
   const playbackRunIdRef = useRef(0);
@@ -334,12 +315,13 @@ export function ListeningDictationStudio({
   }, [clearTimers]);
 
   const stopMic = useCallback(() => {
-    try {
-      recRef.current?.stop();
-    } catch {
-      // Ignore mic stop errors.
+    const active = micRef.current;
+    micRef.current = null;
+    if (active) {
+      void active.stop().then((finalText) => {
+        if (finalText.trim()) setShadowTranscript(finalText.trim());
+      });
     }
-    recRef.current = null;
     setIsMicListening(false);
   }, []);
 
@@ -719,49 +701,40 @@ export function ListeningDictationStudio({
     playSound('click');
   };
 
-  // Handlers: Full Shadow Read
+  // Handlers: Full Shadow Read (TinyASR on-device)
   const handleToggleShadowMic = () => {
     if (isMicListening) {
       stopMic();
       return;
     }
-    const SpeechCtor = getSpeechCtor();
-    if (!SpeechCtor) {
+    if (!isTinyAsrMicSupported()) {
       setSpeechNotice(
-        'Live microphone recognition is unavailable in this browser. Type what you heard below and click Score Echo.',
+        'TinyASR microphone capture is unavailable in this browser. Type what you heard below and click Score Echo.',
       );
       return;
     }
-    try {
-      stopMic();
-      const rec = new SpeechCtor();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang = prefs.accent;
-      shadowStartRef.current = Date.now();
-      rec.onresult = (event) => {
-        let combined = '';
-        for (let i = 0; i < event.results.length; i += 1) {
-          combined += ` ${event.results[i]?.[0]?.transcript ?? ''}`;
-        }
-        setShadowTranscript(combined.trim());
-      };
-      rec.onerror = () => {
+    stopMic();
+    shadowStartRef.current = Date.now();
+    setIsMicListening(true);
+    setSpeechNotice(null);
+    playSound('start');
+    void startTinyAsrMic({
+      onTranscript: (text) => {
+        setShadowTranscript(text);
+      },
+      onError: (_code, message) => {
         setIsMicListening(false);
-        setSpeechNotice('Microphone blocked or unavailable. You can type your response below.');
-      };
-      rec.onend = () => {
+        micRef.current = null;
+        setSpeechNotice(`${message} You can type your response below.`);
+      },
+    })
+      .then((session) => {
+        micRef.current = session;
+      })
+      .catch(() => {
         setIsMicListening(false);
-      };
-      rec.start();
-      recRef.current = rec;
-      setIsMicListening(true);
-      setSpeechNotice(null);
-      playSound('start');
-    } catch {
-      setIsMicListening(false);
-      setSpeechNotice('Could not start microphone. Type what you heard below instead.');
-    }
+        micRef.current = null;
+      });
   };
 
   const shadowEval = useMemo(() => {
