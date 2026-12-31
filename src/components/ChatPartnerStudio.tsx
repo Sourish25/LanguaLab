@@ -203,6 +203,12 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     }
     return null;
   }, [messages]);
+  const latestUserId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') return messages[i].id;
+    }
+    return null;
+  }, [messages]);
   const adaptSuggestion = useMemo(
     () =>
       dismissedAdaptCount === userMessages.length
@@ -425,6 +431,10 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           viaVoice,
           durationMs,
           recognitionConfidence,
+          scenarioId: activeScenarioId,
+          lastPartnerText: memoryRef.current.lastPartnerText,
+          activeTopicId: memoryRef.current.activeTopicId,
+          turnCount: memoryRef.current.turnCount,
         });
         if (!mountedRef.current || sessionTokenRef.current !== activeToken) return;
 
@@ -446,6 +456,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           level: activeLevel,
           userText: clean,
           memory: memoryRef.current,
+          contextStatus: feedback.contextCheck.status,
         });
         memoryRef.current = turn.nextMemory;
         setMemory(turn.nextMemory);
@@ -1347,28 +1358,46 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
             const fb = msg.feedback;
             const isOverviewOpen = openOverviewIds.has(msg.id);
+            const hasContextIssue = Boolean(fb && fb.contextCheck.status !== 'on-topic');
             const totalTipCount = fb
-              ? fb.corrections.length + fb.minorTips.length + (fb.vocabUpgrade ? 1 : 0)
+              ? fb.corrections.length +
+                fb.minorTips.length +
+                (fb.vocabUpgrade ? 1 : 0) +
+                (hasContextIssue ? 1 : 0)
               : 0;
+            const isTurnClean = Boolean(fb && fb.corrections.length === 0 && !hasContextIssue);
             const statusTextForTurn = fb
-              ? fb.corrections.length === 0
-                ? fb.minorTips.length > 0
-                  ? `Clean · ${fb.minorTips.length} polish`
-                  : 'Clean'
-                : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'} · ${fb.grammarScore}%`
+              ? hasContextIssue
+                ? `${fb.contextCheck.label} · ${fb.grammarScore}%`
+                : fb.corrections.length === 0
+                  ? fb.minorTips.length > 0
+                    ? `Clean · ${fb.minorTips.length} polish`
+                    : 'Clean'
+                  : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'} · ${fb.grammarScore}%`
               : '';
             const overviewPanelId = `chatp-overview-${msg.id}`;
             const turnWordCount = msg.text.trim().split(/\s+/).filter(Boolean).length;
 
             return (
-              <div key={msg.id} className="chatp-msg-wrap is-user">
+              <div
+                key={msg.id}
+                className={`chatp-msg-wrap is-user${isOverviewOpen ? ' has-overview-open' : ''}`}
+              >
                 <div className="chatp-bubble is-user">{msg.text}</div>
+                {fb && hasContextIssue && !isOverviewOpen && fb.contextCheck.issue && (
+                  <div
+                    className="chatp-context-alert"
+                    role={msg.id === latestUserId ? 'status' : undefined}
+                  >
+                    <strong>{fb.contextCheck.label}:</strong> {fb.contextCheck.issue}
+                  </div>
+                )}
                 <div className="chatp-msg-meta">
                   <span>{msg.viaVoice ? 'Voice' : 'Typed'} · {msg.timestamp}</span>
                   {fb && (
                     <>
                       <span
-                        className={`status-tag ${fb.corrections.length === 0 ? 'status-tag-passed' : 'status-tag-blocked'}`}
+                        className={`status-tag ${isTurnClean ? 'status-tag-passed' : 'status-tag-blocked'}`}
                       >
                         {statusTextForTurn}
                       </span>
@@ -1425,13 +1454,21 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                     <div className="chatp-overview-stats">
                       <div className="chatp-overview-stat">
                         <strong>
-                          {fb.corrections.length === 0
-                            ? fb.minorTips.length > 0
-                              ? 'Clean (polish)'
-                              : 'Clean'
-                            : 'Worth a Tweak'}
+                          {hasContextIssue
+                            ? fb.contextCheck.label
+                            : fb.corrections.length === 0
+                              ? fb.minorTips.length > 0
+                                ? 'Clean (polish)'
+                                : 'Clean'
+                              : 'Worth a Tweak'}
                         </strong>
                         <span>Status</span>
+                      </div>
+                      <div className="chatp-overview-stat">
+                        <strong>
+                          {fb.contextCheck.status === 'on-topic' ? 'Pass' : 'Review'}
+                        </strong>
+                        <span>Context</span>
                       </div>
                       <div className="chatp-overview-stat">
                         <strong>{fb.grammarScore}%</strong>
@@ -1456,6 +1493,50 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                         </div>
                       )}
                     </div>
+
+                    {hasContextIssue && fb.contextCheck.issue && (
+                      <div className="chatp-coach-fix">
+                        <div>
+                          <span className="status-tag status-tag-blocked" style={{ marginRight: '6px' }}>
+                            Context
+                          </span>
+                          <strong>{fb.contextCheck.label}:</strong> {fb.contextCheck.issue}
+                        </div>
+                        {fb.contextCheck.tip && (
+                          <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                            {fb.contextCheck.tip}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {fb.spokenPunctuation && (
+                      <div className="chatp-autopunct-box">
+                        <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span className="chatp-polish-label is-lime">
+                            Auto-Punctuated Speech ({fb.spokenPunctuation.score}%)
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-label="Play auto-punctuated speech"
+                            onClick={() => speakUtterance(fb.spokenPunctuation!.autoPunctuated, { rateOverride: 0.9 })}
+                          >
+                            <SoundOnIcon size={13} />
+                            <span>Listen</span>
+                          </button>
+                        </div>
+                        <strong>{fb.spokenPunctuation.autoPunctuated}</strong>
+                        <span className="muted-copy" style={{ fontSize: '0.75rem' }}>
+                          {fb.spokenPunctuation.summary}
+                        </span>
+                        {fb.spokenPunctuation.notes.length > 0 && (
+                          <span className="muted-copy" style={{ fontSize: '0.72rem' }}>
+                            {fb.spokenPunctuation.notes.join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {fb.corrections.length > 0 && (
                       <>
@@ -1541,7 +1622,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                     )}
 
                     {fb.polishedText &&
+                      !hasContextIssue &&
                       fb.polishedText !== msg.text.trim() &&
+                      fb.polishedText !== fb.spokenPunctuation?.autoPunctuated &&
                       (fb.corrections.length === 0 || fb.polishedText !== fb.correctedText) && (
                       <div className="chatp-polished-box">
                         <div className="row-between" style={{ gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1562,7 +1645,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                       </div>
                     )}
 
-                    {fb.corrections.length === 0 && fb.minorTips.length === 0 && !fb.coachingNote && (
+                    {!hasContextIssue && fb.corrections.length === 0 && fb.minorTips.length === 0 && !fb.coachingNote && (
                       <div className="chatp-coach-note is-clean">
                         <CheckIcon size={13} />
                         <span>
@@ -1575,7 +1658,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
                     {fb.coachingNote && (() => {
                       const isDeliveryWarning = /Caught \d+ filler|Delivery ran fast|Brief turn/.test(fb.coachingNote);
-                      const showCleanStyle = fb.corrections.length === 0 && !isDeliveryWarning;
+                      const showCleanStyle = !hasContextIssue && fb.corrections.length === 0 && !isDeliveryWarning;
                       return (
                         <div className={`chatp-coach-note${showCleanStyle ? ' is-clean' : ''}`}>
                           {showCleanStyle && <CheckIcon size={13} />}

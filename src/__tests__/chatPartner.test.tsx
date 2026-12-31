@@ -17,6 +17,11 @@ import {
   recordChatTurnToProfile,
   type ChatMessage,
 } from '../domain/chatPartner';
+import {
+  autoPunctuateSpokenText,
+  detectTextSpeakIssues,
+  evaluateContextRelevance,
+} from '../domain/chatGuardrails';
 import { SKILL_SECTIONS } from '../domain/skillSections';
 
 const BANNED_CRINGE_RE =
@@ -293,6 +298,8 @@ describe('Chat Partner grammar & scoring accuracy (Judge 2 regression suite)', (
         corrections: [],
         minorTips: [],
         polishedText: 'ok',
+        contextCheck: { status: 'on-topic', score: 100, label: 'On-Topic', issue: null, tip: null },
+        spokenPunctuation: null,
         pronunciation: {
           score: null,
           confidenceLabel: 'Typed',
@@ -387,6 +394,105 @@ describe('Chat Partner grammar & scoring accuracy (Judge 2 regression suite)', (
 
     const amAbbr = await analyzeChatTurn('I study at 7 a.m. every day.', 'Independent', { viaVoice: false });
     expect(amAbbr.minorTips).toHaveLength(0);
+  });
+
+  it('blocks text-speak ("u", "ur", "pls", "thx"), flags rude/gibberish/off-topic inputs, and auto-punctuates speech', async () => {
+    // Exact screenshot regression: "u are stupid" in Job Interview
+    const ss = await analyzeChatTurn('u are stupid', 'Independent', {
+      viaVoice: false,
+      scenarioId: 'job-interview',
+      lastPartnerText: 'Tell me about a project where you made a contribution.',
+    });
+    expect(ss.corrections.some((c) => c.original.toLowerCase() === 'u' && /you/i.test(c.suggestion))).toBe(true);
+    expect(ss.contextCheck.status).toBe('inappropriate');
+    expect(ss.grammarScore).toBeLessThanOrEqual(20);
+    expect(ss.polishedText).not.toMatch(/\bU\s+are\b/);
+
+    const iMem = createInitialConversationMemory('Tell me about a project.', 'Independent', 'job-interview');
+    const rudeReply = buildPartnerTurn({
+      scenarioId: 'job-interview',
+      level: 'Independent',
+      userText: 'u are stupid',
+      memory: iMem,
+      contextStatus: ss.contextCheck.status,
+    });
+    expect(rudeReply.text).toMatch(/respectful|polite/i);
+    expect(rudeReply.text).not.toMatch(/conventional candidate/i);
+
+    // Random grammatically-perfect off-topic sentences must NOT be Clean
+    const offInterview = await analyzeChatTurn('I ate tasty mango pizza at the mall.', 'Independent', {
+      scenarioId: 'job-interview',
+      lastPartnerText: 'Walk me through a challenge you handled at work.',
+    });
+    expect(offInterview.contextCheck.status).toBe('off-topic');
+    expect(offInterview.grammarScore).toBeLessThanOrEqual(45);
+
+    const offClinic = await analyzeChatTurn('The cricket final was thrilling last night.', 'Independent', {
+      scenarioId: 'clinic-support',
+      lastPartnerText: 'When did your fever start?',
+    });
+    expect(offClinic.contextCheck.status).toBe('off-topic');
+
+    const absurd = evaluateContextRelevance({
+      text: 'I saw purple elephants dancing on the table.',
+      scenarioId: 'everyday-chat',
+    });
+    expect(absurd.status).toBe('off-topic');
+
+    expect(evaluateContextRelevance({ text: 'asdfgh qwert', scenarioId: 'everyday-chat' }).status).toBe('gibberish');
+    expect(evaluateContextRelevance({ text: '123456', scenarioId: 'everyday-chat' }).status).toBe('gibberish');
+
+    // Text-speak shorthand flagged while legitimate single-letter labels pass
+    const shorthand = detectTextSpeakIssues('thx pls msg me tmrw abt ur convo rn', 'everyday-chat');
+    expect(shorthand.length).toBeGreaterThanOrEqual(6);
+    expect(detectTextSpeakIssues('Plan B is better than Section C.', 'academic-seminar')).toHaveLength(0);
+
+    // Auto-punctuation for voice submissions
+    const voiceAuto = autoPunctuateSpokenText(
+      'yeah i think phones distract students however sometimes i need them for notes what do you think',
+    );
+    expect(voiceAuto.autoPunctuated).toContain('Yeah, I think phones distract students.');
+    expect(voiceAuto.autoPunctuated).toContain('However,');
+    expect(voiceAuto.autoPunctuated.endsWith('?')).toBe(true);
+    expect(voiceAuto.notes.length).toBeGreaterThan(0);
+
+    // Summary must NOT put inappropriate turns inside Before vs After Polish
+    const summary = computeSessionSummary([
+      {
+        id: 'bad-1',
+        role: 'user',
+        text: 'u are stupid',
+        timestamp: '10:00',
+        feedback: ss,
+      },
+    ]);
+    expect(summary.beforeAfterPairs).toHaveLength(0);
+
+    // Zero false rejections on legitimate student turns across scenarios:
+    expect(evaluateContextRelevance({ text: 'My name is Rohit', scenarioId: 'job-interview', turnCount: 0 }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'I took responsibility for communication', scenarioId: 'job-interview', turnCount: 1 }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'Thank you, I am all set.', scenarioId: 'travel-airport', turnCount: 2 }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'Climate change is getting worse', scenarioId: 'academic-seminar', turnCount: 1 }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'Pretty good so far', scenarioId: 'everyday-chat', turnCount: 1 }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'My friend Maya is crazy about cricket', scenarioId: 'everyday-chat' }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'no no no', scenarioId: 'everyday-chat' }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: '2026', scenarioId: 'everyday-chat' }).status).toBe('on-topic');
+    expect(evaluateContextRelevance({ text: 'lol', scenarioId: 'everyday-chat' }).status).toBe('off-topic');
+
+    // Technical & title tokens NOT mangled as text-speak:
+    expect(detectTextSpeakIssues('I work in R&D using C++ with Dr. R Rao.', 'job-interview')).toHaveLength(0);
+    expect(detectTextSpeakIssues('Around 500 BC, Fr. John moved 50 nm.', 'academic-seminar')).toHaveLength(0);
+
+    // Auto-punctuation must NOT shred mid-clause adverbs, double commas, or label imperatives as questions:
+    expect(autoPunctuateSpokenText('I think that is actually really cool').autoPunctuated).toBe('I think that is actually really cool.');
+    expect(autoPunctuateSpokenText('I like to read books, but I hate math').autoPunctuated).toBe('I like to read books, but I hate math.');
+    expect(autoPunctuateSpokenText('Have a great day').autoPunctuated).toBe('Have a great day.');
+
+    // Repeated off-topic retries must NOT nest quotes!
+    const off1 = buildPartnerTurn({ scenarioId: 'job-interview', level: 'Independent', userText: 'mango pizza', memory: iMem, contextStatus: 'off-topic' });
+    const off2 = buildPartnerTurn({ scenarioId: 'job-interview', level: 'Independent', userText: 'banana curry', memory: off1.nextMemory, contextStatus: 'off-topic' });
+    expect(off2.nextMemory.lastPartnerText).toBe('Tell me about a project.');
+    expect(off2.text.match(/Let us/g)?.length ?? 0).toBeLessThanOrEqual(2);
   });
 
   it('merges mocked LanguageTool results with picky mode disabled', async () => {

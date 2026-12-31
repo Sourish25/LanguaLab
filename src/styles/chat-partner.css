@@ -124,6 +124,32 @@
   align-items: flex-end;
 }
 
+.chatp-msg-wrap.is-user.has-overview-open {
+  width: min(100%, 580px);
+  max-width: 96%;
+}
+
+.chatp-context-alert {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg-card, #141414);
+  border: 1px solid var(--accent-orange, #FF8A1E);
+  font-size: 0.78rem;
+  color: var(--accent-orange-text, #FF8A1E);
+}
+
+.chatp-autopunct-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated, #101010);
+  border-left: 3px solid var(--accent-lime);
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
 .chatp-bubble {
   padding: 12px 14px;
   border-radius: var(--radius-control);
@@ -663,6 +689,8 @@
   border-radius: 6px;
   background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chatp-overview-stat strong {
@@ -720,12 +748,20 @@
 
 :root[data-theme='light'] .chatp-overview-stat,
 :root[data-theme='light'] .chatp-minor-fix,
-:root[data-theme='light'] .chatp-polished-box {
+:root[data-theme='light'] .chatp-polished-box,
+:root[data-theme='light'] .chatp-autopunct-box {
   background: #F4F6F1;
 }
 
+:root[data-theme='light'] .chatp-context-alert {
+  background: #FFF4EB;
+  border-color: #7D2F00;
+  color: #7D2F00;
+}
+
 :root[data-theme='light'] .chatp-minor-fix,
-:root[data-theme='light'] .chatp-polished-box {
+:root[data-theme='light'] .chatp-polished-box,
+:root[data-theme='light'] .chatp-autopunct-box {
   border-color: #36590A;
 }
 
@@ -747,7 +783,8 @@
     padding: 12px;
   }
 
-  .chatp-stats-strip {
+  .chatp-stats-strip,
+  .chatp-overview-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

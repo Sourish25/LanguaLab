@@ -7,6 +7,7 @@ import {
   type ChatProficiencyLevel,
   type ChatScenarioId,
 } from '../data/chatPartnerScenarios';
+import type { ContextRelevanceStatus } from './chatGuardrails';
 import { countWords } from './writingSpeaking';
 
 export type DetectedIntent =
@@ -366,7 +367,7 @@ function answerUserQuestion(
     }
   }
   if (scenarioId === 'job-interview' && memory.scenarioStage >= 3) {
-    if (/\b(wrap up|no question|thank you|thanks|that is all|all good)\b/.test(lower)) {
+    if (/\b(wrap up|no questions?|thank you|thanks|that is all|all good)\b/.test(lower)) {
       return 'Thank you for speaking with me today. You shared thoughtful examples - tap End & Review Session whenever you want your coaching summary.';
     }
     if (/\b(feedback|review|team|collaborat|culture)\b/.test(lower)) {
@@ -402,7 +403,7 @@ function buildScenarioSpecificTurn(
     }
 
     if (stage >= 4 || (stage >= 3 && /\?/.test(lower))) {
-      if (/\b(wrap up|no question|thank you|thanks|that is all|all good|done)\b/.test(lower) && !/\?/.test(lower)) {
+      if (/\b(wrap up|no questions?|thank you|thanks|that is all|all good|done)\b/.test(lower) && !/\?/.test(lower)) {
         return {
           text: 'Thank you for your time today. Tap End & Review Session whenever you are ready to look over your coaching feedback.',
           simpler: 'Thanks for chatting! Tap End & Review Session to see your feedback.',
@@ -658,8 +659,9 @@ export function buildPartnerTurn(params: {
   level: ChatProficiencyLevel;
   userText: string;
   memory: ConversationMemory;
+  contextStatus?: ContextRelevanceStatus;
 }): PartnerTurnOutput {
-  const { scenarioId, level, userText, memory } = params;
+  const { scenarioId, level, userText, memory, contextStatus } = params;
   const trimmed = sanitize(userText);
   const lower = trimmed.toLowerCase();
   const intent = detectTurnIntent(trimmed);
@@ -677,6 +679,7 @@ export function buildPartnerTurn(params: {
     nextDepth: number,
     nextStage = memory.scenarioStage,
     luggageTraceOpened = memory.luggageTraceOpened,
+    preservePrompt = false,
   ): PartnerTurnOutput => {
     const visitedTopics =
       nextTopicId && !memory.visitedTopics.includes(nextTopicId)
@@ -696,8 +699,8 @@ export function buildPartnerTurn(params: {
         visitedTopics,
         usedReplyKeys: [...memory.usedReplyKeys, replyKey].slice(-24),
         lastEmotion: emotion,
-        lastPartnerText: sanitize(text),
-        lastSimplerText: sanitize(simplerText),
+        lastPartnerText: preservePrompt ? memory.lastPartnerText : sanitize(text),
+        lastSimplerText: preservePrompt ? memory.lastSimplerText : sanitize(simplerText),
         lastExampleReply: sanitize(exampleReply),
         lastHints: hints,
         scenarioStage: nextStage,
@@ -705,6 +708,82 @@ export function buildPartnerTurn(params: {
       },
     };
   };
+
+  if (contextStatus === 'inappropriate') {
+    const label =
+      scenarioId === 'job-interview'
+        ? 'the interview'
+        : scenarioId === 'academic-seminar'
+          ? 'the seminar discussion'
+          : scenarioId === 'travel-airport'
+            ? 'your travel request'
+            : scenarioId === 'clinic-support'
+              ? 'this support call'
+              : 'this conversation';
+    const lines = [
+      `Let us keep ${label} respectful and focused. Take another try answering in polite, standard English.`,
+      `I am here to help you practice, so let us keep things respectful. Give the question one more try.`,
+    ];
+    const pick = pickUnused(lines, `inappropriate:${scenarioId}`, memory.usedReplyKeys);
+    return commit(
+      pick.value,
+      memory.lastSimplerText,
+      memory.lastExampleReply,
+      memory.lastHints,
+      pick.key,
+      memory.activeTopicId,
+      memory.topicDepth,
+      memory.scenarioStage,
+      memory.luggageTraceOpened,
+      true,
+    );
+  }
+
+  if (contextStatus === 'gibberish') {
+    const lines = [
+      'I did not catch a clear English sentence there. Try answering with a few real words.',
+      'That looked unclear. Share one short, real sentence so we can keep practicing.',
+    ];
+    const pick = pickUnused(lines, `gibberish:${scenarioId}`, memory.usedReplyKeys);
+    return commit(
+      pick.value,
+      memory.lastSimplerText,
+      memory.lastExampleReply,
+      memory.lastHints,
+      pick.key,
+      memory.activeTopicId,
+      memory.topicDepth,
+      memory.scenarioStage,
+      memory.luggageTraceOpened,
+      true,
+    );
+  }
+
+  if (contextStatus === 'off-topic') {
+    // Quote only the final question sentence and preserve memory.lastPartnerText so retries never nest quotes!
+    const lastSentence = (memory.lastPartnerText.split(/(?<=[.!?])\s+/).pop() ?? '').trim();
+    const lines = lastSentence
+      ? [
+          `That does not quite fit what we are discussing. Let us come back to: "${lastSentence}"`,
+          `Let us stay on topic for a moment. How would you answer: "${lastSentence}"`,
+        ]
+      : [
+          'That does not quite fit our current scenario. Try replying directly to the last prompt.',
+        ];
+    const pick = pickUnused(lines, `off-topic:${scenarioId}`, memory.usedReplyKeys);
+    return commit(
+      pick.value,
+      memory.lastSimplerText,
+      memory.lastExampleReply,
+      memory.lastHints,
+      pick.key,
+      memory.activeTopicId,
+      memory.topicDepth,
+      memory.scenarioStage,
+      memory.luggageTraceOpened,
+      true,
+    );
+  }
 
   if (intent === 'empty') {
     return commit(
@@ -1032,11 +1111,15 @@ export function buildPartnerTurn(params: {
 
   const pool = scenario.followUps[level];
   const pick = pickUnused(pool, `scenario:${scenarioId}:${level}`, memory.usedReplyKeys);
+  const neutralHints =
+    memory.turnCount > 0
+      ? ['One clear example is...', 'For me, the main reason is...', 'I usually handle that by...']
+      : [...scenario.hints[level]];
   return commit(
     pick.value,
     scenario.followUps.Foundational[memory.turnCount % scenario.followUps.Foundational.length],
-    buildInitialExample(scenarioId, level),
-    [...scenario.hints[level]],
+    memory.turnCount > 0 ? 'One clear example from my own experience was focusing on the simplest step first.' : buildInitialExample(scenarioId, level),
+    neutralHints,
     pick.key,
     null,
     0,

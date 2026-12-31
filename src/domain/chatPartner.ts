@@ -15,6 +15,15 @@ import {
   createInitialConversationMemory,
   type ConversationMemory,
 } from './chatConversationEngine';
+import {
+  autoPunctuateSpokenText,
+  detectTextSpeakIssues,
+  evaluateContextRelevance,
+  looksLikeQuestion,
+  SPOKEN_REDUCTIONS,
+  type ContextRelevanceResult,
+  type SpokenPunctuationJudgment,
+} from './chatGuardrails';
 import { checkWithLanguageTool, detectPreferredEnglishVariant } from './writingEvaluator';
 import { detectDetailedWritingIssues } from './writingSpellAndGrammar';
 import { countWords, evaluateSpeakingReadAloud } from './writingSpeaking';
@@ -45,12 +54,16 @@ export interface ChatPronunciationTip {
 export interface ChatTurnFeedback {
   grammarScore: number;
   correctedText: string;
-  /** Major edits (Grammar, Tense, Word Form, Spelling, error-level Style) that affect Clean status & score. */
+  /** Major edits (Grammar, Tense, Word Form, Spelling, text-speak, error-level Style) that affect Clean status & score. */
   corrections: WritingAiCorrection[];
   /** Minor polish tips (Capitalization, Punctuation, missing apostrophes) — turn stays marked Clean. */
   minorTips: WritingAiCorrection[];
   /** Full text with both major fixes and minor polish applied cleanly. */
   polishedText: string;
+  /** Context check verifying the reply makes sense in the current conversation/scenario. */
+  contextCheck: ContextRelevanceResult;
+  /** Automatic punctuation reconstruction & pause judgment for voice turns (null on typed turns). */
+  spokenPunctuation: SpokenPunctuationJudgment | null;
   pronunciation: ChatPronunciationTip;
   vocabUpgrade: ChatWordUpgradeTip | null;
   recastHint: string | null;
@@ -552,7 +565,7 @@ function applyCorrectionsToText(text: string, corrections: readonly WritingAiCor
       updated = updated.slice(0, start) + c.suggestion + updated.slice(end);
     }
   }
-  return updated;
+  return updated.replace(/\s+([,.?!;:])/g, '$1').replace(/\s{2,}/g, ' ').trim();
 }
 
 function detectFillerWords(text: string): string[] {
@@ -648,30 +661,6 @@ const CONTRACTION_APOSTROPHES: Readonly<Record<string, string>> = {
   youll: "you'll", hasnt: "hasn't", havent: "haven't", hadnt: "hadn't",
   aint: "ain't",
 };
-
-function looksLikeQuestion(text: string): boolean {
-  const clean = text.trim();
-  if (!clean) return false;
-  // Inspect only the final sentence so "Do I like tea? Yes I do" stays declarative and "I like tea. Do you like coffee" gets "?"
-  const last = (clean.split(/(?<=[.!?])\s+/).pop() ?? clean).trim();
-  if (!last) return false;
-  if (/\?$/.test(last)) return true;
-  // Exclude common exclamations ("What a great idea", "How nice of you") and imperatives ("Have a great day", "Do your best", "Do not worry")
-  if (/^what\s+an?\s+/i.test(last)) return false;
-  if (/^how\s+(?:nice|great|amazing|cool|funny|sad|wonderful|interesting|weird|sweet)\b(?!\s+(?:is|are|was|were|do|does|did|can|could|would|should)\b)/i.test(last)) {
-    return false;
-  }
-  if (/^do\s+(?:not|your|it|that|this|the|something|well)\b/i.test(last)) return false;
-  if (/^have\s+(?:a|an|fun|some|patience|faith|mercy|good)\b/i.test(last)) return false;
-  if (/^(?:what|why|how|where|when|who|which|do|does|did|can|could|would|should|is|are|was|were|have|has|will)\b/i.test(last)) {
-    if (/^(?:what|when|while|where|how)\s+(?:i['’]?(?:m|ve|ll|d)?|we['’]?(?:re|ve)?|they['’]?(?:re|ve)?|he['’]?s?|she['’]?s?|it['’]?s?|you['’]?(?:re|ve)?|my|our|your|his|her|their|the|a|an|this|that)\s+\w+/i.test(last)) {
-      return false;
-    }
-    if (/^what\s+(?:matters|helps|works|happens|really|always|often)\b/i.test(last)) return false;
-    return true;
-  }
-  return false;
-}
 
 function extractMinorPolishTips(
   text: string,
@@ -940,14 +929,27 @@ export async function analyzeChatTurn(
     durationMs?: number;
     recognitionConfidence?: number | null;
     fetchImpl?: typeof fetch;
+    scenarioId?: ChatScenarioId;
+    lastPartnerText?: string;
+    activeTopicId?: string | null;
+    turnCount?: number;
   },
 ): Promise<ChatTurnFeedback> {
   const trimmed = userText.trim();
   const cfg = CHAT_LEVEL_CONFIG[level];
   const isVoice = Boolean(options?.viaVoice);
 
+  const textSpeakIssues = detectTextSpeakIssues(trimmed, options?.scenarioId);
   const spokenIssues = extractSpokenGrammarIssues(trimmed);
   const localIssues = detectDetailedWritingIssues(trimmed, undefined, { mode: 'chat' });
+  const contextCheck = evaluateContextRelevance({
+    text: trimmed,
+    scenarioId: options?.scenarioId,
+    lastPartnerText: options?.lastPartnerText,
+    activeTopicId: options?.activeTopicId,
+    turnCount: options?.turnCount,
+  });
+  const spokenPunctuation = isVoice ? autoPunctuateSpokenText(trimmed) : null;
 
   // Best-effort live LanguageTool enrichment with picky mode OFF for natural spoken chat
   let liveIssues: WritingAiCorrection[] = [];
@@ -969,16 +971,24 @@ export async function analyzeChatTurn(
 
   // Split candidates into major language edits vs minor polish (capitalization/punctuation).
   // Minor polish NEVER penalizes score or removes Clean status!
-  const allCandidates = [...spokenIssues, ...liveIssues, ...localIssues];
-  // Never forward bogus Spelling guesses on contractions ("Cant" -> "Can") into minorCandidates!
+  const allCandidates = [...textSpeakIssues, ...spokenIssues, ...liveIssues, ...localIssues];
+  // Demote natural voice ASR reductions ("gonna", "wanna", "kinda") to optional polish instead of -11 Spelling penalties
   const minorCandidates = allCandidates.filter(
-    (item) => item.category === 'Capitalization' || item.category === 'Punctuation',
+    (item) =>
+      item.category === 'Capitalization' ||
+      item.category === 'Punctuation' ||
+      (isVoice && SPOKEN_REDUCTIONS.has(item.original.toLowerCase())),
+  ).map((item) =>
+    isVoice && SPOKEN_REDUCTIONS.has(item.original.toLowerCase())
+      ? { ...item, category: 'Style' as const, reason: `Spoken reduction noted: "${item.suggestion}" is clearer in formal English.` }
+      : item,
   );
   const candidates = allCandidates.filter((item) => {
     if (item.category === 'Punctuation' || item.category === 'Capitalization') return false;
     if (item.original.toLowerCase() in CONTRACTION_APOSTROPHES) return false;
-    // Skip minor distance-1 spelling guesses on voice ASR transcripts
-    if (isVoice && item.category === 'Spelling') return false;
+    if (isVoice && SPOKEN_REDUCTIONS.has(item.original.toLowerCase())) return false;
+    // Skip minor distance-1 spelling guesses on voice ASR transcripts (except explicit text-speak shorthand!)
+    if (isVoice && item.category === 'Spelling' && !textSpeakIssues.includes(item)) return false;
     return true;
   });
 
@@ -1019,7 +1029,14 @@ export async function analyzeChatTurn(
     return sum + 5;
   }, 0);
   const lengthFactor = Math.min(1, 10 / Math.max(10, wordCount));
-  const grammarScore = clamp(100 - rawPenalty * lengthFactor);
+  const rawGrammarScore = clamp(100 - rawPenalty * lengthFactor);
+  // Context penalties ensure random, rude, or gibberish messages never score 100% / Clean!
+  const grammarScore =
+    contextCheck.status === 'inappropriate' || contextCheck.status === 'gibberish'
+      ? Math.min(rawGrammarScore, 20)
+      : contextCheck.status === 'off-topic'
+        ? Math.min(rawGrammarScore, 45)
+        : rawGrammarScore;
 
   // Pronunciation & Fluency analysis (honest null score on typed turns!)
   const fillers = detectFillerWords(trimmed);
@@ -1052,10 +1069,18 @@ export async function analyzeChatTurn(
     confidenceLabel = pronScore >= 82 ? 'Clear' : pronScore >= 64 ? 'Moderate' : 'Needs Repetition';
   }
 
-  const vocabUpgrade = findContextVocabUpgrade(trimmed);
-  const minorTips = extractMinorPolishTips(trimmed, minorCandidates, merged);
+  const vocabUpgrade =
+    contextCheck.status === 'on-topic' ? findContextVocabUpgrade(trimmed) : null;
+  const minorTips =
+    contextCheck.status === 'gibberish' || contextCheck.status === 'inappropriate'
+      ? []
+      : extractMinorPolishTips(trimmed, minorCandidates, merged);
   const correctedText = applyCorrectionsToText(trimmed, merged);
-  const polishedText = applyCorrectionsToText(trimmed, [...merged, ...minorTips]);
+  // On voice turns, base polishedText on our auto-punctuated spoken text when no conflicting edits exist
+  const polishedText =
+    isVoice && spokenPunctuation && merged.length === 0
+      ? spokenPunctuation.autoPunctuated
+      : applyCorrectionsToText(trimmed, [...merged, ...minorTips]);
   const hasRealLanguageFix = merged.some(
     (c) => c.category === 'Tense' || c.category === 'Grammar' || c.category === 'Word Form' || c.category === 'Style',
   );
@@ -1063,14 +1088,17 @@ export async function analyzeChatTurn(
     merged.length > 0 && correctedText !== trimmed
       ? `${hasRealLanguageFix ? 'Natural recast' : 'Quick edit'}: "${correctedText}"`
       : null;
-  const coachingNote = buildCoachingNote({
-    corrections: merged,
-    minorTips,
-    fillers: isVoice ? fillers : [],
-    paceLabel,
-    wordCount: countWords(trimmed),
-    level,
-  });
+  const coachingNote =
+    contextCheck.status !== 'on-topic'
+      ? contextCheck.tip
+      : buildCoachingNote({
+          corrections: merged,
+          minorTips,
+          fillers: isVoice ? fillers : [],
+          paceLabel,
+          wordCount: countWords(trimmed),
+          level,
+        });
 
   return {
     grammarScore,
@@ -1078,6 +1106,8 @@ export async function analyzeChatTurn(
     corrections: merged,
     minorTips,
     polishedText,
+    contextCheck,
+    spokenPunctuation,
     pronunciation: {
       score: pronScore,
       confidenceLabel,
@@ -1228,7 +1258,8 @@ export function recordChatTurnToProfile(
     params.feedback.pronunciation.score !== null
       ? Math.round((((profile.avgClarityScore ?? 0) * voicedTurnsPrev) + params.feedback.pronunciation.score) / nextVoicedTurns)
       : profile.avgClarityScore;
-  const isClean = params.feedback.corrections.length === 0;
+  const isClean =
+    params.feedback.corrections.length === 0 && params.feedback.contextCheck.status === 'on-topic';
   const cleanTurnStreak = isClean ? profile.cleanTurnStreak + 1 : 0;
   const errorCounts = { ...profile.errorCountsByCategory };
   for (const c of params.feedback.corrections) {
@@ -1375,7 +1406,12 @@ export function computeSessionSummary(messages: readonly ChatMessage[]): ChatSes
       if (existing) existing.count += 1;
       else correctionFreq.set(ck, { item: c, count: 1 });
     }
-    if (m.feedback!.corrections.length > 0 && m.feedback!.correctedText !== m.text.trim() && beforeAfterPairs.length < 5) {
+    if (
+      m.feedback!.contextCheck.status === 'on-topic' &&
+      m.feedback!.corrections.length > 0 &&
+      m.feedback!.correctedText !== m.text.trim() &&
+      beforeAfterPairs.length < 5
+    ) {
       beforeAfterPairs.push({
         original: m.text.trim(),
         improved: m.feedback!.correctedText,
