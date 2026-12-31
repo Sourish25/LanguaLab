@@ -124,6 +124,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const [hidePartnerText, setHidePartnerText] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [openOverviewIds, setOpenOverviewIds] = useState<Set<string>>(() => new Set());
   const [simplerOpenIds, setSimplerOpenIds] = useState<Set<string>>(() => new Set());
   const [exampleOpenIds, setExampleOpenIds] = useState<Set<string>>(() => new Set());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -648,6 +649,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     setAccent(chosenAccent);
     setSettingsOpen(false);
     setRevealedIds(new Set());
+    setOpenOverviewIds(new Set());
     setSimplerOpenIds(new Set());
     setExampleOpenIds(new Set());
     setDraft('');
@@ -1344,12 +1346,19 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
             }
 
             const fb = msg.feedback;
-            const hasDetails =
-              fb &&
-              (fb.corrections.length > 0 ||
-                Boolean(fb.vocabUpgrade) ||
-                fb.pronunciation.trickyWords.length > 0 ||
-                Boolean(fb.coachingNote));
+            const isOverviewOpen = openOverviewIds.has(msg.id);
+            const totalTipCount = fb
+              ? fb.corrections.length + fb.minorTips.length + (fb.vocabUpgrade ? 1 : 0)
+              : 0;
+            const statusTextForTurn = fb
+              ? fb.corrections.length === 0
+                ? fb.minorTips.length > 0
+                  ? `Clean · ${fb.minorTips.length} polish`
+                  : 'Clean'
+                : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'} · ${fb.grammarScore}%`
+              : '';
+            const overviewPanelId = `chatp-overview-${msg.id}`;
+            const turnWordCount = msg.text.trim().split(/\s+/).filter(Boolean).length;
 
             return (
               <div key={msg.id} className="chatp-msg-wrap is-user">
@@ -1361,9 +1370,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                       <span
                         className={`status-tag ${fb.corrections.length === 0 ? 'status-tag-passed' : 'status-tag-blocked'}`}
                       >
-                        {fb.corrections.length === 0
-                          ? 'Clean'
-                          : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'} · ${fb.grammarScore}%`}
+                        {statusTextForTurn}
                       </span>
                       {fb.pronunciation.score !== null && (
                         <span className="status-tag status-tag-neutral">
@@ -1375,17 +1382,81 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                           {fb.pronunciation.wpm} WPM · {fb.pronunciation.paceLabel}
                         </span>
                       )}
-                      {fb.pronunciation.fillerCount > 0 && (
+                      {fb.pronunciation.score !== null && fb.pronunciation.fillerCount > 0 && (
                         <span className="status-tag status-tag-blocked">
                           Fillers: {fb.pronunciation.fillerCount}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        className="chatp-overview-toggle"
+                        aria-expanded={isOverviewOpen}
+                        aria-controls={overviewPanelId}
+                        aria-label={
+                          isOverviewOpen
+                            ? 'Hide detailed overview for this answer'
+                            : totalTipCount > 0
+                              ? `Open detailed overview for this answer, ${totalTipCount} item${totalTipCount === 1 ? '' : 's'}`
+                              : 'Open detailed overview for this answer'
+                        }
+                        onClick={() => {
+                          if (isOverviewOpen && echoTarget?.msgId === msg.id) {
+                            stopEchoRecognition();
+                            setEchoTarget(null);
+                            setEchoNotice(null);
+                            setEchoResult(null);
+                          }
+                          toggleInSet(setOpenOverviewIds, msg.id);
+                        }}
+                      >
+                        <span>{totalTipCount > 0 ? `Overview (${totalTipCount})` : 'Overview'}</span>
+                        <span aria-hidden="true">{isOverviewOpen ? '▴' : '▾'}</span>
+                      </button>
                     </>
                   )}
                 </div>
 
-                {fb && hasDetails && (
-                  <div className="chatp-coach-card" aria-label="Turn coaching feedback">
+                {fb && isOverviewOpen && (
+                  <div
+                    id={overviewPanelId}
+                    className="chatp-coach-card"
+                    aria-label="Detailed answer overview"
+                  >
+                    <div className="chatp-overview-stats">
+                      <div className="chatp-overview-stat">
+                        <strong>
+                          {fb.corrections.length === 0
+                            ? fb.minorTips.length > 0
+                              ? 'Clean (polish)'
+                              : 'Clean'
+                            : 'Worth a Tweak'}
+                        </strong>
+                        <span>Status</span>
+                      </div>
+                      <div className="chatp-overview-stat">
+                        <strong>{fb.grammarScore}%</strong>
+                        <span>Grammar</span>
+                      </div>
+                      <div className="chatp-overview-stat">
+                        <strong>{fb.corrections.length}</strong>
+                        <span>Major Fixes</span>
+                      </div>
+                      <div className="chatp-overview-stat">
+                        <strong>{fb.minorTips.length}</strong>
+                        <span>Little Polish</span>
+                      </div>
+                      <div className="chatp-overview-stat">
+                        <strong>{turnWordCount}</strong>
+                        <span>Words</span>
+                      </div>
+                      {fb.pronunciation.score !== null && (
+                        <div className="chatp-overview-stat">
+                          <strong>{fb.pronunciation.score}%</strong>
+                          <span>Clarity</span>
+                        </div>
+                      )}
+                    </div>
+
                     {fb.corrections.length > 0 && (
                       <>
                         <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
@@ -1415,30 +1486,103 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                             </span>
                           </div>
                         ))}
-                        {fb.recastHint && (
-                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                            {fb.recastHint}
-                          </span>
-                        )}
+                      </>
+                    )}
+
+                    {fb.minorTips.length > 0 && (
+                      <>
+                        <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
+                          <strong className="chatp-focus-title" style={{ fontSize: '0.8rem' }}>
+                            Little Polish Tips ({fb.minorTips.length}) · Counted as Clean
+                          </strong>
+                          {msg.viaVoice && (
+                            <span className="muted-copy" style={{ fontSize: '0.72rem' }}>
+                              Transcript polish
+                            </span>
+                          )}
+                        </div>
+                        {fb.minorTips.map((tip, idx) => (
+                          <div key={`${tip.original}-${tip.offset ?? idx}`} className="chatp-minor-fix">
+                            <div>
+                              <span className="status-tag status-tag-neutral" style={{ marginRight: '6px' }}>
+                                {tip.category ?? 'Capitalization'}
+                              </span>
+                              <del>{tip.original}</del> {'→'} <strong>{tip.suggestion}</strong>
+                            </div>
+                            <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                              {tip.reason}
+                            </span>
+                          </div>
+                        ))}
                       </>
                     )}
 
                     {fb.vocabUpgrade && (
                       <div className="chatp-vocab-tip">
-                        <strong>Sharper phrasing:</strong> &quot;{fb.vocabUpgrade.basic}&quot; {'→'}{' '}
-                        <strong>&quot;{fb.vocabUpgrade.stronger}&quot;</strong>
+                        <div className="row-between" style={{ gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <span>
+                            <strong>Vocabulary upgrade:</strong> &quot;{fb.vocabUpgrade.basic}&quot; {'→'}{' '}
+                            <strong>&quot;{fb.vocabUpgrade.stronger}&quot;</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-label={`Listen to ${fb.vocabUpgrade.stronger}`}
+                            onClick={() => speakUtterance(fb.vocabUpgrade!.stronger, { rateOverride: 0.85 })}
+                          >
+                            <SoundOnIcon size={13} />
+                            <span>Listen</span>
+                          </button>
+                        </div>
                         <div className="muted-copy" style={{ fontSize: '0.75rem', marginTop: '2px' }}>
                           {fb.vocabUpgrade.reason}
                         </div>
                       </div>
                     )}
 
-                    {fb.coachingNote && (
-                      <div className={`chatp-coach-note${fb.corrections.length === 0 ? ' is-clean' : ''}`}>
-                        {fb.corrections.length === 0 && <CheckIcon size={13} />}
-                        <span>{fb.coachingNote}</span>
+                    {fb.polishedText &&
+                      fb.polishedText !== msg.text.trim() &&
+                      (fb.corrections.length === 0 || fb.polishedText !== fb.correctedText) && (
+                      <div className="chatp-polished-box">
+                        <div className="row-between" style={{ gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <span className="chatp-polish-label is-lime">Polished version</span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-label="Play polished sentence"
+                            onClick={() => speakUtterance(fb.polishedText, { rateOverride: 0.9 })}
+                          >
+                            <SoundOnIcon size={13} />
+                            <span>Say Polished</span>
+                          </button>
+                        </div>
+                        <span style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>
+                          {fb.polishedText}
+                        </span>
                       </div>
                     )}
+
+                    {fb.corrections.length === 0 && fb.minorTips.length === 0 && !fb.coachingNote && (
+                      <div className="chatp-coach-note is-clean">
+                        <CheckIcon size={13} />
+                        <span>
+                          {fb.vocabUpgrade
+                            ? 'Clean turn! Try the optional upgrade above for extra range.'
+                            : 'Clean grammar, capitalization, and punctuation on this turn.'}
+                        </span>
+                      </div>
+                    )}
+
+                    {fb.coachingNote && (() => {
+                      const isDeliveryWarning = /Caught \d+ filler|Delivery ran fast|Brief turn/.test(fb.coachingNote);
+                      const showCleanStyle = fb.corrections.length === 0 && !isDeliveryWarning;
+                      return (
+                        <div className={`chatp-coach-note${showCleanStyle ? ' is-clean' : ''}`}>
+                          {showCleanStyle && <CheckIcon size={13} />}
+                          <span>{fb.coachingNote}</span>
+                        </div>
+                      );
+                    })()}
 
                     {fb.pronunciation.trickyWords.length > 0 && (
                       <div className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>

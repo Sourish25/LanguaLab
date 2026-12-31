@@ -291,6 +291,8 @@ describe('Chat Partner grammar & scoring accuracy (Judge 2 regression suite)', (
         grammarScore: 96,
         correctedText: 'ok',
         corrections: [],
+        minorTips: [],
+        polishedText: 'ok',
         pronunciation: {
           score: null,
           confidenceLabel: 'Typed',
@@ -330,6 +332,61 @@ describe('Chat Partner grammar & scoring accuracy (Judge 2 regression suite)', (
     ]);
     expect(spellSummary.recommendedStudyTopic.label).toContain('Spelling');
     expect(spellSummary.clarityAvg).toBeNull();
+  });
+
+  it('flags little capitalization, proper noun, apostrophe, and punctuation tips while keeping turn Clean', async () => {
+    const fb = await analyzeChatTurn('im learning english on monday and i dont quit', 'Independent', {
+      viaVoice: false,
+    });
+    expect(fb.corrections).toHaveLength(0);
+    expect(fb.grammarScore).toBe(100);
+    expect(fb.minorTips.some((t) => /I'm/i.test(t.suggestion))).toBe(true);
+    expect(fb.minorTips.some((t) => t.suggestion === 'English')).toBe(true);
+    expect(fb.minorTips.some((t) => t.suggestion === 'Monday')).toBe(true);
+    expect(fb.minorTips.some((t) => t.suggestion === 'I')).toBe(true);
+    expect(fb.minorTips.some((t) => t.suggestion === "don't")).toBe(true);
+    expect(fb.minorTips.some((t) => /\.$/.test(t.suggestion))).toBe(true);
+    expect(fb.polishedText).toBe("I'm learning English on Monday and I don't quit.");
+
+    const q = await analyzeChatTurn('where are you going', 'Independent', { viaVoice: false });
+    expect(q.corrections).toHaveLength(0);
+    expect(q.polishedText).toBe('Where are you going?');
+
+    const clean = await analyzeChatTurn('I enjoy reading books on Sunday mornings.', 'Independent', {
+      viaVoice: false,
+    });
+    expect(clean.corrections).toHaveLength(0);
+    expect(clean.minorTips).toHaveLength(0);
+    expect(clean.polishedText).toBe('I enjoy reading books on Sunday mornings.');
+
+    // Regression checks from committee audit:
+    const cantSleep = await analyzeChatTurn('Cant sleep tonight', 'Independent', { viaVoice: false });
+    expect(cantSleep.corrections).toHaveLength(0);
+    expect(cantSleep.polishedText).toBe("Can't sleep tonight.");
+
+    const excl = await analyzeChatTurn('What a great idea', 'Independent', { viaVoice: false });
+    expect(excl.polishedText).toBe('What a great idea.');
+
+    const multi1 = await analyzeChatTurn('Do I like tea? Yes I do', 'Independent', { viaVoice: false });
+    expect(multi1.polishedText).toBe('Do I like tea? Yes I do.');
+
+    const multi2 = await analyzeChatTurn('I like tea. Do you like coffee', 'Independent', { viaVoice: false });
+    expect(multi2.polishedText).toBe('I like tea. Do you like coffee?');
+
+    const marchVerb = await analyzeChatTurn('They will march to the station.', 'Independent', { viaVoice: false });
+    expect(marchVerb.minorTips).toHaveLength(0);
+
+    const marchMonth = await analyzeChatTurn('I will visit in march.', 'Independent', { viaVoice: false });
+    expect(marchMonth.polishedText).toBe('I will visit in March.');
+
+    const spacePunct = await analyzeChatTurn('hello , world', 'Independent', { viaVoice: false });
+    expect(spacePunct.polishedText).toBe('Hello, world.');
+
+    const overlapPeriod = await analyzeChatTurn('i ate a apple', 'Independent', { viaVoice: false });
+    expect(overlapPeriod.polishedText).toBe('I ate an apple.');
+
+    const amAbbr = await analyzeChatTurn('I study at 7 a.m. every day.', 'Independent', { viaVoice: false });
+    expect(amAbbr.minorTips).toHaveLength(0);
   });
 
   it('merges mocked LanguageTool results with picky mode disabled', async () => {
@@ -398,13 +455,27 @@ describe('ChatPartnerStudio UI & SpeakingView integration (Judge 3 regression su
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Grammar & Phrasing Coach/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Open detailed overview for this answer/i })).toBeInTheDocument();
     });
+
+    // Open the answer dropdown to reveal major fixes, minor polish tips, and pronunciation cues
+    fireEvent.click(screen.getByRole('button', { name: /Open detailed overview for this answer/i }));
+    expect(screen.getByText(/Grammar & Phrasing Coach/i)).toBeInTheDocument();
+    expect(screen.getByText(/Little Polish Tips/i)).toBeInTheDocument();
+    expect(screen.getByText(/Polished version/i)).toBeInTheDocument();
 
     expect(container.textContent).not.toMatch(BANNED_CRINGE_RE);
     expect(container.textContent).not.toContain('->');
     expect(container.textContent).not.toContain('\u2014');
     expect(screen.getByText('communication', { selector: '.chatp-tricky-chip strong' })).toBeInTheDocument();
+
+    // Send a turn with ONLY minor polish tips (capitalization, proper noun, apostrophe, missing period)
+    fireEvent.change(input, { target: { value: 'im learning english on monday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Clean · \d+ polish/i)).toBeInTheDocument();
+    });
 
     fireEvent.click(screen.getByRole('button', { name: /End & Review Session/i }));
     expect(screen.getByRole('heading', { name: 'Session Coaching Summary' })).toBeInTheDocument();

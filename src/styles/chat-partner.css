@@ -622,6 +622,117 @@
   gap: 6px;
 }
 
+.chatp-overview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-card, #141414);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chatp-overview-toggle:hover,
+.chatp-overview-toggle[aria-expanded='true'] {
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text, #B8F25A);
+}
+
+.chatp-overview-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring, #B8F25A);
+  outline-offset: 2px;
+}
+
+.chatp-overview-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chatp-overview-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--border-subtle);
+}
+
+.chatp-overview-stat strong {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.chatp-overview-stat span {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.chatp-minor-fix {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--bg-elevated, #101010);
+  border-left: 3px solid var(--accent-lime);
+}
+
+.chatp-minor-fix del {
+  color: var(--text-muted);
+}
+
+.chatp-minor-fix strong {
+  color: var(--accent-lime-text, #B8F25A);
+}
+
+.chatp-polished-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--accent-lime);
+}
+
+:root[data-theme='light'] .chatp-overview-toggle {
+  background: #FFFFFF;
+}
+
+:root[data-theme='light'] .chatp-overview-toggle:hover,
+:root[data-theme='light'] .chatp-overview-toggle[aria-expanded='true'] {
+  background: #E9F7CE;
+  border-color: #36590A;
+  color: #2E5206;
+}
+
+:root[data-theme='light'] .chatp-overview-stat,
+:root[data-theme='light'] .chatp-minor-fix,
+:root[data-theme='light'] .chatp-polished-box {
+  background: #F4F6F1;
+}
+
+:root[data-theme='light'] .chatp-minor-fix,
+:root[data-theme='light'] .chatp-polished-box {
+  border-color: #36590A;
+}
+
+:root[data-theme='light'] .chatp-minor-fix strong {
+  color: #2E5206;
+}
+
 @media (max-width: 640px) {
   .chatp-msg-wrap {
     max-width: 96%;
@@ -648,7 +759,8 @@
   .chatp-level-btn,
   .chatp-toggle-btn,
   .chatp-select,
-  .chatp-hint-chip {
+  .chatp-hint-chip,
+  .chatp-overview-toggle {
     min-height: 44px;
   }
 }

@@ -45,7 +45,12 @@ export interface ChatPronunciationTip {
 export interface ChatTurnFeedback {
   grammarScore: number;
   correctedText: string;
+  /** Major edits (Grammar, Tense, Word Form, Spelling, error-level Style) that affect Clean status & score. */
   corrections: WritingAiCorrection[];
+  /** Minor polish tips (Capitalization, Punctuation, missing apostrophes) — turn stays marked Clean. */
+  minorTips: WritingAiCorrection[];
+  /** Full text with both major fixes and minor polish applied cleanly. */
+  polishedText: string;
   pronunciation: ChatPronunciationTip;
   vocabUpgrade: ChatWordUpgradeTip | null;
   recastHint: string | null;
@@ -543,7 +548,7 @@ function applyCorrectionsToText(text: string, corrections: readonly WritingAiCor
   for (const c of withOffsets) {
     const start = c.offset!;
     const end = start + c.length!;
-    if (start >= 0 && end <= updated.length && end > start) {
+    if (start >= 0 && end <= updated.length && end >= start) {
       updated = updated.slice(0, start) + c.suggestion + updated.slice(end);
     }
   }
@@ -617,8 +622,277 @@ function severityRank(category?: WritingErrorCategory): number {
   return 3;
 }
 
+const PROPER_NOUN_FIXES: Readonly<Record<string, string>> = {
+  monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday', thursday: 'Thursday',
+  friday: 'Friday', saturday: 'Saturday', sunday: 'Sunday',
+  january: 'January', february: 'February', march: 'March', april: 'April',
+  june: 'June', july: 'July', august: 'August', september: 'September',
+  october: 'October', november: 'November', december: 'December',
+  english: 'English', hindi: 'Hindi', french: 'French', spanish: 'Spanish',
+  german: 'German', japanese: 'Japanese', chinese: 'Chinese', arabic: 'Arabic',
+  india: 'India', indian: 'Indian', london: 'London', paris: 'Paris',
+  tokyo: 'Tokyo', japan: 'Japan', europe: 'Europe', america: 'America',
+  american: 'American', british: 'British', australia: 'Australia', australian: 'Australian',
+  delhi: 'Delhi', mumbai: 'Mumbai', bangalore: 'Bangalore', bengaluru: 'Bengaluru',
+  pune: 'Pune', chennai: 'Chennai', kolkata: 'Kolkata', hyderabad: 'Hyderabad', goa: 'Goa',
+  netflix: 'Netflix', youtube: 'YouTube', instagram: 'Instagram', whatsapp: 'WhatsApp',
+  spotify: 'Spotify', chatgpt: 'ChatGPT', gemini: 'Gemini', ielts: 'IELTS', toefl: 'TOEFL',
+};
+
+const CONTRACTION_APOSTROPHES: Readonly<Record<string, string>> = {
+  dont: "don't", cant: "can't", wont: "won't", im: "I'm", ive: "I've",
+  didnt: "didn't", doesnt: "doesn't", isnt: "isn't", arent: "aren't",
+  wasnt: "wasn't", werent: "weren't", wouldnt: "wouldn't", couldnt: "couldn't",
+  shouldnt: "shouldn't", thats: "that's", whats: "what's", hes: "he's",
+  shes: "she's", youre: "you're", theyre: "they're", weve: "we've",
+  youll: "you'll", hasnt: "hasn't", havent: "haven't", hadnt: "hadn't",
+  aint: "ain't",
+};
+
+function looksLikeQuestion(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  // Inspect only the final sentence so "Do I like tea? Yes I do" stays declarative and "I like tea. Do you like coffee" gets "?"
+  const last = (clean.split(/(?<=[.!?])\s+/).pop() ?? clean).trim();
+  if (!last) return false;
+  if (/\?$/.test(last)) return true;
+  // Exclude common exclamations ("What a great idea", "How nice of you") and imperatives ("Have a great day", "Do your best", "Do not worry")
+  if (/^what\s+an?\s+/i.test(last)) return false;
+  if (/^how\s+(?:nice|great|amazing|cool|funny|sad|wonderful|interesting|weird|sweet)\b(?!\s+(?:is|are|was|were|do|does|did|can|could|would|should)\b)/i.test(last)) {
+    return false;
+  }
+  if (/^do\s+(?:not|your|it|that|this|the|something|well)\b/i.test(last)) return false;
+  if (/^have\s+(?:a|an|fun|some|patience|faith|mercy|good)\b/i.test(last)) return false;
+  if (/^(?:what|why|how|where|when|who|which|do|does|did|can|could|would|should|is|are|was|were|have|has|will)\b/i.test(last)) {
+    if (/^(?:what|when|while|where|how)\s+(?:i['’]?(?:m|ve|ll|d)?|we['’]?(?:re|ve)?|they['’]?(?:re|ve)?|he['’]?s?|she['’]?s?|it['’]?s?|you['’]?(?:re|ve)?|my|our|your|his|her|their|the|a|an|this|that)\s+\w+/i.test(last)) {
+      return false;
+    }
+    if (/^what\s+(?:matters|helps|works|happens|really|always|often)\b/i.test(last)) return false;
+    return true;
+  }
+  return false;
+}
+
+function extractMinorPolishTips(
+  text: string,
+  extraMinorCandidates: readonly WritingAiCorrection[],
+  majorCorrections: readonly WritingAiCorrection[],
+): WritingAiCorrection[] {
+  const out: WritingAiCorrection[] = [];
+  const seen = new Set<string>();
+  const overlapsAny = (offset: number, length: number, list: readonly WritingAiCorrection[]) => {
+    const end = offset + length;
+    return list.some(
+      (m) => m.offset !== undefined && m.length !== undefined && offset < m.offset + m.length && end > m.offset,
+    );
+  };
+  const pushTip = (tip: WritingAiCorrection) => {
+    if (tip.offset === undefined || tip.length === undefined) return;
+    if (tip.original === tip.suggestion) return;
+    if (overlapsAny(tip.offset, tip.length, majorCorrections)) return;
+    if (overlapsAny(tip.offset, tip.length, out)) return;
+    const key = `${tip.offset}:${tip.length}:${tip.suggestion}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      ...tip,
+      original: sanitize(tip.original),
+      suggestion: sanitize(tip.suggestion),
+      reason: sanitize(tip.reason),
+    });
+  };
+
+  // 1. Standalone lowercase pronoun "i" / "i'm" / "i've" / "i'll" / "i'd"
+  const iRe = /(?:^|[\s("'])(i(?:'m|'ve|'ll|'d)?)(?=$|[\s.,!?;:"')])/g;
+  let im: RegExpExecArray | null;
+  while ((im = iRe.exec(text)) !== null) {
+    const offset = im.index + (im[0].length - im[1].length);
+    pushTip({
+      original: im[1],
+      suggestion: `I${im[1].slice(1)}`,
+      reason: 'Always capitalize the pronoun "I".',
+      category: 'Capitalization',
+      offset,
+      length: im[1].length,
+    });
+  }
+
+  // 2. Missing apostrophes (handles BOTH lower & capitalized like "Cant sleep", "Dont go") & lowercase proper nouns
+  const wordRe = /\b[A-Za-z]+\b/g;
+  let wm: RegExpExecArray | null;
+  while ((wm = wordRe.exec(text)) !== null) {
+    const raw = wm[0];
+    const lower = raw.toLowerCase();
+    const offset = wm.index;
+    const prev = offset > 0 ? text[offset - 1] : '';
+    const after = text.slice(offset + raw.length);
+    if (prev === "'" || prev === '’') continue;
+
+    if (lower in CONTRACTION_APOSTROPHES) {
+      const fix = CONTRACTION_APOSTROPHES[lower];
+      const isSentenceStart = offset === 0 || /[.?!]\s+$/.test(text.slice(0, offset));
+      const startsUpper = raw[0] === raw[0].toUpperCase() && raw[0] !== raw[0].toLowerCase();
+      const suggestion = isSentenceStart || startsUpper ? fix[0].toUpperCase() + fix.slice(1) : fix;
+      pushTip({
+        original: raw,
+        suggestion,
+        reason: `Add an apostrophe${isSentenceStart && !startsUpper ? ' and capitalize' : ''} in "${suggestion}".`,
+        category: 'Punctuation',
+        offset,
+        length: raw.length,
+      });
+      continue;
+    }
+
+    if (raw === lower && raw in PROPER_NOUN_FIXES) {
+      // Skip domains like "youtube.com"
+      if (/^\.[a-z]{2,}/i.test(after)) continue;
+      // Only capitalize "march" when used as a month ("in march", "march 5")
+      if (raw === 'march') {
+        const before = text.slice(Math.max(0, offset - 12), offset);
+        const monthLead = /\b(?:in|of|this|last|next|early|mid|late|by|until|till|since|before|after|on|during)\s+$/i.test(before);
+        const monthDay = /^\s+\d{1,2}\b/.test(after);
+        if (!monthLead && !monthDay) continue;
+      }
+      const proper = PROPER_NOUN_FIXES[raw];
+      pushTip({
+        original: raw,
+        suggestion: proper,
+        reason: `Capitalize the proper noun "${proper}".`,
+        category: 'Capitalization',
+        offset,
+        length: raw.length,
+      });
+    }
+  }
+
+  // 3. Opening capitalization
+  const firstLetterIdx = text.search(/[a-zA-Z]/);
+  if (firstLetterIdx >= 0 && text[firstLetterIdx] === text[firstLetterIdx].toLowerCase()) {
+    const wordMatch = /^[a-z]+/i.exec(text.slice(firstLetterIdx));
+    const orig = wordMatch ? wordMatch[0] : text[firstLetterIdx];
+    pushTip({
+      original: orig,
+      suggestion: orig[0].toUpperCase() + orig.slice(1),
+      reason: 'Capitalize the first word of your sentence.',
+      category: 'Capitalization',
+      offset: firstLetterIdx,
+      length: orig.length,
+    });
+  }
+
+  // 4. Capitalize first letter after sentence-ending punctuation (skip abbreviations like a.m., p.m., e.g., i.e., etc., Mr., Dr.)
+  const afterEndRe = /([.?!]\s+)([a-z]+)/g;
+  let aem: RegExpExecArray | null;
+  while ((aem = afterEndRe.exec(text)) !== null) {
+    const abbrCheck = text.slice(Math.max(0, aem.index - 6), aem.index + 1).toLowerCase();
+    if (/(?:\b(?:a\.m|p\.m|e\.g|i\.e|etc|vs|mr|ms|mrs|dr|prof|st|approx)\.)\s*$/i.test(abbrCheck)) {
+      continue;
+    }
+    const word = aem[2];
+    const offset = aem.index + aem[1].length;
+    pushTip({
+      original: word,
+      suggestion: word[0].toUpperCase() + word.slice(1),
+      reason: 'Capitalize the first word after a sentence ends.',
+      category: 'Capitalization',
+      offset,
+      length: word.length,
+    });
+  }
+
+  // 5. Spacing & repeated punctuation
+  const missingSpaceRe = /([,;:])([A-Za-z])/g;
+  let msm: RegExpExecArray | null;
+  while ((msm = missingSpaceRe.exec(text)) !== null) {
+    pushTip({
+      original: msm[0],
+      suggestion: `${msm[1]} ${msm[2]}`,
+      reason: `Add a space after "${msm[1]}".`,
+      category: 'Punctuation',
+      offset: msm.index,
+      length: msm[0].length,
+    });
+  }
+
+  const spaceBeforePunctRe = /\s+([,.?!;:])/g;
+  let sbpm: RegExpExecArray | null;
+  while ((sbpm = spaceBeforePunctRe.exec(text)) !== null) {
+    pushTip({
+      original: sbpm[0],
+      suggestion: sbpm[1],
+      reason: `Remove the extra space before "${sbpm[1]}".`,
+      category: 'Punctuation',
+      offset: sbpm.index,
+      length: sbpm[0].length,
+    });
+  }
+
+  const repeatPunctRe = /([!?]){2,}/g;
+  let rpm: RegExpExecArray | null;
+  while ((rpm = repeatPunctRe.exec(text)) !== null) {
+    pushTip({
+      original: rpm[0],
+      suggestion: rpm[1],
+      reason: `Use a single "${rpm[1]}" instead of repeating it.`,
+      category: 'Punctuation',
+      offset: rpm.index,
+      length: rpm[0].length,
+    });
+  }
+
+  // 6. Missing ending punctuation (. or ?) — zero-length insert fallback when the last word is inside a major fix!
+  const trimmedEnd = text.trimEnd();
+  if (countWords(trimmedEnd) >= 2 && !/[.!?]["'”’)]*$/.test(trimmedEnd)) {
+    const isQ = looksLikeQuestion(trimmedEnd);
+    const punct = isQ ? '?' : '.';
+    const tailWordMatch = /([A-Za-z0-9'’]+)$/.exec(trimmedEnd);
+    if (tailWordMatch) {
+      const tail = tailWordMatch[1];
+      const tailOffset = trimmedEnd.length - tail.length;
+      const alreadyOnTail = out.find((m) => m.offset === tailOffset && m.length === tail.length);
+      if (alreadyOnTail) {
+        alreadyOnTail.suggestion = `${alreadyOnTail.suggestion}${punct}`;
+        alreadyOnTail.reason = `${alreadyOnTail.reason} Also add "${punct}" at the end.`;
+      } else if (overlapsAny(tailOffset, tail.length, majorCorrections)) {
+        out.push({
+          original: '(end)',
+          suggestion: punct,
+          reason: isQ
+            ? 'End a question with a question mark ("?").'
+            : 'End your sentence with a period (".").',
+          category: 'Punctuation',
+          offset: trimmedEnd.length,
+          length: 0,
+        });
+      } else {
+        pushTip({
+          original: tail,
+          suggestion: `${tail}${punct}`,
+          reason: isQ
+            ? 'End a question with a question mark ("?").'
+            : 'End your sentence with a period (".").',
+          category: 'Punctuation',
+          offset: tailOffset,
+          length: tail.length,
+        });
+      }
+    }
+  }
+
+  // 7. Merge any extra minor Capitalization/Punctuation tips from LanguageTool / local analyzer
+  for (const extra of extraMinorCandidates) {
+    pushTip(extra);
+    if (out.length >= 8) break;
+  }
+
+  out.sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
+  return out.slice(0, 8);
+}
+
 function buildCoachingNote(params: {
   corrections: readonly WritingAiCorrection[];
+  minorTips: readonly WritingAiCorrection[];
   fillers: readonly string[];
   paceLabel: ChatPronunciationTip['paceLabel'];
   wordCount: number;
@@ -631,27 +905,29 @@ function buildCoachingNote(params: {
     const fillerSuffix =
       params.fillers.length >= 2 ? ` Also caught ${params.fillers.length} filler words.` : '';
     if (primary === 'Tense') {
-      return `Focus on verb tense consistency below, then tap "Say Corrected" once aloud.${fillerSuffix}`;
+      return `Focus on verb tense consistency above, then tap "Say Corrected" once aloud.${fillerSuffix}`;
     }
     if (primary === 'Spelling') {
-      return `Quick spelling note below. Check the word before sending if typing fast.${fillerSuffix}`;
+      return `Quick spelling note above. Double-check the word when typing fast.${fillerSuffix}`;
     }
     if (primary === 'Grammar') {
-      return `Key agreement/article/preposition fix below. Try speaking the clean version once.${fillerSuffix}`;
+      return `Key agreement/article/preposition fix above. Try speaking the clean version once.${fillerSuffix}`;
     }
-    return `Phrasing polish below to sound more natural across global English.${fillerSuffix}`;
+    return `Phrasing polish above to sound more natural across global English.${fillerSuffix}`;
   }
-  if (params.fillers.length >= 2) {
-    return `Caught ${params.fillers.length} filler words. Try pausing silently for one breath instead.`;
-  }
-  if (params.paceLabel === 'Slightly Fast') {
-    return 'Delivery ran fast. Slow down slightly at commas and key ideas.';
-  }
-  if (params.paceLabel === 'Slightly Slow' && params.wordCount >= 6) {
-    return 'Clear wording. Try linking phrases smoothly without stopping mid-idea.';
-  }
-  if (params.level !== 'Foundational' && params.wordCount > 0 && params.wordCount < 6) {
-    return 'Brief turn. Next reply, stretch it with a reason ("because...") or one example.';
+  const deliveryNote =
+    params.fillers.length >= 2
+      ? `Caught ${params.fillers.length} filler words. Try pausing silently for one breath instead.`
+      : params.paceLabel === 'Slightly Fast'
+        ? 'Delivery ran fast. Slow down slightly at commas and key ideas.'
+        : params.paceLabel === 'Slightly Slow' && params.wordCount >= 6
+          ? 'Clear wording. Try linking phrases smoothly without stopping mid-idea.'
+          : params.level !== 'Foundational' && params.wordCount > 0 && params.wordCount < 6
+            ? 'Brief turn. Next reply, stretch it with a reason ("because...") or one example.'
+            : null;
+  if (deliveryNote) return deliveryNote;
+  if (params.minorTips.length > 0) {
+    return 'Counted as Clean. Review the small capitalization or punctuation tips above when you want extra polish.';
   }
   return null;
 }
@@ -691,11 +967,16 @@ export async function analyzeChatTurn(
     }
   }
 
-  // Rank candidates by coaching severity BEFORE applying the cap of 6,
-  // and deduplicate by offset/overlap so repeated errors in the same turn are ALL fixed.
-  const candidates = [...spokenIssues, ...liveIssues, ...localIssues].filter((item) => {
-    if (item.category === 'Punctuation' && /end your final sentence/i.test(item.reason)) return false;
-    if (item.category === 'Capitalization') return false;
+  // Split candidates into major language edits vs minor polish (capitalization/punctuation).
+  // Minor polish NEVER penalizes score or removes Clean status!
+  const allCandidates = [...spokenIssues, ...liveIssues, ...localIssues];
+  // Never forward bogus Spelling guesses on contractions ("Cant" -> "Can") into minorCandidates!
+  const minorCandidates = allCandidates.filter(
+    (item) => item.category === 'Capitalization' || item.category === 'Punctuation',
+  );
+  const candidates = allCandidates.filter((item) => {
+    if (item.category === 'Punctuation' || item.category === 'Capitalization') return false;
+    if (item.original.toLowerCase() in CONTRACTION_APOSTROPHES) return false;
     // Skip minor distance-1 spelling guesses on voice ASR transcripts
     if (isVoice && item.category === 'Spelling') return false;
     return true;
@@ -772,7 +1053,9 @@ export async function analyzeChatTurn(
   }
 
   const vocabUpgrade = findContextVocabUpgrade(trimmed);
+  const minorTips = extractMinorPolishTips(trimmed, minorCandidates, merged);
   const correctedText = applyCorrectionsToText(trimmed, merged);
+  const polishedText = applyCorrectionsToText(trimmed, [...merged, ...minorTips]);
   const hasRealLanguageFix = merged.some(
     (c) => c.category === 'Tense' || c.category === 'Grammar' || c.category === 'Word Form' || c.category === 'Style',
   );
@@ -782,7 +1065,8 @@ export async function analyzeChatTurn(
       : null;
   const coachingNote = buildCoachingNote({
     corrections: merged,
-    fillers,
+    minorTips,
+    fillers: isVoice ? fillers : [],
     paceLabel,
     wordCount: countWords(trimmed),
     level,
@@ -792,6 +1076,8 @@ export async function analyzeChatTurn(
     grammarScore,
     correctedText,
     corrections: merged,
+    minorTips,
+    polishedText,
     pronunciation: {
       score: pronScore,
       confidenceLabel,
@@ -1069,7 +1355,10 @@ export function computeSessionSummary(messages: readonly ChatMessage[]): ChatSes
     .filter((v): v is number => typeof v === 'number');
   const avgWpm =
     wpmTurns.length > 0 ? Math.round(wpmTurns.reduce((s, v) => s + v, 0) / wpmTurns.length) : null;
-  const totalFillers = userMsgs.reduce((s, m) => s + m.feedback!.pronunciation.fillerCount, 0);
+  const totalFillers = userMsgs.reduce(
+    (s, m) => s + (m.feedback!.pronunciation.score !== null ? m.feedback!.pronunciation.fillerCount : 0),
+    0,
+  );
 
   const errorMap = new Map<WritingErrorCategory, number>();
   const correctionFreq = new Map<string, { item: WritingAiCorrection; count: number }>();
