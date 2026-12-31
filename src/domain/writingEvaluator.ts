@@ -219,6 +219,7 @@ const IGNORED_LT_RULES = new Set([
   'EN_QUOTES',
   'SMART_QUOTES',
   'DASH_RULE',
+  'UPPERCASE_SENTENCE_START',
   'UPPERCASE_SENTENCE_START_IGNORE',
   'WHITESPACE_RULE',
 ]);
@@ -651,7 +652,7 @@ async function fetchWithTimeout(
 export async function checkWithLanguageTool(
   text: string,
   variant: 'en-GB' | 'en-US',
-  options?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+  options?: { fetchImpl?: typeof fetch; timeoutMs?: number; picky?: boolean },
 ): Promise<{ corrections: WritingAiCorrection[]; weightedPenalty: number; matchCount: number }> {
   const fetchFn = options?.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
   if (!fetchFn) {
@@ -659,6 +660,7 @@ export async function checkWithLanguageTool(
   }
 
   const clipped = text.slice(0, MAX_LT_CHARS);
+  const usePicky = options?.picky !== false;
   const makeBody = (includePicky: boolean) => {
     const params = new URLSearchParams();
     params.append('text', clipped);
@@ -672,13 +674,13 @@ export async function checkWithLanguageTool(
     LANGUAGETOOL_URL,
     {
       method: 'POST',
-      body: makeBody(true),
+      body: makeBody(usePicky),
     },
     options?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   );
 
   // Retry once without "picky" if public endpoint rejects the parameter.
-  if (res.status === 400) {
+  if (usePicky && res.status === 400) {
     res = await fetchWithTimeout(
       fetchFn,
       LANGUAGETOOL_URL,

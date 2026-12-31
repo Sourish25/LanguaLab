@@ -1395,6 +1395,10 @@ export function SpeakingView({
                   playSound('click');
                   setLearnPhoneticsOpen(false);
                   setChatPartnerOpen(true);
+                  const main = typeof document !== 'undefined' ? document.querySelector('.main-container') : null;
+                  if (main && typeof main.scrollTo === 'function') {
+                    main.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
                 }}
               >
                 <SpeakingIcon size={16} />

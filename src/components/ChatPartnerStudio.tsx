@@ -8,10 +8,14 @@ import {
   type ChatScenarioId,
 } from '../data/chatPartnerScenarios';
 import {
+  buildPartnerTurn,
+  createInitialConversationMemory,
+  type ConversationMemory,
+} from '../domain/chatConversationEngine';
+import {
   analyzeChatTurn,
   computeSessionSummary,
   evaluateEchoPronunciation,
-  generatePartnerReply,
   getAdaptiveLevelSuggestion,
   getPersonalizedFocusTip,
   loadChatPartnerProfile,
@@ -89,6 +93,15 @@ function nowTimeLabel(): string {
   }
 }
 
+function getPersonaInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'CP';
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('');
+}
+
 export interface ChatPartnerStudioProps {
   studentKey: string;
   onBack: () => void;
@@ -109,9 +122,14 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const [speedIdx, setSpeedIdx] = useState<number>(1);
   const [autoListen, setAutoListen] = useState(false);
   const [hidePartnerText, setHidePartnerText] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const [simplerOpenIds, setSimplerOpenIds] = useState<Set<string>>(() => new Set());
+  const [exampleOpenIds, setExampleOpenIds] = useState<Set<string>>(() => new Set());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [usedFollowUps, setUsedFollowUps] = useState<number[]>([]);
+  const [memory, setMemory] = useState<ConversationMemory>(() =>
+    createInitialConversationMemory('', 'Independent', 'everyday-chat'),
+  );
   const [draft, setDraft] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSpeakingPartner, setIsSpeakingPartner] = useState(false);
@@ -124,14 +142,27 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const [summarySavedForSession, setSummarySavedForSession] = useState(false);
 
   // Echo Check mini-drill state
-  const [echoTarget, setEchoTarget] = useState<{ msgId: string; word: string; syllables: string } | null>(null);
+  const [echoTarget, setEchoTarget] = useState<{
+    msgId: string;
+    word: string;
+    syllables: string;
+    cue: string;
+    tip: string;
+  } | null>(null);
   const [echoInput, setEchoInput] = useState('');
   const [echoListening, setEchoListening] = useState(false);
+  const [echoNotice, setEchoNotice] = useState<string | null>(null);
   const [echoResult, setEchoResult] = useState<{ score: number; feedback: string } | null>(null);
 
   const mountedRef = useRef(true);
   const phaseRef = useRef<StudioPhase>('lobby');
   const sessionTokenRef = useRef(0);
+  const ttsUtteranceIdRef = useRef(0);
+  const echoTokenRef = useRef(0);
+  const accentTouchedRef = useRef(false);
+  const isAnalyzingRef = useRef(false);
+  const echoListeningRef = useRef(false);
+  const memoryRef = useRef<ConversationMemory>(memory);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const echoRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const listenStartRef = useRef<number>(0);
@@ -140,14 +171,21 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const confidenceRef = useRef<number[]>([]);
   const userStoppedMicRef = useRef(false);
   const autoListenRef = useRef(false);
-  const ttsCancelExpectedRef = useRef(false);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const echoInputRef = useRef<HTMLInputElement | null>(null);
+  const lobbyHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const summaryHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const startListeningRef = useRef<() => void>(() => {});
-  const submitTurnRef = useRef<(text: string, viaVoice: boolean, durationMs?: number, confidence?: number | null) => void>(() => {});
+  const submitTurnRef = useRef<
+    (text: string, viaVoice: boolean, durationMs?: number, confidence?: number | null) => void
+  >(() => {});
 
   phaseRef.current = phase;
   autoListenRef.current = autoListen;
+  memoryRef.current = memory;
+  isAnalyzingRef.current = isAnalyzing;
+  echoListeningRef.current = echoListening;
 
   const scenario = useMemo(() => getChatScenario(scenarioId), [scenarioId]);
   const levelConfig = CHAT_LEVEL_CONFIG[selectedLevel];
@@ -158,6 +196,12 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     () => messages.filter((m) => m.role === 'user'),
     [messages],
   );
+  const latestPartnerId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'partner') return messages[i].id;
+    }
+    return null;
+  }, [messages]);
   const adaptSuggestion = useMemo(
     () =>
       dismissedAdaptCount === userMessages.length
@@ -166,6 +210,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     [dismissedAdaptCount, selectedLevel, userMessages],
   );
   const summary = useMemo(() => computeSessionSummary(messages), [messages]);
+  const activeHints = memory.lastHints.length > 0 ? memory.lastHints : [...scenario.hints[selectedLevel]];
 
   useEffect(() => {
     const loaded = loadChatPartnerProfile(studentKey);
@@ -173,6 +218,24 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     if (loaded.lastLevel) setSelectedLevel(loaded.lastLevel);
     if (loaded.lastScenarioId) setScenarioId(loaded.lastScenarioId);
   }, [studentKey]);
+
+  // Focus management on phase changes
+  useEffect(() => {
+    if (phase === 'room') {
+      inputRef.current?.focus();
+    } else if (phase === 'summary') {
+      summaryHeadingRef.current?.focus();
+    } else if (phase === 'lobby') {
+      lobbyHeadingRef.current?.focus();
+    }
+  }, [phase]);
+
+  // Focus Echo input when Echo Check opens
+  useEffect(() => {
+    if (echoTarget) {
+      echoInputRef.current?.focus();
+    }
+  }, [echoTarget]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
@@ -193,7 +256,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   }, []);
 
   const stopPartnerSpeech = useCallback(() => {
-    ttsCancelExpectedRef.current = true;
+    ttsUtteranceIdRef.current += 1;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -212,6 +275,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   }, []);
 
   const stopEchoRecognition = useCallback(() => {
+    echoTokenRef.current += 1;
     const rec = echoRecognitionRef.current;
     echoRecognitionRef.current = null;
     if (rec) {
@@ -229,7 +293,8 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
   const stopListeningSilently = useCallback(() => {
     stopListenTimer();
-    userStoppedMicRef.current = true;
+    userStoppedMicRef.current = false;
+    finalTranscriptRef.current = '';
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     if (rec) {
@@ -277,10 +342,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
         return;
       }
       const targetAccent = options?.accentOverride ?? accent;
+      const myUtteranceId = ++ttsUtteranceIdRef.current;
       try {
-        ttsCancelExpectedRef.current = true;
         window.speechSynthesis.cancel();
-        ttsCancelExpectedRef.current = false;
 
         const utterance = new SpeechSynthesisUtterance(text);
         const voices =
@@ -297,25 +361,28 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           Math.max(0.68, Math.min(1.28, CHAT_LEVEL_CONFIG[selectedLevel].speechRate * speedFactor));
         utterance.rate = Number(computedRate.toFixed(2));
         utterance.onend = () => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || ttsUtteranceIdRef.current !== myUtteranceId) return;
           setIsSpeakingPartner(false);
           if (
             options?.triggerAutoListen &&
-            !ttsCancelExpectedRef.current &&
             autoListenRef.current &&
-            phaseRef.current === 'room'
+            phaseRef.current === 'room' &&
+            !isAnalyzingRef.current &&
+            !echoListeningRef.current
           ) {
             startListeningRef.current();
           }
         };
         utterance.onerror = () => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || ttsUtteranceIdRef.current !== myUtteranceId) return;
           setIsSpeakingPartner(false);
         };
         setIsSpeakingPartner(true);
         window.speechSynthesis.speak(utterance);
       } catch {
-        setIsSpeakingPartner(false);
+        if (ttsUtteranceIdRef.current === myUtteranceId) {
+          setIsSpeakingPartner(false);
+        }
       }
     },
     [accent, availableVoices, selectedLevel, speedFactor],
@@ -329,17 +396,17 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
       recognitionConfidence?: number | null,
     ) => {
       const clean = rawText.trim();
-      if (!clean || isAnalyzing) return;
+      if (!clean || isAnalyzingRef.current) return;
       const activeToken = sessionTokenRef.current;
       const activeScenarioId = scenarioId;
       const activeLevel = selectedLevel;
-      const turnIdx = messages.filter((m) => m.role === 'user').length;
       const userMsgId = makeMsgId('u');
 
       playSound('click');
       setDraft('');
       setVoiceNotice(null);
       setIsAnalyzing(true);
+      isAnalyzingRef.current = true;
       setMessages((prev) => [
         ...prev,
         {
@@ -373,33 +440,36 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           }),
         );
 
-        const reply = generatePartnerReply({
+        const turn = buildPartnerTurn({
           scenarioId: activeScenarioId,
           level: activeLevel,
           userText: clean,
-          feedback,
-          turnIndex: turnIdx,
-          usedFollowUpIndices: usedFollowUps,
+          memory: memoryRef.current,
         });
-        setUsedFollowUps((prev) => [...prev, reply.followUpIndex].slice(-6));
+        memoryRef.current = turn.nextMemory;
+        setMemory(turn.nextMemory);
 
         const partnerMsg: ChatMessage = {
           id: makeMsgId('p'),
           role: 'partner',
-          text: reply.text,
+          text: turn.text,
+          simplerText: turn.simplerText,
+          exampleReply: turn.exampleReply,
           timestamp: nowTimeLabel(),
         };
         setMessages((prev) => [...prev, partnerMsg]);
         setIsAnalyzing(false);
+        isAnalyzingRef.current = false;
         playSound(feedback.corrections.length === 0 ? 'success' : 'click');
-        speakUtterance(reply.text, { triggerAutoListen: true });
+        speakUtterance(turn.text, { triggerAutoListen: true });
       } catch {
         if (!mountedRef.current || sessionTokenRef.current !== activeToken) return;
         setIsAnalyzing(false);
+        isAnalyzingRef.current = false;
         setVoiceNotice('Could not finish analyzing that turn. Please try again.');
       }
     },
-    [isAnalyzing, messages, scenarioId, selectedLevel, speakUtterance, usedFollowUps],
+    [scenarioId, selectedLevel, speakUtterance],
   );
 
   submitTurnRef.current = (text, viaVoice, durationMs, confidence) => {
@@ -410,11 +480,12 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setVoiceNotice(
-        'Live microphone speech recognition is unavailable in this browser. Type your reply below to get instant grammar and coaching feedback.',
+        'Live microphone speech recognition is unavailable in this browser. Type your reply below for full coaching and partner replies.',
       );
       return;
     }
     stopPartnerSpeech();
+    stopEchoRecognition();
     stopListeningSilently();
     setVoiceNotice(null);
 
@@ -465,10 +536,15 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
         stopListenTimer();
         setIsListening(false);
         const code = event?.error ?? '';
+        if (code !== 'aborted') {
+          finalTranscriptRef.current = '';
+        }
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           setVoiceNotice('Microphone permission was denied. Allow mic access or type your reply below.');
-        } else if (code !== 'aborted' && code !== 'no-speech') {
-          setVoiceNotice(`Voice capture paused (${code}). You can retry or type your reply below.`);
+        } else if (code === 'no-speech') {
+          setVoiceNotice('No speech heard. Tap Start Speaking to try again or type your reply below.');
+        } else if (code !== 'aborted') {
+          setVoiceNotice(`Voice capture paused (${code}). Retry or type your reply below.`);
         }
       };
 
@@ -478,15 +554,22 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
         recognitionRef.current = null;
         setIsListening(false);
         const captured = finalTranscriptRef.current.trim();
+        const shouldSubmit = userStoppedMicRef.current && captured.length > 0;
         const elapsed = Math.max(0, Date.now() - listenStartRef.current);
         const avgConf =
           confidenceRef.current.length > 0
             ? confidenceRef.current.reduce((s, v) => s + v, 0) / confidenceRef.current.length
             : null;
+        userStoppedMicRef.current = false;
+        finalTranscriptRef.current = '';
         setInterimText('');
         setListenElapsedMs(0);
-        if (captured && (userStoppedMicRef.current || phaseRef.current === 'room')) {
+        if (shouldSubmit && phaseRef.current === 'room') {
           submitTurnRef.current(captured, true, elapsed, avgConf);
+        } else if (captured && phaseRef.current === 'room') {
+          // Put unexpected cut-off transcript safely into input box so nothing is lost or prematurely submitted.
+          setDraft(captured);
+          setVoiceNotice('Mic paused automatically. Review your captured words below and press Send.');
         }
       };
 
@@ -497,7 +580,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
       setIsListening(false);
       setVoiceNotice('Could not start microphone capture. Type your reply below instead.');
     }
-  }, [accent, stopListenTimer, stopListeningSilently, stopPartnerSpeech]);
+  }, [accent, stopEchoRecognition, stopListenTimer, stopListeningSilently, stopPartnerSpeech]);
 
   startListeningRef.current = startListening;
 
@@ -525,6 +608,27 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     }
   };
 
+  const handleLevelChange = (nextLevel: ChatProficiencyLevel) => {
+    setSelectedLevel(nextLevel);
+    const meta = getChatScenario(scenarioId);
+    setMemory((prev) => {
+      const updated = { ...prev, lastHints: [...meta.hints[nextLevel]] };
+      memoryRef.current = updated;
+      return updated;
+    });
+  };
+
+  const handleAccentChange = (nextAccent: AccentCode) => {
+    accentTouchedRef.current = true;
+    stopPartnerSpeech();
+    stopEchoRecognition();
+    if (isListening) {
+      stopListeningSilently();
+      setVoiceNotice('Accent updated. Tap Start Speaking to resume with the new accent.');
+    }
+    setAccent(nextAccent);
+  };
+
   const handleStartScenario = (nextId: ChatScenarioId) => {
     const meta = getChatScenario(nextId);
     sessionTokenRef.current += 1;
@@ -532,38 +636,54 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     stopListeningSilently();
     stopEchoRecognition();
 
+    const chosenAccent = accentTouchedRef.current ? accent : meta.accentDefault;
+    const openerText = meta.openers[selectedLevel];
+    const initialMem = createInitialConversationMemory(openerText, selectedLevel, nextId);
+    memoryRef.current = initialMem;
+    setMemory(initialMem);
+
+    setIsAnalyzing(false);
+    isAnalyzingRef.current = false;
     setScenarioId(nextId);
-    setAccent(meta.accentDefault);
-    setUsedFollowUps([]);
+    setAccent(chosenAccent);
+    setSettingsOpen(false);
     setRevealedIds(new Set());
+    setSimplerOpenIds(new Set());
+    setExampleOpenIds(new Set());
     setDraft('');
     setVoiceNotice(null);
     setEchoTarget(null);
+    setEchoInput('');
+    setEchoNotice(null);
     setEchoResult(null);
     setDismissedAdaptCount(-1);
     setSummarySavedForSession(false);
 
-    const openerText = meta.openers[selectedLevel];
     setMessages([
       {
         id: makeMsgId('p'),
         role: 'partner',
         text: openerText,
+        simplerText: initialMem.lastSimplerText,
+        exampleReply: initialMem.lastExampleReply,
         timestamp: nowTimeLabel(),
       },
     ]);
     setPhase('room');
     playSound('click');
     speakUtterance(openerText, {
-      accentOverride: meta.accentDefault,
+      accentOverride: chosenAccent,
       triggerAutoListen: true,
     });
   };
 
   const handleEndSession = () => {
+    sessionTokenRef.current += 1;
     stopPartnerSpeech();
     stopListeningSilently();
     stopEchoRecognition();
+    setIsAnalyzing(false);
+    isAnalyzingRef.current = false;
     playSound('click');
     if (!summarySavedForSession && userMessages.length > 0) {
       setProfile((prev) => {
@@ -587,6 +707,12 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     stopPartnerSpeech();
     stopListeningSilently();
     stopEchoRecognition();
+    setIsAnalyzing(false);
+    isAnalyzingRef.current = false;
+    setEchoTarget(null);
+    setEchoInput('');
+    setEchoNotice(null);
+    setEchoResult(null);
     setPhase('lobby');
   };
 
@@ -594,14 +720,15 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
     if (!echoTarget) return;
     const clean = spokenText.trim();
     if (!clean) return;
+    setEchoNotice(null);
     const evalResult = evaluateEchoPronunciation(echoTarget.word, clean, 1200);
     const score = evalResult.pronunciationScore ?? evalResult.accuracyPercent ?? 0;
     const feedback =
       score >= 85
-        ? `Strong match (${score}%). Sounds clear and natural.`
+        ? `Clear match (${score}%). Sounds natural.`
         : score >= 60
-          ? `Close (${score}%). Listen slowly and repeat each syllable: ${echoTarget.syllables}.`
-          : `Needs another try (${score}%). Focus on the syllable beats: ${echoTarget.syllables}.`;
+          ? `Close (${score}%). Aim for: ${echoTarget.cue}.`
+          : `Try once more (${score}%). Break it down: ${echoTarget.cue}.`;
     setEchoResult({ score, feedback });
     playSound(score >= 85 ? 'success' : 'click');
   };
@@ -609,11 +736,14 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   const handleStartEchoMic = () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setVoiceNotice('Mic check unavailable in this browser. Type what you said in the Echo Check box.');
+      setEchoNotice('Mic check unavailable in this browser. Type what you said below.');
       return;
     }
     stopPartnerSpeech();
+    stopListeningSilently();
     stopEchoRecognition();
+    setEchoNotice(null);
+    const myEchoToken = ++echoTokenRef.current;
     try {
       const rec = new Ctor();
       rec.continuous = false;
@@ -621,39 +751,54 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
       rec.lang = accent;
       setEchoListening(true);
       rec.onresult = (evt) => {
+        if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
         const said = evt.results[0]?.[0]?.transcript ?? '';
         setEchoInput(said);
         handleRunEchoCheck(said);
       };
-      rec.onerror = () => {
+      rec.onerror = (evt) => {
+        if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
         setEchoListening(false);
+        const code = evt?.error ?? '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setEchoNotice('Microphone access denied. Type what you said instead.');
+        } else if (code !== 'aborted') {
+          setEchoNotice('Could not hear that clearly. Try again or type below.');
+        }
       };
       rec.onend = () => {
+        if (!mountedRef.current || echoTokenRef.current !== myEchoToken) return;
         echoRecognitionRef.current = null;
         setEchoListening(false);
       };
       echoRecognitionRef.current = rec;
       rec.start();
     } catch {
-      setEchoListening(false);
+      if (echoTokenRef.current === myEchoToken) {
+        setEchoListening(false);
+        setEchoNotice('Could not start Echo Check mic. Type the word below.');
+      }
     }
   };
 
-  const toggleRevealPartnerText = (msgId: string) => {
-    setRevealedIds((prev) => {
+  const toggleInSet = (
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+    id: string,
+  ) => {
+    setter((prev) => {
       const next = new Set(prev);
-      if (next.has(msgId)) next.delete(msgId);
-      else next.add(msgId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
   const statusText = isAnalyzing
-    ? 'Analyzing Turn...'
+    ? 'Thinking...'
     : isListening
       ? 'Listening...'
       : isSpeakingPartner
-        ? 'Partner Speaking...'
+        ? 'Speaking...'
         : 'Ready';
 
   const statusClass = isListening
@@ -665,15 +810,22 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   if (phase === 'lobby') {
     return (
       <section className="panel-card scroll-reveal" aria-labelledby="chat-partner-heading">
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
           <div className="skill-identity">
             <div className="skill-icon-box">
               <SpeakingIcon size={18} />
             </div>
             <div>
-              <h2 id="chat-partner-heading" style={{ margin: 0 }}>Chat Partner</h2>
+              <h2
+                id="chat-partner-heading"
+                ref={lobbyHeadingRef}
+                tabIndex={-1}
+                style={{ margin: 0 }}
+              >
+                Chat Partner
+              </h2>
               <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-                Real-time voice conversations with live grammar coaching, pronunciation checks, adaptive levels, and personal focus goals.
+                Context-aware speaking sessions with live grammar edits, phonetic stress cues, adaptive levels, and personal focus goals.
               </p>
             </div>
           </div>
@@ -690,14 +842,12 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           </button>
         </div>
 
-        <div className="chatp-focus-banner" role="status" style={{ marginBottom: '14px' }}>
-          <strong style={{ color: 'var(--accent-lime)', fontSize: '0.88rem' }}>
-            {focusTip.headline}
-          </strong>
+        <div className="chatp-focus-banner" role="status" style={{ marginBottom: '12px' }}>
+          <strong className="chatp-focus-title">{focusTip.headline}</strong>
           <span className="muted-copy" style={{ fontSize: '0.82rem' }}>{focusTip.detail}</span>
         </div>
 
-        <div className="chatp-stats-strip" style={{ marginBottom: '16px' }}>
+        <div className="chatp-stats-strip" style={{ marginBottom: '14px' }}>
           <div className="chatp-stat-tile">
             <strong>{profile.sessionsCompleted}</strong>
             <span>Sessions</span>
@@ -712,7 +862,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           </div>
           <div className="chatp-stat-tile">
             <strong>{profile.avgClarityScore !== null ? `${profile.avgClarityScore}%` : '--'}</strong>
-            <span>Avg Clarity</span>
+            <span>Voice Clarity</span>
           </div>
           <div className="chatp-stat-tile">
             <strong>{profile.cleanTurnStreak}</strong>
@@ -720,11 +870,11 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           </div>
         </div>
 
-        <div style={{ marginBottom: '16px' }}>
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-            <h3 style={{ fontSize: '0.96rem', margin: 0 }}>Choose Your Proficiency Level</h3>
-            <span className="muted-copy" style={{ fontSize: '0.8rem' }}>
-              Target pace: {levelConfig.targetWpm[0]}-{levelConfig.targetWpm[1]} WPM
+        <div style={{ marginBottom: '14px' }}>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+            <h3 style={{ fontSize: '0.94rem', margin: 0 }}>Proficiency Level</h3>
+            <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+              {levelConfig.description} Target pace: {levelConfig.targetWpm[0]}-{levelConfig.targetWpm[1]} WPM.
             </span>
           </div>
           <div className="chatp-level-pills" role="group" aria-label="Proficiency level selector">
@@ -743,9 +893,6 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
               </button>
             ))}
           </div>
-          <p className="muted-copy" style={{ fontSize: '0.82rem', marginTop: '6px' }}>
-            {levelConfig.description}
-          </p>
         </div>
 
         <div className="chatp-scenario-grid" aria-label="Conversation scenarios">
@@ -757,11 +904,16 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                 className={`chatp-scenario-card${isRecent ? ' is-recent' : ''}`}
               >
                 <div className="row-between" style={{ gap: '8px', alignItems: 'flex-start' }}>
-                  <div>
-                    <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{item.title}</h3>
-                    <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
-                      {item.personaName} · {item.personaRole}
+                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <span className="chatp-avatar" aria-hidden="true">
+                      {getPersonaInitials(item.personaName)}
                     </span>
+                    <div>
+                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{item.title}</h3>
+                      <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
+                        {item.personaName} · {item.personaRole}
+                      </span>
+                    </div>
                   </div>
                   {isRecent && (
                     <span className="status-tag status-tag-passed">Recent</span>
@@ -795,8 +947,8 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
         </div>
 
         {profile.learnedUpgrades.length > 0 && (
-          <div style={{ marginTop: '16px' }}>
-            <h3 style={{ fontSize: '0.88rem', marginBottom: '6px' }}>Saved Vocabulary Upgrades</h3>
+          <div style={{ marginTop: '14px' }}>
+            <h3 style={{ fontSize: '0.88rem', marginBottom: '6px' }}>Saved Phrasing Upgrades</h3>
             <div className="row-wrap" style={{ gap: '6px' }}>
               {profile.learnedUpgrades.slice(0, 6).map((up) => (
                 <span key={up} className="status-tag status-tag-passed">{up}</span>
@@ -809,113 +961,144 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
   }
 
   if (phase === 'summary') {
+    const isEmptySession = summary.turnCount === 0;
     return (
       <section className="panel-card scroll-reveal" aria-labelledby="chat-summary-heading">
-        <div className="chatp-summary-hero" style={{ marginBottom: '16px' }}>
+        <div className={`chatp-summary-hero${isEmptySession ? ' is-empty' : ''}`} style={{ marginBottom: '16px' }}>
           <div>
-            <span className="status-tag status-tag-passed" style={{ marginBottom: '6px', display: 'inline-block' }}>
-              Session Complete · {scenario.title}
+            <span
+              className={`status-tag ${isEmptySession ? 'status-tag-neutral' : 'status-tag-passed'}`}
+              style={{ marginBottom: '6px', display: 'inline-block' }}
+            >
+              {isEmptySession ? 'No Turns Recorded' : `Session Complete · ${scenario.title}`}
             </span>
-            <h2 id="chat-summary-heading" style={{ margin: 0 }}>Session Coaching Summary</h2>
+            <h2
+              id="chat-summary-heading"
+              ref={summaryHeadingRef}
+              tabIndex={-1}
+              style={{ margin: 0 }}
+            >
+              {isEmptySession ? 'Ready When You Are' : 'Session Coaching Summary'}
+            </h2>
             <p className="muted-copy" style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-              Practiced at {selectedLevel} level with {scenario.personaName} ({scenario.personaRole}).
+              {isEmptySession
+                ? 'Send at least one spoken or typed reply to unlock your grammar review, Before vs After polish, and personalized drill.'
+                : `Practiced at ${selectedLevel} level with ${scenario.personaName} (${scenario.personaRole}).`}
             </p>
           </div>
-          <div className="chatp-score-badge" aria-label="Overall session score">
-            {summary.overallScore}%
-          </div>
-        </div>
-
-        <div className="chatp-stats-strip" style={{ marginBottom: '16px' }}>
-          <div className="chatp-stat-tile">
-            <strong>{summary.grammarAvg}%</strong>
-            <span>Grammar Avg</span>
-          </div>
-          <div className="chatp-stat-tile">
-            <strong>{summary.clarityAvg}%</strong>
-            <span>Clarity Avg</span>
-          </div>
-          <div className="chatp-stat-tile">
-            <strong>{summary.avgWpm !== null ? `${summary.avgWpm}` : '--'}</strong>
-            <span>Avg WPM</span>
-          </div>
-          <div className="chatp-stat-tile">
-            <strong>{summary.turnCount}</strong>
-            <span>Turns</span>
-          </div>
-          <div className="chatp-stat-tile">
-            <strong>{summary.totalWords}</strong>
-            <span>Words</span>
-          </div>
-          <div className="chatp-stat-tile">
-            <strong>{summary.totalFillers}</strong>
-            <span>Fillers</span>
-          </div>
-        </div>
-
-        {summary.topErrors.length > 0 && (
-          <div style={{ marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Top Error Patterns</h3>
-            <div className="row-wrap" style={{ gap: '8px' }}>
-              {summary.topErrors.map((err) => (
-                <span key={err.category} className="status-tag status-tag-blocked">
-                  {err.category}: {err.count}
-                </span>
-              ))}
+          {!isEmptySession && (
+            <div className="chatp-score-badge" aria-label="Overall session score">
+              {summary.overallScore}%
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
-        {summary.keyCorrections.length > 0 && (
-          <div style={{ marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Key Corrections to Practice</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {summary.keyCorrections.map((fix, idx) => (
-                <div key={`${fix.original}-${idx}`} className="chatp-coach-fix">
-                  <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
-                    <span>
-                      <span className="status-tag status-tag-neutral" style={{ marginRight: '6px' }}>
-                        {fix.category ?? 'Grammar'}
-                      </span>
-                      <del>{fix.original}</del> {'->'} <strong>{fix.suggestion}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => speakUtterance(fix.suggestion, { rateOverride: 0.88 })}
-                    >
-                      <SoundOnIcon size={14} />
-                      <span>Listen</span>
-                    </button>
-                  </div>
-                  <span className="muted-copy" style={{ fontSize: '0.78rem' }}>{fix.reason}</span>
+        {!isEmptySession && (
+          <>
+            <div className="chatp-stats-strip" style={{ marginBottom: '16px' }}>
+              <div className="chatp-stat-tile">
+                <strong>{summary.grammarAvg}%</strong>
+                <span>Grammar Avg</span>
+              </div>
+              <div className="chatp-stat-tile">
+                <strong>{summary.clarityAvg !== null ? `${summary.clarityAvg}%` : 'Typed'}</strong>
+                <span>Voice Clarity</span>
+              </div>
+              <div className="chatp-stat-tile">
+                <strong>{summary.avgWpm !== null ? `${summary.avgWpm}` : '--'}</strong>
+                <span>Avg WPM</span>
+              </div>
+              <div className="chatp-stat-tile">
+                <strong>{summary.turnCount}</strong>
+                <span>Turns</span>
+              </div>
+              <div className="chatp-stat-tile">
+                <strong>{summary.totalWords}</strong>
+                <span>Words</span>
+              </div>
+              <div className="chatp-stat-tile">
+                <strong>{summary.totalFillers}</strong>
+                <span>Fillers</span>
+              </div>
+            </div>
+
+            {summary.beforeAfterPairs.length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Before vs After Polish</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {summary.beforeAfterPairs.map((pair, idx) => (
+                    <div key={`${pair.focus}-${idx}`} className="chatp-polish-card">
+                      <div className="chatp-polish-col">
+                        <span className="chatp-polish-label">You said ({pair.focus})</span>
+                        <span>{pair.original}</span>
+                      </div>
+                      <div className="chatp-polish-col">
+                        <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                          <span className="chatp-polish-label is-lime">More natural</span>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-label={`Listen to polished version ${idx + 1}`}
+                            onClick={() => speakUtterance(pair.improved, { rateOverride: 0.9 })}
+                          >
+                            <SoundOnIcon size={13} />
+                            <span>Listen</span>
+                          </button>
+                        </div>
+                        <strong style={{ color: 'var(--text-primary)' }}>{pair.improved}</strong>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
+              </div>
+            )}
 
-        {summary.vocabUpgrades.length > 0 && (
-          <div style={{ marginBottom: '16px' }}>
-            <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Vocabulary Upgrades</h3>
-            <div className="row-wrap" style={{ gap: '8px' }}>
-              {summary.vocabUpgrades.map((up) => (
-                <span key={up.basic} className="status-tag status-tag-passed">
-                  {up.basic} {'->'} {up.stronger}
+            {summary.topErrors.length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Top Error Patterns</h3>
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  {summary.topErrors.map((err) => (
+                    <span key={err.category} className="status-tag status-tag-blocked">
+                      {err.category}: {err.count}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {summary.vocabUpgrades.length > 0 && (
+              <div style={{ marginBottom: '16px' }}>
+                <h3 style={{ fontSize: '0.94rem', marginBottom: '8px' }}>Phrasing Upgrades to Keep</h3>
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  {summary.vocabUpgrades.map((up) => (
+                    <span key={up.basic} className="status-tag status-tag-passed">
+                      {up.basic} → {up.stronger}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="chatp-drill-grid" style={{ marginBottom: '18px' }}>
+              <div className="chatp-focus-banner">
+                <strong className="chatp-focus-title">
+                  Recommended Next Study Topic: {summary.recommendedStudyTopic.label}
+                </strong>
+                <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                  {summary.recommendedStudyTopic.reason}
                 </span>
-              ))}
+              </div>
+              <div className="chatp-focus-banner is-orange">
+                <strong className="chatp-focus-title">
+                  1-Minute Drill: {summary.nextDrill.title}
+                </strong>
+                <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
+                  {summary.nextDrill.instruction}
+                </span>
+              </div>
             </div>
-          </div>
+          </>
         )}
-
-        <div className="chatp-focus-banner" style={{ marginBottom: '18px' }}>
-          <strong style={{ color: 'var(--accent-lime)', fontSize: '0.88rem' }}>
-            Recommended Next Study Topic: {summary.recommendedStudyTopic.label}
-          </strong>
-          <span className="muted-copy" style={{ fontSize: '0.82rem' }}>
-            {summary.recommendedStudyTopic.reason}
-          </span>
-        </div>
 
         <div className="row-wrap" style={{ gap: '10px' }}>
           <button
@@ -923,7 +1106,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
             className="btn btn-primary"
             onClick={() => handleStartScenario(scenarioId)}
           >
-            Start New Session
+            {isEmptySession ? 'Return to Chat' : 'Start New Session'}
           </button>
           <button
             type="button"
@@ -951,6 +1134,9 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
               <ArrowLeftIcon size={15} />
               <span>Scenarios</span>
             </button>
+            <span className="chatp-avatar is-sm" aria-hidden="true">
+              {getPersonaInitials(scenario.personaName)}
+            </span>
             <div>
               <h2 id="chat-room-heading" style={{ fontSize: '1.05rem', margin: 0 }}>
                 {scenario.title}
@@ -959,7 +1145,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                 {scenario.personaName} · {scenario.personaRole}
               </span>
             </div>
-            <span className={statusClass} aria-live="polite">{statusText}</span>
+            <span className={statusClass} role="status" aria-live="polite">{statusText}</span>
           </div>
 
           <div className="row-wrap" style={{ gap: '8px', alignItems: 'center' }}>
@@ -967,18 +1153,39 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
               aria-label="Proficiency level"
               className="chatp-select"
               value={selectedLevel}
-              onChange={(e) => setSelectedLevel(e.target.value as ChatProficiencyLevel)}
+              onChange={(e) => handleLevelChange(e.target.value as ChatProficiencyLevel)}
             >
               {CHAT_LEVELS.map((lvl) => (
                 <option key={lvl} value={lvl}>{lvl}</option>
               ))}
             </select>
 
+            <button
+              type="button"
+              className={`chatp-toggle-btn${settingsOpen ? ' is-on' : ''}`}
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((prev) => !prev)}
+            >
+              Voice &amp; Display
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleEndSession}
+            >
+              End &amp; Review Session
+            </button>
+          </div>
+        </div>
+
+        {settingsOpen && (
+          <div className="chatp-settings-drawer" role="region" aria-label="Voice and display settings">
             <select
               aria-label="Partner accent"
               className="chatp-select"
               value={accent}
-              onChange={(e) => setAccent(e.target.value as AccentCode)}
+              onChange={(e) => handleAccentChange(e.target.value as AccentCode)}
             >
               {ACCENTS.map((a) => (
                 <option key={a.code} value={a.code}>{a.label}</option>
@@ -989,7 +1196,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
               type="button"
               className="chatp-toggle-btn"
               onClick={() => setSpeedIdx((prev) => (prev + 1) % SPEED_STEPS.length)}
-              aria-label="Cycle playback speed"
+              aria-label={`Cycle playback speed, currently ${speedFactor}x`}
             >
               Speed: {speedFactor}x
             </button>
@@ -1011,16 +1218,8 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
             >
               Hide Partner Text
             </button>
-
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={handleEndSession}
-            >
-              End &amp; Review Session
-            </button>
           </div>
-        </div>
+        )}
 
         {adaptSuggestion && (
           <div className="chatp-adapt-banner" role="status">
@@ -1031,7 +1230,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                 className="btn btn-primary btn-sm"
                 onClick={() => {
                   playSound('success');
-                  setSelectedLevel(adaptSuggestion.suggestedLevel);
+                  handleLevelChange(adaptSuggestion.suggestedLevel);
                   setDismissedAdaptCount(userMessages.length);
                 }}
               >
@@ -1048,15 +1247,19 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           </div>
         )}
 
-        <div className="chatp-transcript" role="log" aria-live="polite" aria-label="Conversation transcript">
+        <div className="chatp-transcript" role="log" aria-label="Conversation transcript">
           {messages.map((msg) => {
             if (msg.role === 'partner') {
               const hidden = hidePartnerText && !revealedIds.has(msg.id);
+              const isLatest = msg.id === latestPartnerId;
+              const isSimplerOpen = simplerOpenIds.has(msg.id) && Boolean(msg.simplerText);
+              const isExampleOpen = exampleOpenIds.has(msg.id) && Boolean(msg.exampleReply);
+
               return (
                 <div key={msg.id} className="chatp-msg-wrap is-partner">
                   <div className="chatp-bubble is-partner">
                     {hidden
-                      ? 'Audio message hidden for listening immersion. Replay or tap Reveal to inspect.'
+                      ? 'Audio message hidden for listening practice. Replay or tap Reveal to read.'
                       : msg.text}
                   </div>
                   <div className="chatp-msg-meta">
@@ -1064,26 +1267,90 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
+                      aria-label={`Replay ${scenario.personaName}'s message`}
                       onClick={() => speakUtterance(msg.text)}
                     >
-                      <SoundOnIcon size={14} />
+                      <SoundOnIcon size={13} />
                       <span>Replay</span>
                     </button>
+                    {isLatest && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-label={`Play ${scenario.personaName}'s message slower`}
+                        onClick={() => speakUtterance(msg.text, { rateOverride: 0.78 })}
+                      >
+                        Slower
+                      </button>
+                    )}
+                    {!hidden && (isLatest || isSimplerOpen) && msg.simplerText && msg.simplerText !== msg.text && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-expanded={isSimplerOpen}
+                        aria-label={`${isSimplerOpen ? 'Hide' : 'Show'} simpler version of ${scenario.personaName}'s message`}
+                        onClick={() => toggleInSet(setSimplerOpenIds, msg.id)}
+                      >
+                        {isSimplerOpen ? 'Hide Simpler' : 'Simpler'}
+                      </button>
+                    )}
+                    {!hidden && (isLatest || isExampleOpen) && msg.exampleReply && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-expanded={isExampleOpen}
+                        aria-label={`${isExampleOpen ? 'Hide' : 'Show'} example reply`}
+                        onClick={() => toggleInSet(setExampleOpenIds, msg.id)}
+                      >
+                        {isExampleOpen ? 'Hide Example' : 'Example Reply'}
+                      </button>
+                    )}
                     {hidePartnerText && (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => toggleRevealPartnerText(msg.id)}
+                        aria-label={`${hidden ? 'Reveal' : 'Hide'} ${scenario.personaName}'s message text`}
+                        onClick={() => toggleInSet(setRevealedIds, msg.id)}
                       >
                         {hidden ? 'Reveal' : 'Hide'}
                       </button>
                     )}
                   </div>
+                  {!hidden && isSimplerOpen && (
+                    <div className="chatp-helper-box">
+                      <span className="chatp-polish-label">Simpler version</span>
+                      <span>{msg.simplerText}</span>
+                    </div>
+                  )}
+                  {!hidden && isExampleOpen && (
+                    <div className="chatp-helper-box is-lime">
+                      <div className="row-between" style={{ gap: '8px', alignItems: 'center' }}>
+                        <span className="chatp-polish-label is-lime">Model answer you can adapt</span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          aria-label="Listen to model answer"
+                          onClick={() => speakUtterance(msg.exampleReply!, { rateOverride: 0.9 })}
+                        >
+                          <SoundOnIcon size={13} />
+                          <span>Listen</span>
+                        </button>
+                      </div>
+                      <span>{msg.exampleReply}</span>
+                    </div>
+                  )}
                 </div>
               );
             }
 
             const fb = msg.feedback;
+            const hasDetails =
+              fb &&
+              (fb.corrections.length > 0 ||
+                Boolean(fb.vocabUpgrade) ||
+                fb.pronunciation.trickyWords.length > 0 ||
+                Boolean(fb.coachingNote));
+
             return (
               <div key={msg.id} className="chatp-msg-wrap is-user">
                 <div className="chatp-bubble is-user">{msg.text}</div>
@@ -1094,14 +1361,15 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                       <span
                         className={`status-tag ${fb.corrections.length === 0 ? 'status-tag-passed' : 'status-tag-blocked'}`}
                       >
-                        Grammar {fb.grammarScore}% ·{' '}
                         {fb.corrections.length === 0
                           ? 'Clean'
-                          : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'}`}
+                          : `${fb.corrections.length} edit${fb.corrections.length === 1 ? '' : 's'} · ${fb.grammarScore}%`}
                       </span>
-                      <span className="status-tag status-tag-neutral">
-                        Clarity {fb.pronunciation.score}% ({fb.pronunciation.confidenceLabel})
-                      </span>
+                      {fb.pronunciation.score !== null && (
+                        <span className="status-tag status-tag-neutral">
+                          Clarity {fb.pronunciation.score}%
+                        </span>
+                      )}
                       {fb.pronunciation.wpm !== null && (
                         <span className="status-tag status-tag-neutral">
                           {fb.pronunciation.wpm} WPM · {fb.pronunciation.paceLabel}
@@ -1116,25 +1384,21 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                   )}
                 </div>
 
-                {fb && (
+                {fb && hasDetails && (
                   <div className="chatp-coach-card" aria-label="Turn coaching feedback">
-                    {fb.corrections.length === 0 ? (
-                      <div className="row-wrap" style={{ gap: '6px', color: 'var(--accent-lime)', fontWeight: 600 }}>
-                        <CheckIcon size={14} />
-                        <span>Clean grammar on this turn.</span>
-                      </div>
-                    ) : (
+                    {fb.corrections.length > 0 && (
                       <>
                         <div className="row-between" style={{ gap: '8px', flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: '0.8rem', color: 'var(--accent-orange-text)' }}>
-                            Live Grammar Coach ({fb.corrections.length})
+                            Grammar &amp; Phrasing Coach ({fb.corrections.length})
                           </strong>
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
+                            aria-label="Play corrected sentence"
                             onClick={() => speakUtterance(fb.correctedText, { rateOverride: 0.9 })}
                           >
-                            <SoundOnIcon size={14} />
+                            <SoundOnIcon size={13} />
                             <span>Say Corrected</span>
                           </button>
                         </div>
@@ -1144,7 +1408,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                               <span className="status-tag status-tag-neutral" style={{ marginRight: '6px' }}>
                                 {fix.category ?? 'Grammar'}
                               </span>
-                              <del>{fix.original}</del> {'->'} <strong>{fix.suggestion}</strong>
+                              <del>{fix.original}</del> {'→'} <strong>{fix.suggestion}</strong>
                             </div>
                             <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
                               {fix.reason}
@@ -1152,7 +1416,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                           </div>
                         ))}
                         {fb.recastHint && (
-                          <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                          <span className="muted-copy" style={{ fontSize: '0.78rem' }}>
                             {fb.recastHint}
                           </span>
                         )}
@@ -1161,23 +1425,36 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
                     {fb.vocabUpgrade && (
                       <div className="chatp-vocab-tip">
-                        Vocabulary upgrade: replace &quot;{fb.vocabUpgrade.basic}&quot; with{' '}
-                        <strong>&quot;{fb.vocabUpgrade.stronger}&quot;</strong>.
+                        <strong>Sharper phrasing:</strong> &quot;{fb.vocabUpgrade.basic}&quot; {'→'}{' '}
+                        <strong>&quot;{fb.vocabUpgrade.stronger}&quot;</strong>
+                        <div className="muted-copy" style={{ fontSize: '0.75rem', marginTop: '2px' }}>
+                          {fb.vocabUpgrade.reason}
+                        </div>
+                      </div>
+                    )}
+
+                    {fb.coachingNote && (
+                      <div className={`chatp-coach-note${fb.corrections.length === 0 ? ' is-clean' : ''}`}>
+                        {fb.corrections.length === 0 && <CheckIcon size={13} />}
+                        <span>{fb.coachingNote}</span>
                       </div>
                     )}
 
                     {fb.pronunciation.trickyWords.length > 0 && (
                       <div className="row-wrap" style={{ gap: '6px', alignItems: 'center' }}>
                         <span className="muted-copy" style={{ fontSize: '0.75rem' }}>
-                          Pronunciation practice:
+                          {msg.viaVoice ? 'Pronunciation cues:' : 'Prep cues:'}
                         </span>
                         {fb.pronunciation.trickyWords.map((tw) => (
-                          <span key={tw.word} className="chatp-tricky-chip">
-                            <strong>{tw.word}</strong>
-                            <span className="muted-copy">({tw.syllables})</span>
+                          <span key={tw.word} className="chatp-cue-row">
+                            <span className="chatp-tricky-chip">
+                              <strong>{tw.word}</strong>
+                              <span className="muted-copy">{tw.cue}</span>
+                            </span>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
+                              aria-label={`Listen to ${tw.word}`}
                               onClick={() => speakUtterance(tw.word, { rateOverride: 0.72 })}
                             >
                               Listen
@@ -1185,9 +1462,18 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
+                              aria-label={`Echo check ${tw.word}`}
                               onClick={() => {
-                                setEchoTarget({ msgId: msg.id, word: tw.word, syllables: tw.syllables });
+                                stopEchoRecognition();
+                                setEchoTarget({
+                                  msgId: msg.id,
+                                  word: tw.word,
+                                  syllables: tw.syllables,
+                                  cue: tw.cue,
+                                  tip: tw.tip,
+                                });
                                 setEchoInput('');
+                                setEchoNotice(null);
                                 setEchoResult(null);
                               }}
                             >
@@ -1199,10 +1485,21 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                     )}
 
                     {echoTarget && echoTarget.msgId === msg.id && (
-                      <div className="chatp-echo-box">
+                      <div
+                        className="chatp-echo-box"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            stopEchoRecognition();
+                            setEchoTarget(null);
+                            setEchoNotice(null);
+                            setEchoResult(null);
+                          }
+                        }}
+                      >
                         <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
                           <span>
-                            Echo Check: <strong>{echoTarget.word}</strong> ({echoTarget.syllables})
+                            Echo Check: <strong>{echoTarget.word}</strong> · {echoTarget.syllables} ·{' '}
+                            <span className="chatp-focus-title">{echoTarget.cue}</span>
                           </span>
                           <button
                             type="button"
@@ -1210,34 +1507,58 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                             onClick={() => {
                               stopEchoRecognition();
                               setEchoTarget(null);
+                              setEchoNotice(null);
                               setEchoResult(null);
                             }}
                           >
                             Close
                           </button>
                         </div>
+                        <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+                          Tip: {echoTarget.tip}
+                        </span>
+                        {echoNotice && (
+                          <span role="status" className="chatp-notice-text">{echoNotice}</span>
+                        )}
                         <div className="row-wrap" style={{ gap: '8px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleStartEchoMic}
-                            disabled={echoListening}
-                          >
-                            <SpeakingIcon size={14} />
-                            <span>{echoListening ? 'Listening...' : 'Speak Word'}</span>
-                          </button>
+                          {echoListening ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={stopEchoRecognition}
+                            >
+                              Cancel Mic
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={handleStartEchoMic}
+                            >
+                              <SpeakingIcon size={14} />
+                              <span>Speak Word</span>
+                            </button>
+                          )}
                           <input
+                            ref={echoInputRef}
                             type="text"
                             className="chatp-text-input"
                             style={{ minWidth: '140px', padding: '6px 10px' }}
                             value={echoInput}
                             onChange={(e) => setEchoInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && echoInput.trim()) {
+                                e.preventDefault();
+                                handleRunEchoCheck(echoInput);
+                              }
+                            }}
                             placeholder="Or type word heard..."
                             aria-label="Echo check word input"
                           />
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
+                            disabled={!echoInput.trim()}
                             onClick={() => handleRunEchoCheck(echoInput)}
                           >
                             Check
@@ -1246,10 +1567,8 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
                         {echoResult && (
                           <span
                             role="status"
-                            style={{
-                              color: echoResult.score >= 85 ? 'var(--accent-lime)' : 'var(--accent-orange-text)',
-                              fontWeight: 600,
-                            }}
+                            className={`chatp-coach-note${echoResult.score >= 85 ? ' is-clean' : ''}`}
+                            style={{ fontWeight: 600 }}
                           >
                             {echoResult.feedback}
                           </span>
@@ -1262,8 +1581,8 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
             );
           })}
           {isAnalyzing && (
-            <div className="muted-copy" style={{ fontSize: '0.82rem' }}>
-              Reviewing grammar, pronunciation cues, and preparing {scenario.personaName}&apos;s reply...
+            <div className="chatp-thinking-row">
+              {scenario.personaName} is replying...
             </div>
           )}
           <div ref={transcriptEndRef} />
@@ -1271,15 +1590,16 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
 
         <div className="chatp-composer">
           {voiceNotice && (
-            <p role="status" className="muted-copy" style={{ fontSize: '0.8rem', margin: 0, color: 'var(--accent-orange-text)' }}>
+            <p role="status" className="chatp-notice-text">
               {voiceNotice}
             </p>
           )}
 
           {isListening && (
-            <div className="chatp-listening-bar" role="status">
+            <div className="chatp-listening-bar">
               <span>
-                <strong style={{ color: '#FF8A1E' }}>Mic Live</strong> · {formatTimerClock(listenElapsedMs)} ·{' '}
+                <span className="chatp-live-label">Mic Live</span> ·{' '}
+                <span style={{ fontFamily: 'var(--font-mono)' }}>{formatTimerClock(listenElapsedMs)}</span> ·{' '}
                 {interimText || 'Speak naturally, then tap Stop & Send.'}
               </span>
               <button
@@ -1319,7 +1639,7 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
               type="text"
               className="chatp-text-input"
               aria-label="Type your response"
-              placeholder={`Reply to ${scenario.personaName} or tap a hint below...`}
+              placeholder={`Reply to ${scenario.personaName}...`}
               value={draft}
               disabled={isAnalyzing}
               onChange={(e) => setDraft(e.target.value)}
@@ -1342,10 +1662,10 @@ export function ChatPartnerStudio({ studentKey, onBack }: ChatPartnerStudioProps
           </div>
 
           <div className="chatp-hint-row" aria-label="Reply hints">
-            <span className="muted-copy" style={{ fontSize: '0.76rem', alignSelf: 'center' }}>
-              Reply hints:
+            <span className="muted-copy" style={{ fontSize: '0.76rem' }}>
+              Sentence starters:
             </span>
-            {scenario.hints[selectedLevel].map((hint) => (
+            {activeHints.map((hint) => (
               <button
                 key={hint}
                 type="button"

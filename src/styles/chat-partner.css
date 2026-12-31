@@ -1,9 +1,9 @@
-/* CLSL Chat Partner Studio: Flat Obsidian Design System (zero gradients, zero inset glows) */
+/* CLSL Chat Partner Studio: Flat Obsidian Dark + Light Theme (zero gradients, zero inset glows) */
 
 .chatp-featured-card {
   padding: 18px 20px;
   border-radius: var(--radius-tile);
-  background: #141414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--accent-lime);
   display: flex;
   flex-wrap: wrap;
@@ -16,7 +16,7 @@
 .chatp-focus-banner {
   padding: 14px 16px;
   border-radius: var(--radius-control);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--accent-lime);
   display: flex;
@@ -24,16 +24,29 @@
   gap: 4px;
 }
 
+.chatp-focus-title {
+  color: var(--accent-lime-text, #B8F25A);
+  font-size: 0.88rem;
+}
+
+.chatp-focus-banner.is-orange {
+  border-left-color: var(--accent-orange, #FF8A1E);
+}
+
+.chatp-focus-banner.is-orange .chatp-focus-title {
+  color: var(--accent-orange-text, #FF8A1E);
+}
+
 .chatp-stats-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 10px;
 }
 
 .chatp-stat-tile {
   padding: 12px 14px;
   border-radius: var(--radius-control);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
@@ -42,7 +55,7 @@
 
 .chatp-stat-tile strong {
   font-family: var(--font-mono);
-  font-size: 1.18rem;
+  font-size: 1.15rem;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -57,7 +70,7 @@
 .chatp-room-shell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .chatp-toolbar {
@@ -68,7 +81,18 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: var(--radius-control);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--border-subtle);
+}
+
+.chatp-settings-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
 }
 
@@ -78,9 +102,9 @@
   gap: 14px;
   padding: 16px;
   border-radius: var(--radius-tile);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
-  max-height: 460px;
+  max-height: 480px;
   overflow-y: auto;
 }
 
@@ -109,13 +133,13 @@
 }
 
 .chatp-bubble.is-partner {
-  background: #181818;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--accent-lime);
 }
 
 .chatp-bubble.is-user {
-  background: #1c2414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--accent-lime);
 }
 
@@ -123,7 +147,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 0.74rem;
   color: var(--text-muted);
 }
@@ -132,30 +156,31 @@
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-control);
-  background: #141414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 0.82rem;
+  color: var(--text-primary);
 }
 
 .chatp-coach-fix {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 6px;
-  background: #101010;
-  border-left: 3px solid var(--accent-orange);
+  background: var(--bg-elevated, #101010);
+  border-left: 3px solid var(--accent-orange, #FF8A1E);
 }
 
 .chatp-coach-fix del {
-  color: var(--accent-orange-text);
+  color: var(--accent-orange-text, #FF8A1E);
 }
 
 .chatp-coach-fix strong {
-  color: var(--accent-lime);
+  color: var(--accent-lime-text, #B8F25A);
 }
 
 .chatp-composer {
@@ -164,7 +189,7 @@
   gap: 10px;
   padding: 14px;
   border-radius: var(--radius-tile);
-  background: #141414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
 }
 
@@ -179,12 +204,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
 }
 
 .chatp-adapt-banner {
   padding: 12px 14px;
   border-radius: var(--radius-control);
-  background: #141414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--accent-lime);
   display: flex;
   flex-wrap: wrap;
@@ -192,15 +218,17 @@
   justify-content: space-between;
   gap: 10px;
   font-size: 0.86rem;
+  color: var(--text-primary);
 }
 
 .chatp-tricky-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   font-size: 0.78rem;
   color: var(--text-primary);
@@ -215,7 +243,7 @@
 .chatp-scenario-card {
   padding: 16px;
   border-radius: var(--radius-tile);
-  background: #141414;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
@@ -235,7 +263,7 @@
 .chatp-level-btn {
   padding: 8px 14px;
   border-radius: var(--radius-control);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 0.86rem;
@@ -252,27 +280,27 @@
 .chatp-select {
   padding: 6px 10px;
   border-radius: var(--radius-control);
-  background: #141414;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
 }
 
 .chatp-toggle-btn {
   padding: 6px 10px;
   border-radius: var(--radius-control);
-  background: #141414;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
-  color: var(--text-secondary, #b5b5b5);
+  color: var(--text-muted);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .chatp-toggle-btn.is-on {
-  background: #1c2414;
-  border-color: #B8F25A;
-  color: #B8F25A;
+  background: var(--bg-card, #141414);
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text, #B8F25A);
 }
 
 .chatp-text-input {
@@ -280,28 +308,38 @@
   min-width: 180px;
   padding: 10px 12px;
   border-radius: var(--radius-control);
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 0.92rem;
+  font-size: 0.94rem;
 }
 
-.chatp-text-input:focus {
-  outline: 1px solid #B8F25A;
-  border-color: #B8F25A;
+.chatp-text-input:focus-visible,
+.chatp-level-btn:focus-visible,
+.chatp-toggle-btn:focus-visible,
+.chatp-hint-chip:focus-visible,
+.chatp-select:focus-visible {
+  outline: 2px solid var(--focus-ring, #B8F25A);
+  outline-offset: 2px;
 }
 
 .chatp-listening-bar {
   padding: 10px 12px;
   border-radius: var(--radius-control);
-  background: #101010;
-  border: 1px solid #FF8A1E;
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--accent-orange, #FF8A1E);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 0.84rem;
+  color: var(--text-primary);
+}
+
+.chatp-live-label {
+  color: var(--accent-orange-text, #FF8A1E);
+  font-weight: 700;
 }
 
 .chatp-status-pill {
@@ -310,7 +348,7 @@
   gap: 6px;
   padding: 3px 9px;
   border-radius: 999px;
-  background: #181818;
+  background: var(--bg-card, #141414);
   border: 1px solid var(--border-subtle);
   font-size: 0.72rem;
   color: var(--text-primary);
@@ -318,31 +356,32 @@
 }
 
 .chatp-status-pill.is-live {
-  border-color: #FF8A1E;
-  color: #FF8A1E;
+  border-color: var(--accent-orange, #FF8A1E);
+  color: var(--accent-orange-text, #FF8A1E);
 }
 
 .chatp-status-pill.is-speaking {
-  border-color: #B8F25A;
-  color: #B8F25A;
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text, #B8F25A);
 }
 
 .chatp-echo-box {
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-control);
-  background: #101010;
-  border: 1px solid #B8F25A;
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--accent-lime);
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 0.82rem;
+  color: var(--text-primary);
 }
 
 .chatp-hint-chip {
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: 999px;
-  background: #101010;
+  background: var(--bg-elevated, #101010);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   font-size: 0.78rem;
@@ -350,29 +389,46 @@
 }
 
 .chatp-hint-chip:hover {
-  border-color: #B8F25A;
-  color: #B8F25A;
+  border-color: var(--accent-lime);
+  color: var(--accent-lime-text, #B8F25A);
 }
 
 .chatp-vocab-tip {
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 6px;
-  background: #101010;
-  border-left: 3px solid #B8F25A;
+  background: var(--bg-elevated, #101010);
+  border-left: 3px solid var(--accent-lime);
   font-size: 0.8rem;
   color: var(--text-primary);
+}
+
+.chatp-coach-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.chatp-coach-note.is-clean {
+  color: var(--accent-lime-text, #B8F25A);
 }
 
 .chatp-summary-hero {
   padding: 18px 20px;
   border-radius: var(--radius-tile);
-  background: #141414;
-  border: 1px solid #B8F25A;
+  background: var(--bg-card, #141414);
+  border: 1px solid var(--accent-lime);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.chatp-summary-hero.is-empty {
+  border-color: var(--border-subtle);
 }
 
 .chatp-score-badge {
@@ -386,6 +442,186 @@
   font-variant-numeric: tabular-nums;
 }
 
+.chatp-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #B8F25A;
+  color: #000000;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.chatp-avatar.is-sm {
+  width: 28px;
+  height: 28px;
+  font-size: 0.72rem;
+}
+
+.chatp-helper-box {
+  padding: 8px 11px;
+  border-radius: var(--radius-control);
+  background: var(--bg-card, #141414);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-orange, #FF8A1E);
+  font-size: 0.82rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-primary);
+}
+
+.chatp-helper-box.is-lime {
+  border-left-color: var(--accent-lime);
+}
+
+.chatp-polish-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated, #101010);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+}
+
+.chatp-polish-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chatp-polish-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-orange-text, #FF8A1E);
+  font-family: var(--font-mono);
+}
+
+.chatp-polish-label.is-lime {
+  color: var(--accent-lime-text, #B8F25A);
+}
+
+.chatp-drill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.chatp-thinking-row {
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-card, #141414);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  align-self: flex-start;
+  font-family: var(--font-mono);
+}
+
+.chatp-notice-text {
+  font-size: 0.8rem;
+  margin: 0;
+  color: var(--accent-orange-text, #FF8A1E);
+}
+
+/* Explicit Light-Mode High-Contrast Overrides */
+:root[data-theme='light'] .chatp-featured-card,
+:root[data-theme='light'] .chatp-scenario-card,
+:root[data-theme='light'] .chatp-composer,
+:root[data-theme='light'] .chatp-coach-card,
+:root[data-theme='light'] .chatp-adapt-banner,
+:root[data-theme='light'] .chatp-summary-hero,
+:root[data-theme='light'] .chatp-settings-drawer,
+:root[data-theme='light'] .chatp-bubble.is-partner,
+:root[data-theme='light'] .chatp-bubble.is-user,
+:root[data-theme='light'] .chatp-helper-box,
+:root[data-theme='light'] .chatp-status-pill,
+:root[data-theme='light'] .chatp-thinking-row {
+  background: #FFFFFF;
+}
+
+:root[data-theme='light'] .chatp-focus-banner,
+:root[data-theme='light'] .chatp-stat-tile,
+:root[data-theme='light'] .chatp-toolbar,
+:root[data-theme='light'] .chatp-transcript,
+:root[data-theme='light'] .chatp-coach-fix,
+:root[data-theme='light'] .chatp-tricky-chip,
+:root[data-theme='light'] .chatp-level-btn,
+:root[data-theme='light'] .chatp-select,
+:root[data-theme='light'] .chatp-toggle-btn,
+:root[data-theme='light'] .chatp-text-input,
+:root[data-theme='light'] .chatp-listening-bar,
+:root[data-theme='light'] .chatp-echo-box,
+:root[data-theme='light'] .chatp-hint-chip,
+:root[data-theme='light'] .chatp-vocab-tip,
+:root[data-theme='light'] .chatp-polish-card {
+  background: #F4F6F1;
+}
+
+:root[data-theme='light'] .chatp-level-btn.is-active {
+  background: #B8F25A;
+  border-color: #36590A;
+  color: #11140E;
+}
+
+:root[data-theme='light'] .chatp-focus-title,
+:root[data-theme='light'] .chatp-polish-label.is-lime,
+:root[data-theme='light'] .chatp-coach-fix strong,
+:root[data-theme='light'] .chatp-status-pill.is-speaking,
+:root[data-theme='light'] .chatp-toggle-btn.is-on,
+:root[data-theme='light'] .chatp-coach-note.is-clean {
+  color: #2E5206;
+}
+
+:root[data-theme='light'] .chatp-focus-banner.is-orange .chatp-focus-title,
+:root[data-theme='light'] .chatp-polish-label,
+:root[data-theme='light'] .chatp-coach-fix del,
+:root[data-theme='light'] .chatp-live-label,
+:root[data-theme='light'] .chatp-status-pill.is-live,
+:root[data-theme='light'] .chatp-notice-text {
+  color: #9A3B00;
+}
+
+:root[data-theme='light'] .chatp-toggle-btn.is-on {
+  background: #E9F7CE;
+  border-color: #36590A;
+}
+
+:root[data-theme='light'] .chatp-featured-card,
+:root[data-theme='light'] .chatp-bubble.is-user,
+:root[data-theme='light'] .chatp-adapt-banner,
+:root[data-theme='light'] .chatp-summary-hero,
+:root[data-theme='light'] .chatp-echo-box,
+:root[data-theme='light'] .chatp-scenario-card.is-recent,
+:root[data-theme='light'] .chatp-helper-box.is-lime,
+:root[data-theme='light'] .chatp-vocab-tip,
+:root[data-theme='light'] .chatp-focus-banner {
+  border-color: #36590A;
+}
+
+:root[data-theme='light'] .chatp-shell .status-tag-passed,
+:root[data-theme='light'] .chatp-featured-card .status-tag-passed,
+:root[data-theme='light'] .status-tag-passed {
+  background: #E9F7CE;
+  color: #2E5206;
+  border-color: #36590A;
+}
+
+.chatp-cue-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 640px) {
   .chatp-msg-wrap {
     max-width: 96%;
@@ -393,5 +629,26 @@
 
   .chatp-featured-card {
     align-items: flex-start;
+  }
+
+  .chatp-transcript {
+    max-height: 55dvh;
+    padding: 12px;
+  }
+
+  .chatp-stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .chatp-text-input {
+    font-size: 1rem;
+    min-height: 44px;
+  }
+
+  .chatp-level-btn,
+  .chatp-toggle-btn,
+  .chatp-select,
+  .chatp-hint-chip {
+    min-height: 44px;
   }
 }

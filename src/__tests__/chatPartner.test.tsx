@@ -4,10 +4,13 @@ import { ChatPartnerStudio } from '../components/ChatPartnerStudio';
 import { SpeakingView } from '../components/SpeakingView';
 import { CHAT_SCENARIOS } from '../data/chatPartnerScenarios';
 import {
+  buildPartnerTurn,
+  createInitialConversationMemory,
+} from '../domain/chatConversationEngine';
+import {
   analyzeChatTurn,
   computeSessionSummary,
   createEmptyChatProfile,
-  generatePartnerReply,
   getAdaptiveLevelSuggestion,
   getPersonalizedFocusTip,
   loadChatPartnerProfile,
@@ -16,34 +19,320 @@ import {
 } from '../domain/chatPartner';
 import { SKILL_SECTIONS } from '../domain/skillSections';
 
-describe('Chat Partner domain engine', () => {
+const BANNED_CRINGE_RE =
+  /nice mention of|i appreciate what you said about|frames the tension|got it, you mean|that is a good question!|interesting turn\. oh nice/i;
+
+describe('Chat Partner conversation engine (Judge 1 regression suite)', () => {
+  it('never emits cringe keyword-parroting remarks across realistic inputs', () => {
+    const inputs = [
+      'hi how are you',
+      'I played cricket with my friends yesterday and it was awesome',
+      'I am really stressed about my exams next week',
+      'I watched a great movie on Netflix last night',
+      'Yesterday I go to the park for communication',
+      'I think phones distract students in class',
+      'yes',
+      'no',
+      'cricket',
+      'what do you mean?',
+      'what about you?',
+      'why?',
+      'I am working on a coding project and my manager is tough',
+      'my flight was delayed and my bag is missing',
+      'I have a headache and need to reschedule my slot',
+      'I want to speak English with more confidence',
+      'bye thanks for chatting',
+    ];
+
+    for (const scenario of CHAT_SCENARIOS) {
+      for (const level of ['Foundational', 'Independent', 'Proficient'] as const) {
+        let mem = createInitialConversationMemory(scenario.openers[level], level, scenario.id);
+        for (const text of inputs) {
+          const out = buildPartnerTurn({
+            scenarioId: scenario.id,
+            level,
+            userText: text,
+            memory: mem,
+          });
+          expect(out.text).not.toMatch(BANNED_CRINGE_RE);
+          expect(out.text).not.toContain('\u2014');
+          expect(out.text.trim().length).toBeGreaterThan(12);
+          expect(out.hints.length).toBeGreaterThanOrEqual(2);
+          mem = out.nextMemory;
+        }
+      }
+    }
+  });
+
+  it('handles positive moods, negation, sarcasm, and exam failure empathetically', () => {
+    const mem0 = createInitialConversationMemory('Hey!', 'Independent', 'everyday-chat');
+
+    const happy = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'I am feeling really happy and excited today!',
+      memory: mem0,
+    });
+    expect(happy.topicId).toBe('mood-positive');
+    expect(happy.text).not.toMatch(/draining|calm|carry/i);
+
+    const notHappy = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'I am not happy today',
+      memory: mem0,
+    });
+    expect(notHappy.intent).toBe('negative');
+    expect(notHappy.text).not.toMatch(/sounds fun|good mood|win/i);
+
+    const sarcasm = buildPartnerTurn({
+      scenarioId: 'free-talk',
+      level: 'Independent',
+      userText: 'Amazing, my laptop crashed right before submission',
+      memory: mem0,
+    });
+    expect(sarcasm.intent).toBe('negative');
+
+    // Counter-argument & fight scene MUST NOT trigger interpersonal heartbreak reply
+    const counterArg = buildPartnerTurn({
+      scenarioId: 'academic-seminar',
+      level: 'Proficient',
+      userText: 'My strongest counter-argument is that students still need human feedback.',
+      memory: mem0,
+    });
+    expect(counterArg.text).not.toMatch(/hurts|someone close/i);
+
+    const movieFight = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'We watched a cool fight scene in the movie last night.',
+      memory: mem0,
+    });
+    expect(movieFight.text).not.toMatch(/hurts|someone close/i);
+
+    const notStressed = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'I was not stressed at all today, I felt happy!',
+      memory: mem0,
+    });
+    expect(notStressed.topicId).toBe('mood-positive');
+
+    const failed = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'I failed my exam today',
+      memory: mem0,
+    });
+    expect(failed.text).toMatch(/sorry|breather/i);
+    expect(failed.text).not.toMatch(/rereading notes/i);
+  });
+
+  it('does not swallow urgent turn-1 issues as greetings or derail short scenario replies', () => {
+    const cMem = createInitialConversationMemory('Hello.', 'Independent', 'clinic-support');
+    const fever = buildPartnerTurn({
+      scenarioId: 'clinic-support',
+      level: 'Independent',
+      userText: 'Hi, I have a bad fever since yesterday',
+      memory: cMem,
+    });
+    expect(fever.text).toMatch(/start|check-in|video/i);
+    expect(fever.text).not.toMatch(/welcome to the campus support desk/i);
+
+    const tomorrow = buildPartnerTurn({
+      scenarioId: 'clinic-support',
+      level: 'Independent',
+      userText: 'Tomorrow',
+      memory: fever.nextMemory,
+    });
+    expect(tomorrow.text).toMatch(/pencilled|reminder|slot/i);
+
+    const anxious = buildPartnerTurn({
+      scenarioId: 'clinic-support',
+      level: 'Independent',
+      userText: 'I have been feeling anxious since Monday morning',
+      memory: cMem,
+    });
+    expect(anxious.text).toMatch(/start|check-in|video/i);
+
+    const tMem = createInitialConversationMemory('Hello.', 'Independent', 'travel-airport');
+    const bag1 = buildPartnerTurn({
+      scenarioId: 'travel-airport',
+      level: 'Independent',
+      userText: 'My suitcase is missing',
+      memory: tMem,
+    });
+    expect(bag1.nextMemory.luggageTraceOpened).toBe(true);
+    const bag2 = buildPartnerTurn({
+      scenarioId: 'travel-airport',
+      level: 'Independent',
+      userText: 'It is a blue suitcase with flight AI202',
+      memory: bag1.nextMemory,
+    });
+    expect(bag2.text).toMatch(/TR-408|attached|scanned/i);
+
+    const refund = buildPartnerTurn({
+      scenarioId: 'travel-airport',
+      level: 'Independent',
+      userText: 'Can I get a refund instead?',
+      memory: tMem,
+    });
+    expect(refund.text).toMatch(/refund/i);
+  });
+
+  it('keeps sports out of job-interview stage 4 and tracks topic continuity cleanly', () => {
+    let mem = createInitialConversationMemory('Welcome.', 'Independent', 'job-interview');
+    mem = buildPartnerTurn({
+      scenarioId: 'job-interview',
+      level: 'Independent',
+      userText: 'I am a final year student building apps and learning new tools',
+      memory: mem,
+    }).nextMemory;
+    expect(mem.scenarioStage).toBe(1);
+
+    mem = buildPartnerTurn({ scenarioId: 'job-interview', level: 'Independent', userText: 'We fixed deadline gaps', memory: mem }).nextMemory;
+    mem = buildPartnerTurn({ scenarioId: 'job-interview', level: 'Independent', userText: 'I want to grow in presentations', memory: mem }).nextMemory;
+    mem = buildPartnerTurn({ scenarioId: 'job-interview', level: 'Independent', userText: 'Ready for your wrap up', memory: mem }).nextMemory;
+    const stage4 = buildPartnerTurn({
+      scenarioId: 'job-interview',
+      level: 'Independent',
+      userText: 'How does the team share feedback?',
+      memory: mem,
+    });
+    expect(stage4.text).toMatch(/weekly reviews|feedback|team/i);
+    expect(stage4.text).not.toMatch(/play yourself or watch/i);
+
+    const eMem = createInitialConversationMemory('Hey!', 'Independent', 'everyday-chat');
+    const t1 = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'I love playing cricket with my friends on Sundays',
+      memory: eMem,
+    });
+    const t2 = buildPartnerTurn({
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+      userText: 'Mostly to clear my head after classes',
+      memory: t1.nextMemory,
+    });
+    expect(t2.topicId).toBe('sports');
+  });
+});
+
+describe('Chat Partner grammar & scoring accuracy (Judge 2 regression suite)', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it('detects spoken grammar mistakes, fillers, WPM, tricky words, and vocab upgrades', async () => {
-    const fb = await analyzeChatTurn(
-      'Yesterday I go to the conference and um I am agree about those very good informations regarding communication',
-      'Independent',
-      {
-        viaVoice: true,
-        durationMs: 7500,
-        recognitionConfidence: 0.88,
-      },
-    );
+  it('avoids false positives on valid questions, idioms, articles, UK spelling, and spoken words', async () => {
+    const cleanSentences = [
+      'Does she have time to review this?',
+      'Did I go to the gym yesterday?',
+      'Since last week I have been studying consistently.',
+      'Someone like you is rare in a project team.',
+      'I need a URL for an LLM course and an MBA guide.',
+      'Plan A is better than waiting.',
+      'He is married with two kids and lives near the metro.',
+      'I want to place an order for pizza and spicy pasta.',
+      'Yeah, I drank chai with my roommate and watched a movie.',
+      "Honestly, I'm confident and wifi works fine at the hostel.",
+      'I can revert back to the old version if needed.',
+      'That is a good name for a startup.',
+      'Do you know where the station is? I mean to leave soon.',
+      'I want to organise something different with everyone tomorrow.',
+      'Good morning, I feel good today and everyone is comfortable.',
+      'I brought many water bottles and read many news articles.',
+      'Working with people is my strength and meeting you is great.',
+      'I need a USA visa, an MP3 file, and an MSc degree.',
+      'An apple is fresh, and I go to the gym that opened last week.',
+      'After last night I feel exhausted, yet that makes it work.',
+      'Does this phrase sound good in English?',
+      'He is married with a big family and placed his first order for coffee.',
+      'In order for food to stay fresh, keep it cool.',
+    ];
 
-    expect(fb.corrections.some((c) => /went/i.test(c.suggestion))).toBe(true);
-    expect(fb.corrections.some((c) => /i agree/i.test(c.suggestion))).toBe(true);
-    expect(fb.corrections.some((c) => /information/i.test(c.suggestion))).toBe(true);
-    expect(fb.grammarScore).toBeLessThan(80);
-    expect(fb.pronunciation.fillerCount).toBeGreaterThanOrEqual(1);
-    expect(fb.pronunciation.wpm).toBeGreaterThan(0);
-    expect(fb.pronunciation.trickyWords.some((w) => w.word === 'communication' || w.word === 'conference')).toBe(true);
-    expect(fb.vocabUpgrade).not.toBeNull();
-    expect(fb.recastHint).toContain('Natural recast:');
+    for (const sentence of cleanSentences) {
+      const fb = await analyzeChatTurn(sentence, 'Independent', { viaVoice: false });
+      expect(fb.corrections, `Unexpected edit on: "${sentence}" -> ${JSON.stringify(fb.corrections)}`).toHaveLength(0);
+    }
   });
 
-  it('skips trailing-period nagging for voice turns and merges mocked LanguageTool results', async () => {
+  it('catches real spoken errors, preserves repeated fixes, and handles collocation tense', async () => {
+    const fb = await analyzeChatTurn(
+      'yesterday i go to college, ate a apple and a apple, and passed out from school with informations',
+      'Independent',
+      { viaVoice: false },
+    );
+    expect(fb.corrections.some((c) => /went/i.test(c.suggestion))).toBe(true);
+    expect(fb.corrections.some((c) => /graduated from school/i.test(c.suggestion))).toBe(true);
+    expect(fb.corrections.some((c) => /information/i.test(c.suggestion))).toBe(true);
+    // Both occurrences of "a apple" are corrected!
+    expect(fb.correctedText.match(/an apple/gi)?.length).toBe(2);
+    expect(fb.pronunciation.score).toBeNull();
+  });
+
+  it('handles voice ASR softly, computes WPM, skips typed pronunciation inflation, and ranks summary drills', async () => {
+    const voiceTurn = await analyzeChatTurn('Yesterday I go to class and um I feel tired', 'Independent', {
+      viaVoice: true,
+      durationMs: 4500,
+      recognitionConfidence: 0.4,
+    });
+    // ASR floor keeps voice score fair (not wrecked to 40)
+    expect(voiceTurn.pronunciation.score).toBeGreaterThanOrEqual(55);
+    expect(voiceTurn.pronunciation.wpm).toBeGreaterThan(0);
+
+    const typedClean: ChatMessage[] = [1, 2, 3].map((n) => ({
+      id: `t${n}`,
+      role: 'user',
+      text: 'Consistent daily practice builds natural rhythm and confidence during conversations.',
+      timestamp: '10:00',
+      viaVoice: false,
+      feedback: {
+        grammarScore: 96,
+        correctedText: 'ok',
+        corrections: [],
+        pronunciation: {
+          score: null,
+          confidenceLabel: 'Typed',
+          wpm: null,
+          paceLabel: 'Text Turn',
+          fillerCount: 0,
+          fillerWords: [],
+          trickyWords: [],
+        },
+        vocabUpgrade: null,
+        recastHint: null,
+        coachingNote: null,
+        usedLiveGrammarApi: false,
+      },
+    }));
+    expect(getAdaptiveLevelSuggestion('Foundational', typedClean)?.suggestedLevel).toBe('Independent');
+
+    let profile = createEmptyChatProfile('stu-j2');
+    const spellErr = await analyzeChatTurn('My gramar and speling need wrk today.', 'Independent', { viaVoice: false });
+    profile = recordChatTurnToProfile(profile, {
+      text: 'Yesterday I go home and yesterday I come late.',
+      feedback: await analyzeChatTurn('Yesterday I go home and yesterday I come late.', 'Independent'),
+      scenarioId: 'everyday-chat',
+      level: 'Independent',
+    });
+    expect(loadChatPartnerProfile('stu-j2').errorCountsByCategory.Tense).toBeGreaterThanOrEqual(2);
+    expect(getPersonalizedFocusTip(profile).headline).toContain('Tense');
+
+    const spellSummary = computeSessionSummary([
+      {
+        id: 'u1',
+        role: 'user',
+        text: 'My gramar and speling need wrk today.',
+        timestamp: '10:00',
+        feedback: spellErr,
+      },
+    ]);
+    expect(spellSummary.recommendedStudyTopic.label).toContain('Spelling');
+    expect(spellSummary.clarityAvg).toBeNull();
+  });
+
+  it('merges mocked LanguageTool results with picky mode disabled', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -58,172 +347,69 @@ describe('Chat Partner domain engine', () => {
           },
         ],
       }),
-    }) as unknown as typeof fetch;
+    });
 
     const fb = await analyzeChatTurn('The schedule are clear today', 'Independent', {
       viaVoice: true,
       durationMs: 3000,
-      fetchImpl: mockFetch,
+      fetchImpl: mockFetch as unknown as typeof fetch,
     });
-
     expect(fb.usedLiveGrammarApi).toBe(true);
     expect(fb.corrections.some((c) => c.suggestion === 'is')).toBe(true);
-    expect(fb.corrections.some((c) => /end your final sentence/i.test(c.reason))).toBe(false);
-  });
-
-  it('generates implicit recasts, non-repeating follow-ups, and level-aware leads', async () => {
-    const fbWithFix = await analyzeChatTurn('Yesterday I go home early', 'Foundational');
-    const r1 = generatePartnerReply({
-      scenarioId: 'everyday-chat',
-      level: 'Foundational',
-      userText: 'Yesterday I go home early',
-      feedback: fbWithFix,
-      turnIndex: 0,
-      usedFollowUpIndices: [],
-    });
-    expect(r1.text).toContain('Got it, you mean');
-
-    const fbClean = await analyzeChatTurn(
-      'Balancing deadlines requires thoughtful planning and clear communication with teammates every afternoon.',
-      'Proficient',
-    );
-    const r2 = generatePartnerReply({
-      scenarioId: 'everyday-chat',
-      level: 'Proficient',
-      userText: 'Balancing deadlines requires thoughtful planning and clear communication with teammates every afternoon.',
-      feedback: fbClean,
-      turnIndex: 0,
-      usedFollowUpIndices: [0],
-    });
-    expect(r2.followUpIndex).not.toBe(0);
-    expect(r2.text.length).toBeGreaterThan(20);
-  });
-
-  it('recommends stepping up or down after 3 scored turns', () => {
-    const highTurns: ChatMessage[] = [1, 2, 3].map((n) => ({
-      id: `u${n}`,
-      role: 'user',
-      text: 'I believe consistent habits help learners improve steadily when they reflect on each conversation carefully.',
-      timestamp: '10:00',
-      feedback: {
-        grammarScore: 95,
-        correctedText: 'ok',
-        corrections: [],
-        pronunciation: {
-          score: 92,
-          confidenceLabel: 'Clear',
-          wpm: 120,
-          paceLabel: 'Ideal Pace',
-          fillerCount: 0,
-          fillerWords: [],
-          trickyWords: [],
-        },
-        vocabUpgrade: null,
-        recastHint: null,
-        usedLiveGrammarApi: false,
-      },
-    }));
-
-    const up = getAdaptiveLevelSuggestion('Foundational', highTurns);
-    expect(up?.direction).toBe('up');
-    expect(up?.suggestedLevel).toBe('Independent');
-
-    const lowTurns: ChatMessage[] = [1, 2, 3].map((n) => ({
-      id: `l${n}`,
-      role: 'user',
-      text: 'yesterday i go',
-      timestamp: '10:00',
-      feedback: {
-        grammarScore: 45,
-        correctedText: 'yesterday i went',
-        corrections: [],
-        pronunciation: {
-          score: 50,
-          confidenceLabel: 'Needs Repetition',
-          wpm: 70,
-          paceLabel: 'Slightly Slow',
-          fillerCount: 2,
-          fillerWords: ['um', 'uh'],
-          trickyWords: [],
-        },
-        vocabUpgrade: null,
-        recastHint: null,
-        usedLiveGrammarApi: false,
-      },
-    }));
-
-    const down = getAdaptiveLevelSuggestion('Independent', lowTurns);
-    expect(down?.direction).toBe('down');
-    expect(down?.suggestedLevel).toBe('Foundational');
-  });
-
-  it('persists profile metrics, computes focus tip, and builds session summary', async () => {
-    let profile = createEmptyChatProfile('stu-test-1');
-    const fb = await analyzeChatTurn('Yesterday I go to class and yesterday I come home late', 'Independent');
-    profile = recordChatTurnToProfile(profile, {
-      text: 'Yesterday I go to class and yesterday I come home late',
-      feedback: fb,
-      scenarioId: 'everyday-chat',
-      level: 'Independent',
-    });
-
-    const loaded = loadChatPartnerProfile('stu-test-1');
-    expect(loaded.totalTurns).toBe(1);
-    expect(loaded.errorCountsByCategory.Tense).toBeGreaterThanOrEqual(2);
-    expect(getPersonalizedFocusTip(loaded).headline).toContain('Tense');
-
-    const summary = computeSessionSummary([
-      {
-        id: 'u1',
-        role: 'user',
-        text: 'Yesterday I go to class and yesterday I come home late',
-        timestamp: '10:00',
-        feedback: fb,
-      },
-    ]);
-    expect(summary.turnCount).toBe(1);
-    expect(summary.recommendedStudyTopic.label).toBe('Grammar -> Tenses');
+    const bodyArg = mockFetch.mock.calls[0]?.[1]?.body?.toString() ?? '';
+    expect(bodyArg).not.toContain('level=picky');
   });
 });
 
-describe('ChatPartnerStudio UI and SpeakingView integration', () => {
+describe('ChatPartnerStudio UI & SpeakingView integration (Judge 3 regression suite)', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it('walks through lobby -> typed mistake turn -> coach strip -> summary with original CLSL branding', async () => {
+  it('supports Voice & Display drawer, 0-turn neutral exit, helper toggles, and Before/After summary', async () => {
     const onBack = vi.fn();
-    const { container } = render(<ChatPartnerStudio studentKey="stu-ui-1" onBack={onBack} />);
+    const { container } = render(<ChatPartnerStudio studentKey="stu-ui-2" onBack={onBack} />);
 
-    // Zero TalkPal trademark copy or em dashes anywhere in rendered UI
     expect(container.textContent).not.toMatch(/talkpal/i);
     expect(container.textContent).not.toContain('\u2014');
 
-    expect(CHAT_SCENARIOS.length).toBe(6);
-    fireEvent.click(screen.getByRole('button', { name: 'Foundational' }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Start Chat' })[0]);
-
     expect(screen.getByRole('heading', { name: 'Everyday Chat' })).toBeInTheDocument();
 
+    // 0-turn exit shows neutral state (no fake lime 0% Session Complete badge)
+    fireEvent.click(screen.getByRole('button', { name: /End & Review Session/i }));
+    expect(screen.getByRole('heading', { name: 'Ready When You Are' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Overall session score')).not.toBeInTheDocument();
+
+    // Return to room and open Voice & Display disclosure
+    fireEvent.click(screen.getByRole('button', { name: 'Return to Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: /Voice & Display/i }));
+    expect(screen.getByLabelText('Partner accent')).toBeInTheDocument();
+
+    // Quick tools work and hide safely under Hide Partner Text
+    fireEvent.click(screen.getByRole('button', { name: /Show simpler version/i }));
+    expect(screen.getByText(/Simpler version/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Partner Text' }));
+    expect(screen.queryByText(/Simpler version/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Partner Text' }));
+
     const input = screen.getByLabelText('Type your response');
-    fireEvent.change(input, { target: { value: 'Yesterday I go to the park for communication' } });
+    fireEvent.change(input, { target: { value: 'yesterday i go to play cricket for communication' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Live Grammar Coach/i)).toBeInTheDocument();
+      expect(screen.getByText(/Grammar & Phrasing Coach/i)).toBeInTheDocument();
     });
 
-    expect(screen.getByText(/Natural recast:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Say Corrected/i)).toBeInTheDocument();
-    expect(screen.getByText('communication', { selector: '.chatp-tricky-chip strong' })).toBeInTheDocument();
-    expect(screen.getByText('communication.')).toBeInTheDocument();
-    expect(container.textContent).not.toContain('forcommunication');
+    expect(container.textContent).not.toMatch(BANNED_CRINGE_RE);
+    expect(container.textContent).not.toContain('->');
     expect(container.textContent).not.toContain('\u2014');
+    expect(screen.getByText('communication', { selector: '.chatp-tricky-chip strong' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /End & Review Session/i }));
     expect(screen.getByRole('heading', { name: 'Session Coaching Summary' })).toBeInTheDocument();
-    expect(screen.getByText(/Recommended Next Study Topic:/i)).toBeInTheDocument();
-    expect(loadChatPartnerProfile('stu-ui-1').sessionsCompleted).toBe(1);
+    expect(screen.getByText(/Before vs After Polish/i)).toBeInTheDocument();
+    expect(loadChatPartnerProfile('stu-ui-2').sessionsCompleted).toBe(1);
   });
 
   it('exposes Open Chat Partner inside SpeakingView without altering SKILL_SECTIONS.speaking', () => {

@@ -1,44 +1,45 @@
 import {
+  COLLOCATION_UPGRADES,
+  TRICKY_PRONUNCIATION_MAP,
+  type TrickyPronunciationEntry,
+} from '../data/chatPartnerKnowledge';
+import {
   CHAT_LEVEL_CONFIG,
   CHAT_LEVELS,
-  getChatScenario,
-  SPOKEN_VOCAB_UPGRADES,
   type ChatProficiencyLevel,
   type ChatScenarioId,
 } from '../data/chatPartnerScenarios';
 import type { WritingAiCorrection, WritingErrorCategory } from '../types/domain';
+import {
+  buildPartnerTurn,
+  createInitialConversationMemory,
+  type ConversationMemory,
+} from './chatConversationEngine';
 import { checkWithLanguageTool, detectPreferredEnglishVariant } from './writingEvaluator';
 import { detectDetailedWritingIssues } from './writingSpellAndGrammar';
-import { breakIntoSyllables, countWords, evaluateSpeakingReadAloud } from './writingSpeaking';
+import { countWords, evaluateSpeakingReadAloud } from './writingSpeaking';
 
 const PROFILE_PREFIX = 'clsl:chat-partner-profile:v1:';
 const IS_TEST_ENV =
   typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
 
-const FILLER_WORDS = new Set(['um', 'uh', 'umm', 'uhh', 'er', 'erm', 'ah', 'ahh', 'hmm', 'like', 'basically', 'literally']);
-const STOP_WORDS = new Set([
-  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was', 'one', 'our',
-  'out', 'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'who',
-  'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use', 'that', 'with', 'have', 'this', 'will',
-  'your', 'from', 'they', 'been', 'good', 'just', 'like', 'more', 'only', 'some', 'than', 'them',
-  'then', 'very', 'when', 'what', 'were', 'also', 'into', 'about', 'there', 'their', 'would', 'could',
-  'should', 'because', 'after', 'before', 'while', 'which', 'where', 'these', 'those', 'really',
-  'still', 'going', 'think', 'feel', 'know', 'want', 'make', 'time', 'today', 'week',
-]);
+const FILLER_WORDS = new Set(['um', 'uh', 'umm', 'uhh', 'er', 'erm', 'ah', 'ahh', 'hmm']);
 
 export interface ChatWordUpgradeTip {
   basic: string;
   stronger: string;
+  reason: string;
 }
 
 export interface ChatPronunciationTip {
-  score: number;
-  confidenceLabel: 'Clear' | 'Moderate' | 'Needs Repetition';
+  /** Null on typed turns so typing never inflates pronunciation or adaptive level scoring. */
+  score: number | null;
+  confidenceLabel: 'Clear' | 'Moderate' | 'Needs Repetition' | 'Typed';
   wpm: number | null;
   paceLabel: 'Ideal Pace' | 'Slightly Slow' | 'Slightly Fast' | 'Text Turn';
   fillerCount: number;
   fillerWords: string[];
-  trickyWords: Array<{ word: string; syllables: string }>;
+  trickyWords: TrickyPronunciationEntry[];
 }
 
 export interface ChatTurnFeedback {
@@ -48,6 +49,7 @@ export interface ChatTurnFeedback {
   pronunciation: ChatPronunciationTip;
   vocabUpgrade: ChatWordUpgradeTip | null;
   recastHint: string | null;
+  coachingNote: string | null;
   usedLiveGrammarApi: boolean;
 }
 
@@ -56,6 +58,8 @@ export interface ChatMessage {
   role: 'user' | 'partner';
   text: string;
   timestamp: string;
+  simplerText?: string;
+  exampleReply?: string;
   viaVoice?: boolean;
   durationMs?: number;
   feedback?: ChatTurnFeedback;
@@ -65,6 +69,7 @@ export interface ChatPartnerProfile {
   studentKey: string;
   sessionsCompleted: number;
   totalTurns: number;
+  voicedTurns?: number;
   totalWords: number;
   totalFillers: number;
   avgGrammarScore: number | null;
@@ -84,12 +89,14 @@ export interface ChatSessionSummary {
   totalWords: number;
   overallScore: number;
   grammarAvg: number;
-  clarityAvg: number;
+  clarityAvg: number | null;
   avgWpm: number | null;
   totalFillers: number;
   topErrors: Array<{ category: WritingErrorCategory; count: number }>;
   keyCorrections: WritingAiCorrection[];
   vocabUpgrades: ChatWordUpgradeTip[];
+  beforeAfterPairs: Array<{ original: string; improved: string; focus: string }>;
+  nextDrill: { title: string; instruction: string };
   recommendedStudyTopic: { label: string; reason: string };
 }
 
@@ -102,6 +109,14 @@ function clamp(n: number, min = 0, max = 100): number {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
+function preserveInitialCase(source: string, replacement: string): string {
+  if (!source || !replacement) return replacement;
+  if (source[0] === source[0].toUpperCase() && source[0] !== source[0].toLowerCase()) {
+    return replacement[0].toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
 function extractSpokenGrammarIssues(text: string): WritingAiCorrection[] {
   const out: WritingAiCorrection[] = [];
   const rules: Array<{
@@ -110,21 +125,173 @@ function extractSpokenGrammarIssues(text: string): WritingAiCorrection[] {
     build: (m: RegExpExecArray) => { suggestion: string; reason: string } | null;
   }> = [
     {
-      re: /\b(yesterday|last\s+(?:week|month|year|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s+i\s+(go|come|eat|see|take|make|do|have|get|write|read|buy)\b/gi,
+      re: /\b(yesterday|last\s+(?:week|month|year|night|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s+(i|he|she|it|we|they|you)\s+(go|come|eat|see|take|make|do|have|get|write|buy|meet|win|lose|sleep|run|feel|speak|tell|give|drink|begin|break|drive|fall|fly|forget|grow|leave|pay|say|send|spend|teach|think|wear|wake)\b/gi,
       category: 'Tense',
       build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 12), m.index).toLowerCase();
+        // Skip present perfect ("Since last week I have been studying") and valid present result ("After last night I feel exhausted")
+        if (/\bsince\s+$/.test(before)) return null;
+        if (/\bafter\s+$/.test(before) && /^(?:feel|have)$/.test(m[3].toLowerCase())) return null;
         const past: Record<string, string> = {
           go: 'went', come: 'came', eat: 'ate', see: 'saw', take: 'took',
           make: 'made', do: 'did', have: 'had', get: 'got', write: 'wrote',
-          read: 'read', buy: 'bought',
+          buy: 'bought', meet: 'met', win: 'won', lose: 'lost', sleep: 'slept',
+          run: 'ran', feel: 'felt', speak: 'spoke', tell: 'told', give: 'gave',
+          drink: 'drank', begin: 'began', break: 'broke', drive: 'drove', fall: 'fell',
+          fly: 'flew', forget: 'forgot', grow: 'grew', leave: 'left', pay: 'paid',
+          say: 'said', send: 'sent', spend: 'spent', teach: 'taught', think: 'thought',
+          wear: 'wore', wake: 'woke',
         };
-        const verb = past[m[2].toLowerCase()];
-        if (!verb || verb === m[2].toLowerCase()) return null;
+        const verb = past[m[3].toLowerCase()];
+        if (!verb) return null;
         return {
-          suggestion: `${m[1]} I ${verb}`,
-          reason: `Use past tense "${verb}" after time marker "${m[1]}".`,
+          suggestion: `${m[1]} ${m[2]} ${verb}`,
+          reason: `Use past tense "${verb}" after "${m[1]}".`,
         };
       },
+    },
+    {
+      re: /\b(i|he|she|we|they|you)\s+(go|come|eat|see|take|make|buy|meet|win|lose|sleep|speak|give)\s+([^.?!,;:]{1,36}?)\s+(yesterday|last\s+(?:week|month|year|night|weekend))\b/gi,
+      category: 'Tense',
+      build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 18), m.index).toLowerCase();
+        // Skip questions, auxiliaries, and habitual clauses ("Did I go...?", "Every time I see her she talks about yesterday")
+        if (/\b(?:did|didn['’]?t|do|don['’]?t|does|doesn['’]?t|will|would|can|could|should|to|every\s+time)\s+$/.test(before)) {
+          return null;
+        }
+        // Skip relative/comparison clauses referencing a past event ("I go to the gym that opened last week", "I sleep better now than last night")
+        if (/\b(?:that|which|who|where|than|as|unlike|about|since|opened|visited|called|met|saw|bought|took|did)\b/i.test(m[3])) {
+          return null;
+        }
+        const past: Record<string, string> = {
+          go: 'went', come: 'came', eat: 'ate', see: 'saw', take: 'took',
+          make: 'made', buy: 'bought', meet: 'met', win: 'won', lose: 'lost',
+          sleep: 'slept', speak: 'spoke', give: 'gave',
+        };
+        const verb = past[m[2].toLowerCase()];
+        if (!verb) return null;
+        return {
+          suggestion: `${m[1]} ${verb} ${m[3]} ${m[4]}`,
+          reason: `Use past tense "${verb}" because it happened "${m[4]}".`,
+        };
+      },
+    },
+    {
+      re: /\b(didn['’]?t|did\s+not)\s+(went|ate|saw|took|made|bought|came|wrote|met|slept|spoke|told|gave|won|lost|knew|ran|felt|had|did|began|broke|drove|fell|flew|forgot|grew|left|paid|said|sent|spent|taught|thought|wore|woke|drank|found|heard|kept|sat|sold)\b/gi,
+      category: 'Tense',
+      build: (m) => {
+        const base: Record<string, string> = {
+          went: 'go', ate: 'eat', saw: 'see', took: 'take', made: 'make',
+          bought: 'buy', came: 'come', wrote: 'write', met: 'meet', slept: 'sleep',
+          spoke: 'speak', told: 'tell', gave: 'give', won: 'win', lost: 'lose',
+          knew: 'know', ran: 'run', felt: 'feel', had: 'have', did: 'do',
+          began: 'begin', broke: 'break', drove: 'drive', fell: 'fall', flew: 'fly',
+          forgot: 'forget', grew: 'grow', left: 'leave', paid: 'pay', said: 'say',
+          sent: 'send', spent: 'spend', taught: 'teach', thought: 'think', wore: 'wear',
+          woke: 'wake', drank: 'drink', found: 'find', heard: 'hear', kept: 'keep',
+          sat: 'sit', sold: 'sell',
+        };
+        const fix = base[m[2].toLowerCase()];
+        if (!fix) return null;
+        return {
+          suggestion: `${m[1]} ${fix}`,
+          reason: `After "${m[1]}", use the base verb "${fix}".`,
+        };
+      },
+    },
+    {
+      re: /\b(have|has|had)\s+(went|came|ate|saw|wrote|spoke|ran|took|gave|did|broke|began|drank|forgot|chose|drove|fell|flew|grew|knew|sang|swam|wore|woke)\b/gi,
+      category: 'Tense',
+      build: (m) => {
+        const pp: Record<string, string> = {
+          went: 'gone', came: 'come', ate: 'eaten', saw: 'seen', wrote: 'written',
+          spoke: 'spoken', ran: 'run', took: 'taken', gave: 'given', did: 'done',
+          broke: 'broken', began: 'begun', drank: 'drunk', forgot: 'forgotten',
+          chose: 'chosen', drove: 'driven', fell: 'fallen', flew: 'flown',
+          grew: 'grown', knew: 'known', sang: 'sung', swam: 'swum',
+          wore: 'worn', woke: 'woken',
+        };
+        const fix = pp[m[2].toLowerCase()];
+        if (!fix) return null;
+        return {
+          suggestion: `${m[1]} ${fix}`,
+          reason: `Use the past participle "${fix}" after "${m[1]}".`,
+        };
+      },
+    },
+    {
+      re: /\b(he|she|it)\s+(don['’]?t|have|go|work|like|need|want|make|know)\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 22), m.index).toLowerCase();
+        // Skip questions & auxiliaries/causatives/perception verbs ("Does she have time?", "That makes it work", "I saw it work")
+        if (/\b(?:does|doesn['’]?t|did|didn['’]?t|do|can|could|will|would|shall|should|may|might|must|let|lets|letting|make|makes|making|made|help|helps|helped|saw|see|watch|watched|hear|heard|feel|felt)\s+$/.test(before)) {
+          return null;
+        }
+        const third: Record<string, string> = {
+          "don't": "doesn't", 'don’t': "doesn't", have: 'has', go: 'goes',
+          work: 'works', like: 'likes', need: 'needs', want: 'wants', make: 'makes', know: 'knows',
+        };
+        const fix = third[m[2].toLowerCase()];
+        if (!fix) return null;
+        return {
+          suggestion: `${m[1]} ${fix}`,
+          reason: `Pair "${m[1]}" with the third-person form "${fix}".`,
+        };
+      },
+    },
+    {
+      re: /\b(they|we|you)\s+is\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const before = text.slice(0, m.index);
+        if (m.index > 0 && !/(?:^|[.!?,\n;:]|\b(?:and|but|so|or|because|if|when|while|though|although|that|since|whether))\s+$/i.test(before)) {
+          return null;
+        }
+        return {
+          suggestion: `${m[1]} are`,
+          reason: `Use "are" (not "is") with "${m[1]}".`,
+        };
+      },
+    },
+    {
+      re: /\b(everyone|everybody|someone|somebody|nobody|each\s+student)\s+are\b/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: `${m[1]} is`,
+        reason: `"${m[1]}" takes the singular verb "is".`,
+      }),
+    },
+    {
+      re: /\b(people)\s+is\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const before = text.slice(0, m.index);
+        // Skip gerunds & prepositions ("Working with people is my strength", "Meeting people is fun")
+        if (m.index > 0 && !/(?:^|[.!?,\n;:]|\b(?:and|but|so|or|because|if|when|while|though|although|that|since|whether|many|most|some|few|these|those|the))\s+$/i.test(before)) {
+          return null;
+        }
+        return {
+          suggestion: `${m[1]} are`,
+          reason: '"People" is plural, so use "people are".',
+        };
+      },
+    },
+    {
+      re: /\bmuch\s+(people|friends|books|ideas|questions|students|problems|mistakes)\b/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: `many ${m[1]}`,
+        reason: `Use "many" (not "much") with countable plural noun "${m[1]}".`,
+      }),
+    },
+    {
+      re: /\bmany\s+(information|advice|luggage|furniture|equipment|homework|news|time|money|water)\b(?!\s+(?:[a-z]+s|management|saving|consuming|based)\b)/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: `much ${m[1]}`,
+        reason: `Use "much" (or "a lot of") with uncountable noun "${m[1]}".`,
+      }),
     },
     {
       re: /\bi\s+am\s+agree\b/gi,
@@ -135,17 +302,134 @@ function extractSpokenGrammarIssues(text: string): WritingAiCorrection[] {
       }),
     },
     {
-      re: /\b(informations|advices|furnitures|equipments|childrens|peoples|homeworks)\b/gi,
+      re: /\bi\s+am\s+having\s+a\s+doubt\b/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'I have a question',
+        reason: 'In international English, say "I have a question" instead of "I am having a doubt".',
+      }),
+    },
+    {
+      re: /\bgoing\s+to\s+home\b/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'going home',
+        reason: 'Drop "to" before "home" when describing direction.',
+      }),
+    },
+    {
+      re: /\b(explain|listen|say|reply)\s+me\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const v = m[1].toLowerCase();
+        if (v === 'say') return { suggestion: 'tell me', reason: 'Use "tell me" (or "say to me").' };
+        return { suggestion: `${m[1]} to me`, reason: `Add "to" after "${m[1]}": "${m[1]} to me".` };
+      },
+    },
+    {
+      re: /\blisten\s+music\b/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'listen to music',
+        reason: 'Add "to" after "listen" before an object.',
+      }),
+    },
+    {
+      re: /\bwait\s+you\b/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'wait for you',
+        reason: 'Add "for" after "wait" before a person or event.',
+      }),
+    },
+    {
+      re: /\bdepends?\s+of\b/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: m[0].replace(/\bof\b/i, 'on'),
+        reason: 'Use "depend on", not "depend of".',
+      }),
+    },
+    {
+      re: /\binterested\s+on\b/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'interested in',
+        reason: 'Use "interested in", not "interested on".',
+      }),
+    },
+    {
+      re: /\bgood\s+in\s+(english|maths|math|science|coding|speaking|writing|sports)\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 22), m.index).toLowerCase();
+        if (/\b(?:sound|sounds|sounded|look|looks|looked|read|reads|written|translated|say|said)\s+$/.test(before)) {
+          return null;
+        }
+        return {
+          suggestion: `good at ${m[1]}`,
+          reason: `Use "good at ${m[1]}" for skills and subjects.`,
+        };
+      },
+    },
+    {
+      re: /\btell\s+to\s+me\b|\btold\s+to\s+me\b/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: m[0].replace(/\bto\s+/i, ''),
+        reason: '"Tell/told" connects directly to the listener without "to".',
+      }),
+    },
+    {
+      re: /\breach\s+to\s+(?:the\s+)?(station|airport|college|school|office|hotel|city|home|class|campus)\b/gi,
+      category: 'Grammar',
+      build: (m) => ({
+        suggestion: m[0].replace(/\bto\s+/i, ''),
+        reason: 'Drop "to" after "reach" before a destination.',
+      }),
+    },
+    {
+      re: /\border\s+for\s+(food|coffee|tea|pizza|lunch|dinner|breakfast|tickets?)\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
+        // Skip noun uses ("place an order for pizza", "in order for food to stay fresh", "his first order for coffee")
+        if (/\b(?:in|an?|the|my|our|your|his|her|their|this|that)(?:\s+(?:first|last|next|new|big|small|online|another|some|any|no))?\s+$/.test(before)) {
+          return null;
+        }
+        return {
+          suggestion: `order ${m[1]}`,
+          reason: 'Drop "for" after the verb "order".',
+        };
+      },
+    },
+    {
+      re: /\bmarried\s+with\b(?!\s+(?:\d+|one|two|three|four|five|six|several|many|a\s+(?:\w+\s+)?(?:family|son|daughter|kid|child|baby|boy|girl|toddler)|kids?|children|sons?|daughters?))/gi,
+      category: 'Grammar',
+      build: () => ({
+        suggestion: 'married to',
+        reason: 'Use "married to someone" for a spouse (keep "with" only when meaning "with children").',
+      }),
+    },
+    {
+      re: /\bsince\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a\s+few|many)\s+(second|minute|hour|day|week|month|year)s?(?!\s+ago\b)\b/gi,
+      category: 'Grammar',
+      build: (m) => {
+        const isOne = m[1].toLowerCase() === 'one' || m[1] === '1';
+        return {
+          suggestion: `for ${m[1]} ${m[2]}${isOne ? '' : 's'}`,
+          reason: 'Use "for" with durations (e.g. "for two years") and "since" with a starting point.',
+        };
+      },
+    },
+    {
+      re: /\b(informations|advices|furnitures|equipments|childrens|homeworks|luggages|evidences|feedbacks)\b/gi,
       category: 'Grammar',
       build: (m) => {
         const fixMap: Record<string, string> = {
-          informations: 'information',
-          advices: 'advice',
-          furnitures: 'furniture',
-          equipments: 'equipment',
-          childrens: 'children',
-          peoples: 'people',
-          homeworks: 'homework',
+          informations: 'information', advices: 'advice', furnitures: 'furniture',
+          equipments: 'equipment', childrens: 'children', homeworks: 'homework',
+          luggages: 'luggage', evidences: 'evidence', feedbacks: 'feedback',
         };
         const fix = fixMap[m[1].toLowerCase()];
         if (!fix) return null;
@@ -172,22 +456,63 @@ function extractSpokenGrammarIssues(text: string): WritingAiCorrection[] {
       }),
     },
     {
-      re: /\b(didn['’]?t|did\s+not)\s+(went|ate|saw|took|made|bought|came|wrote)\b/gi,
-      category: 'Tense',
+      re: /\b(a)\s+([aeiou][a-zA-Z]*)\b/gi,
+      category: 'Grammar',
       build: (m) => {
-        const base: Record<string, string> = {
-          went: 'go', ate: 'eat', saw: 'see', took: 'take',
-          made: 'make', bought: 'buy', came: 'come', wrote: 'write',
-        };
-        const fix = base[m[2].toLowerCase()];
-        if (!fix) return null;
+        const art = m[1];
+        const raw = m[2];
+        const next = raw.toLowerCase();
+        // Skip single uppercase letters (e.g. "Plan A") or verbs/prepositions following a letter label ("Plan A is", "Option A or")
+        if (raw.length === 1 && raw === raw.toUpperCase()) return null;
+        if (art === 'A' && m.index > 0 && !/[.!?\n]\s*$/.test(text.slice(0, m.index))) return null;
+        if (/^(?:is|are|was|were|be|or|and|on|in|at|to|of)$/.test(next)) return null;
+        // Skip /j/ and /w/ consonant-sound openings & initialisms (US, USA, UK, UAE, UN, URL, uni-, use-, one, once)
+        if (/^(?:US|USA|UK|UAE|UN|EU|UI|UX|URL|USB|UFO)$/.test(raw)) return null;
+        if (/^(?:uni(?:form|t|on|q|ver|lat|fy)|use|usu|ute|uti|utop|uku|eul|eup|ewe|eur|one|once|ubi|uro)/.test(next)) {
+          return null;
+        }
         return {
-          suggestion: `${m[1]} ${fix}`,
-          reason: `After "${m[1]}", use the base verb "${fix}".`,
+          suggestion: `${art === 'A' ? 'An' : 'an'} ${raw}`,
+          reason: `Use "an" before the vowel sound in "${raw}".`,
+        };
+      },
+    },
+    {
+      re: /\b([Aa]n)\s+([bcdfghjklmnpqrstvwxyz][a-zA-Z0-9]*)\b/g,
+      category: 'Grammar',
+      build: (m) => {
+        const art = m[1];
+        const raw = m[2];
+        const next = raw.toLowerCase();
+        if (raw.length === 1 && raw === raw.toUpperCase()) return null;
+        if (/^(?:MBA|MRI|MP|MP3|MSc|ML|MBBS|MNC|MCQ|NGO|NHS|SMS|SQL|SSC|SUV|HTML|HR|LLM|LCD|FAQ|FBI|FM|LED|X)$/i.test(raw) || /^[FHLMNRSX]-[a-z]+/i.test(raw)) {
+          return null;
+        }
+        if (/^(?:hour|honest|honour|honor|heir|herb)/.test(next)) return null;
+        return {
+          suggestion: `${art[0] === 'A' ? 'A' : 'a'} ${raw}`,
+          reason: `Use "a" before the consonant sound in "${raw}".`,
         };
       },
     },
   ];
+
+  for (const col of COLLOCATION_UPGRADES) {
+    if (!col.isError) continue;
+    const globalRe = new RegExp(col.pattern.source, 'gi');
+    let m: RegExpExecArray | null;
+    while ((m = globalRe.exec(text)) !== null) {
+      const replacement = col.buildReplacement ? col.buildReplacement(m) : col.stronger;
+      out.push({
+        original: sanitize(m[0]),
+        suggestion: preserveInitialCase(m[0], sanitize(replacement)),
+        reason: sanitize(col.reason),
+        category: 'Style',
+        offset: m.index,
+        length: m[0].length,
+      });
+    }
+  }
 
   for (const rule of rules) {
     let m: RegExpExecArray | null;
@@ -197,7 +522,7 @@ function extractSpokenGrammarIssues(text: string): WritingAiCorrection[] {
       if (!built) continue;
       out.push({
         original: sanitize(m[0]),
-        suggestion: sanitize(built.suggestion),
+        suggestion: preserveInitialCase(m[0], sanitize(built.suggestion)),
         reason: sanitize(built.reason),
         category: rule.category,
         offset: m.index,
@@ -226,48 +551,107 @@ function applyCorrectionsToText(text: string, corrections: readonly WritingAiCor
 }
 
 function detectFillerWords(text: string): string[] {
-  const tokens = text.toLowerCase().match(/\b[a-z]+\b/g) ?? [];
+  const lower = text.toLowerCase();
+  const tokens = lower.match(/\b[a-z]+\b/g) ?? [];
   const found: string[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const tok = tokens[i];
     if (tok === 'like') {
-      // Only flag conversational filler uses ("was like", "is like", "um like") rather than "I like reading"
       const prev = tokens[i - 1] ?? '';
-      if (i === 0 || /^(?:i|we|they|you|would|really|also|always|still|dont|do|did)$/.test(prev)) {
-        continue;
+      const next = tokens[i + 1] ?? '';
+      // Skip "I like X", "is like a sister", "so like that"
+      if (
+        /^(?:was|were|um|uh|basically|literally)$/.test(prev) &&
+        !/^(?:a|an|the|my|his|her|this|that|saying|being)$/.test(next)
+      ) {
+        found.push(tok);
       }
-      found.push(tok);
       continue;
     }
     if (FILLER_WORDS.has(tok)) found.push(tok);
   }
-  if (/\byou know\b/i.test(text)) found.push('you know');
+  // Only flag parenthetical "you know" / "i mean" fillers, NOT "Do you know where...?" or "I mean to finish"
+  if (/(?:,\s*you know\s*[,.;!?]|^\s*you know,|you know\s+(?:um|uh|like)\b)/i.test(lower)) {
+    found.push('you know');
+  }
+  if (/(?:,\s*i mean\s*,|^\s*i mean,)/i.test(lower)) {
+    found.push('I mean');
+  }
   return found;
 }
 
-function pickTrickyWords(text: string): Array<{ word: string; syllables: string }> {
-  const words = text.match(/\b[A-Za-z]{8,}\b/g) ?? [];
+function pickTrickyWords(text: string): TrickyPronunciationEntry[] {
+  const words = text.toLowerCase().match(/\b[a-z]+\b/g) ?? [];
   const seen = new Set<string>();
-  const picked: Array<{ word: string; syllables: string }> = [];
-  for (const raw of words) {
-    const lower = raw.toLowerCase();
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    const syl = breakIntoSyllables(lower);
-    if (syl.includes('·')) {
-      picked.push({ word: lower, syllables: syl });
-    }
+  const picked: TrickyPronunciationEntry[] = [];
+  for (const w of words) {
+    if (seen.has(w)) continue;
+    const entry = TRICKY_PRONUNCIATION_MAP.get(w);
+    if (!entry) continue;
+    seen.add(w);
+    picked.push(entry);
     if (picked.length >= 3) break;
   }
   return picked;
 }
 
-function findSpokenVocabUpgrade(text: string): ChatWordUpgradeTip | null {
-  const tokens = text.toLowerCase().match(/\b[a-z]+\b/g) ?? [];
-  for (const tok of tokens) {
-    if (tok in SPOKEN_VOCAB_UPGRADES) {
-      return { basic: tok, stronger: SPOKEN_VOCAB_UPGRADES[tok] };
+function findContextVocabUpgrade(text: string): ChatWordUpgradeTip | null {
+  for (const rule of COLLOCATION_UPGRADES) {
+    if (rule.isError) continue;
+    const match = rule.pattern.exec(text);
+    if (match) {
+      return {
+        basic: match[0],
+        stronger: rule.stronger,
+        reason: rule.reason,
+      };
     }
+  }
+  return null;
+}
+
+function severityRank(category?: WritingErrorCategory): number {
+  if (category === 'Tense' || category === 'Grammar') return 0;
+  if (category === 'Word Form' || category === 'Spelling') return 1;
+  if (category === 'Style') return 2;
+  return 3;
+}
+
+function buildCoachingNote(params: {
+  corrections: readonly WritingAiCorrection[];
+  fillers: readonly string[];
+  paceLabel: ChatPronunciationTip['paceLabel'];
+  wordCount: number;
+  level: ChatProficiencyLevel;
+}): string | null {
+  if (params.corrections.length > 0) {
+    const primary = [...params.corrections].sort(
+      (a, b) => severityRank(a.category) - severityRank(b.category),
+    )[0].category ?? 'Grammar';
+    const fillerSuffix =
+      params.fillers.length >= 2 ? ` Also caught ${params.fillers.length} filler words.` : '';
+    if (primary === 'Tense') {
+      return `Focus on verb tense consistency below, then tap "Say Corrected" once aloud.${fillerSuffix}`;
+    }
+    if (primary === 'Spelling') {
+      return `Quick spelling note below. Check the word before sending if typing fast.${fillerSuffix}`;
+    }
+    if (primary === 'Grammar') {
+      return `Key agreement/article/preposition fix below. Try speaking the clean version once.${fillerSuffix}`;
+    }
+    return `Phrasing polish below to sound more natural across global English.${fillerSuffix}`;
+  }
+  if (params.fillers.length >= 2) {
+    return `Caught ${params.fillers.length} filler words. Try pausing silently for one breath instead.`;
+  }
+  if (params.paceLabel === 'Slightly Fast') {
+    return 'Delivery ran fast. Slow down slightly at commas and key ideas.';
+  }
+  if (params.paceLabel === 'Slightly Slow' && params.wordCount >= 6) {
+    return 'Clear wording. Try linking phrases smoothly without stopping mid-idea.';
+  }
+  if (params.level !== 'Foundational' && params.wordCount > 0 && params.wordCount < 6) {
+    return 'Brief turn. Next reply, stretch it with a reason ("because...") or one example.';
   }
   return null;
 }
@@ -284,11 +668,12 @@ export async function analyzeChatTurn(
 ): Promise<ChatTurnFeedback> {
   const trimmed = userText.trim();
   const cfg = CHAT_LEVEL_CONFIG[level];
+  const isVoice = Boolean(options?.viaVoice);
 
   const spokenIssues = extractSpokenGrammarIssues(trimmed);
-  const localIssues = detectDetailedWritingIssues(trimmed);
+  const localIssues = detectDetailedWritingIssues(trimmed, undefined, { mode: 'chat' });
 
-  // Best-effort live LanguageTool enrichment when outside tests (or when mock fetchImpl is passed)
+  // Best-effort live LanguageTool enrichment with picky mode OFF for natural spoken chat
   let liveIssues: WritingAiCorrection[] = [];
   let usedLiveGrammarApi = false;
   if (trimmed.length >= 12 && (!IS_TEST_ENV || Boolean(options?.fetchImpl))) {
@@ -297,17 +682,29 @@ export async function analyzeChatTurn(
       const lt = await checkWithLanguageTool(trimmed, variant, {
         fetchImpl: options?.fetchImpl,
         timeoutMs: 6500,
+        picky: false,
       });
       liveIssues = lt.corrections;
       usedLiveGrammarApi = true;
     } catch {
-      // Offline / rate limited: rely cleanly on local CLSL spoken + written analyzers.
+      // Offline / rate limited: rely cleanly on local CLSL spoken + chat analyzers.
     }
   }
 
-  // Merge without overlapping spans or duplicate rules
+  // Rank candidates by coaching severity BEFORE applying the cap of 6,
+  // and deduplicate by offset/overlap so repeated errors in the same turn are ALL fixed.
+  const candidates = [...spokenIssues, ...liveIssues, ...localIssues].filter((item) => {
+    if (item.category === 'Punctuation' && /end your final sentence/i.test(item.reason)) return false;
+    if (item.category === 'Capitalization') return false;
+    // Skip minor distance-1 spelling guesses on voice ASR transcripts
+    if (isVoice && item.category === 'Spelling') return false;
+    return true;
+  });
+
+  candidates.sort((a, b) => severityRank(a.category) - severityRank(b.category));
+
   const merged: WritingAiCorrection[] = [];
-  const seen = new Set<string>();
+  const seenSpan = new Set<string>();
   const overlaps = (item: WritingAiCorrection) => {
     if (item.offset === undefined || item.length === undefined) return false;
     const end = item.offset + item.length;
@@ -316,14 +713,10 @@ export async function analyzeChatTurn(
     );
   };
 
-  for (const item of [...spokenIssues, ...liveIssues, ...localIssues]) {
-    // For short casual voice transcripts, skip trailing-period nagging.
-    if (options?.viaVoice && item.category === 'Punctuation' && /end your final sentence/i.test(item.reason)) {
-      continue;
-    }
-    const key = `${item.original.toLowerCase()}->${item.suggestion.toLowerCase()}`;
-    if (seen.has(key) || overlaps(item)) continue;
-    seen.add(key);
+  for (const item of candidates) {
+    const spanKey = `${item.offset ?? -1}:${item.length ?? -1}:${item.original.toLowerCase()}`;
+    if (seenSpan.has(spanKey) || overlaps(item)) continue;
+    seenSpan.add(spanKey);
     merged.push({
       ...item,
       original: sanitize(item.original),
@@ -336,47 +729,64 @@ export async function analyzeChatTurn(
 
   merged.sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
 
-  const penalty = merged.reduce((sum, c) => {
+  // Normalize grammar penalty by word count so longer rich answers are rewarded, not punished
+  const wordCount = Math.max(1, countWords(trimmed));
+  const rawPenalty = merged.reduce((sum, c) => {
     if (c.category === 'Spelling' || c.category === 'Tense' || c.category === 'Grammar' || c.category === 'Word Form') {
       return sum + 11;
     }
     return sum + 5;
   }, 0);
-  const wordCount = countWords(trimmed);
-  const grammarScore = clamp(100 - penalty);
+  const lengthFactor = Math.min(1, 10 / Math.max(10, wordCount));
+  const grammarScore = clamp(100 - rawPenalty * lengthFactor);
 
-  // Pronunciation & Fluency analysis
+  // Pronunciation & Fluency analysis (honest null score on typed turns!)
   const fillers = detectFillerWords(trimmed);
   const wpm =
-    options?.viaVoice && options.durationMs && options.durationMs > 900 && wordCount > 0
-      ? Math.round((wordCount / options.durationMs) * 60000)
+    isVoice && options?.durationMs && options.durationMs > 900 && countWords(trimmed) > 0
+      ? Math.round((countWords(trimmed) / options.durationMs) * 60000)
       : null;
 
+  const minWpm = level === 'Foundational' ? 75 : cfg.targetWpm[0];
   let paceLabel: ChatPronunciationTip['paceLabel'] = 'Text Turn';
   if (wpm !== null) {
-    if (wpm < cfg.targetWpm[0]) paceLabel = 'Slightly Slow';
+    if (wpm < minWpm) paceLabel = 'Slightly Slow';
     else if (wpm > cfg.targetWpm[1]) paceLabel = 'Slightly Fast';
     else paceLabel = 'Ideal Pace';
   }
 
-  const baseConf =
-    typeof options?.recognitionConfidence === 'number' && options.recognitionConfidence > 0
-      ? Math.round(options.recognitionConfidence * 100)
-      : options?.viaVoice
-        ? 84
+  let pronScore: number | null = null;
+  let confidenceLabel: ChatPronunciationTip['confidenceLabel'] = 'Typed';
+  if (isVoice) {
+    // Clamp ASR confidence softly (70-100) so accented English recognition noise never destroys scores
+    const baseConf =
+      typeof options?.recognitionConfidence === 'number' && options.recognitionConfidence > 0
+        ? Math.max(70, Math.min(100, Math.round(options.recognitionConfidence * 100)))
         : 90;
-  const pronScore = clamp(
-    baseConf -
-      fillers.length * 6 -
-      (paceLabel === 'Slightly Fast' || paceLabel === 'Slightly Slow' ? 6 : 0),
-  );
-  const confidenceLabel: ChatPronunciationTip['confidenceLabel'] =
-    pronScore >= 82 ? 'Clear' : pronScore >= 64 ? 'Moderate' : 'Needs Repetition';
+    pronScore = clamp(
+      baseConf -
+        fillers.length * 6 -
+        (paceLabel === 'Slightly Fast' || paceLabel === 'Slightly Slow' ? 5 : 0),
+    );
+    confidenceLabel = pronScore >= 82 ? 'Clear' : pronScore >= 64 ? 'Moderate' : 'Needs Repetition';
+  }
 
-  const vocabUpgrade = findSpokenVocabUpgrade(trimmed);
+  const vocabUpgrade = findContextVocabUpgrade(trimmed);
   const correctedText = applyCorrectionsToText(trimmed, merged);
+  const hasRealLanguageFix = merged.some(
+    (c) => c.category === 'Tense' || c.category === 'Grammar' || c.category === 'Word Form' || c.category === 'Style',
+  );
   const recastHint =
-    merged.length > 0 ? `Natural recast: "${correctedText}"` : null;
+    merged.length > 0 && correctedText !== trimmed
+      ? `${hasRealLanguageFix ? 'Natural recast' : 'Quick edit'}: "${correctedText}"`
+      : null;
+  const coachingNote = buildCoachingNote({
+    corrections: merged,
+    fillers,
+    paceLabel,
+    wordCount: countWords(trimmed),
+    level,
+  });
 
   return {
     grammarScore,
@@ -393,15 +803,9 @@ export async function analyzeChatTurn(
     },
     vocabUpgrade,
     recastHint,
+    coachingNote,
     usedLiveGrammarApi,
   };
-}
-
-function extractFocusKeyword(text: string): string | null {
-  const words = text.toLowerCase().match(/\b[a-z]{4,14}\b/g) ?? [];
-  const filtered = words.filter((w) => !STOP_WORDS.has(w));
-  if (filtered.length === 0) return null;
-  return filtered.sort((a, b) => b.length - a.length)[0];
 }
 
 export function generatePartnerReply(params: {
@@ -411,60 +815,24 @@ export function generatePartnerReply(params: {
   feedback: ChatTurnFeedback;
   turnIndex: number;
   usedFollowUpIndices: readonly number[];
+  memory?: ConversationMemory;
 }): { text: string; followUpIndex: number } {
-  const scenario = getChatScenario(params.scenarioId);
-  const pool = scenario.followUps[params.level];
-  const usedSet = new Set(params.usedFollowUpIndices);
-  let chosenIdx = params.turnIndex % pool.length;
-  for (let i = 0; i < pool.length; i += 1) {
-    const candidate = (params.turnIndex + i) % pool.length;
-    if (!usedSet.has(candidate)) {
-      chosenIdx = candidate;
-      break;
-    }
-  }
-  const followUp = pool[chosenIdx];
-  const keyword = extractFocusKeyword(params.userText);
-  const wc = countWords(params.userText);
-  const isQuestion = /\?\s*$/.test(params.userText.trim());
-
-  let lead = '';
-  if (params.feedback.corrections.length > 0 && params.feedback.correctedText !== params.userText.trim()) {
-    const firstFix = params.feedback.corrections[0];
-    // Implicit recast mirrors natural human tutoring without lecturing.
-    lead = `Got it, you mean "${firstFix.suggestion}". `;
-  } else if (isQuestion) {
-    lead =
-      params.level === 'Foundational'
-        ? 'That is a good question! '
-        : params.level === 'Independent'
-          ? 'Good question. Looking at it practically, I would start with the simplest step first. '
-          : 'Sharp question. The answer really hinges on your priority and timeframe. ';
-  } else if (keyword) {
-    if (params.level === 'Foundational') {
-      lead = `Nice mention of ${keyword}! `;
-    } else if (params.level === 'Independent') {
-      lead = `I appreciate what you said about ${keyword}. `;
-    } else {
-      lead = `Your point about ${keyword} frames the tension clearly. `;
-    }
-  } else if (wc < CHAT_LEVEL_CONFIG[params.level].minIdealWords) {
-    lead =
-      params.level === 'Foundational'
-        ? 'Good start! Try adding one more detail. '
-        : 'Concise answer. Let us stretch that idea a step further. ';
-  } else {
-    lead =
-      params.level === 'Foundational'
-        ? 'Well said! '
-        : params.level === 'Independent'
-          ? 'That makes a lot of sense. '
-          : 'Strong reasoning. ';
-  }
-
+  const memory =
+    params.memory ??
+    {
+      ...createInitialConversationMemory('', params.level, params.scenarioId),
+      turnCount: params.turnIndex,
+      usedReplyKeys: params.usedFollowUpIndices.map((idx) => `scenario:${params.scenarioId}:${params.level}:${idx}`),
+    };
+  const turn = buildPartnerTurn({
+    scenarioId: params.scenarioId,
+    level: params.level,
+    userText: params.userText,
+    memory,
+  });
   return {
-    text: sanitize(`${lead}${followUp}`),
-    followUpIndex: chosenIdx,
+    text: turn.text,
+    followUpIndex: params.turnIndex + 1,
   };
 }
 
@@ -480,8 +848,11 @@ export function getAdaptiveLevelSuggestion(
   if (scored.length < 3) return null;
   const recent = scored.slice(-3);
   const avg =
-    recent.reduce((sum, m) => sum + ((m.feedback!.grammarScore + m.feedback!.pronunciation.score) / 2), 0) /
-    recent.length;
+    recent.reduce((sum, m) => {
+      const g = m.feedback!.grammarScore;
+      const p = m.feedback!.pronunciation.score;
+      return sum + (p !== null ? g * 0.6 + p * 0.4 : g);
+    }, 0) / recent.length;
   const avgWords =
     recent.reduce((sum, m) => sum + countWords(m.text), 0) / recent.length;
   const idx = CHAT_LEVELS.indexOf(currentLevel);
@@ -499,7 +870,7 @@ export function getAdaptiveLevelSuggestion(
     return {
       suggestedLevel: prev,
       direction: 'down',
-      reason: `Switching down to ${prev} gives slower pacing and extra sentence hints while you build accuracy.`,
+      reason: `Switching down to ${prev} gives slower pacing and simpler prompts while you build accuracy.`,
     };
   }
   return null;
@@ -564,9 +935,13 @@ export function recordChatTurnToProfile(
   const avgGrammarScore = Math.round(
     (((profile.avgGrammarScore ?? 0) * prevTurns) + params.feedback.grammarScore) / totalTurns,
   );
-  const avgClarityScore = Math.round(
-    (((profile.avgClarityScore ?? 0) * prevTurns) + params.feedback.pronunciation.score) / totalTurns,
-  );
+  const voicedTurnsPrev = profile.voicedTurns ?? (profile.avgClarityScore !== null ? 1 : 0);
+  const nextVoicedTurns =
+    params.feedback.pronunciation.score !== null ? voicedTurnsPrev + 1 : voicedTurnsPrev;
+  const avgClarityScore =
+    params.feedback.pronunciation.score !== null
+      ? Math.round((((profile.avgClarityScore ?? 0) * voicedTurnsPrev) + params.feedback.pronunciation.score) / nextVoicedTurns)
+      : profile.avgClarityScore;
   const isClean = params.feedback.corrections.length === 0;
   const cleanTurnStreak = isClean ? profile.cleanTurnStreak + 1 : 0;
   const errorCounts = { ...profile.errorCountsByCategory };
@@ -587,15 +962,18 @@ export function recordChatTurnToProfile(
 
   const learnedUpgrades = [...profile.learnedUpgrades];
   if (params.feedback.vocabUpgrade) {
-    const entry = `${params.feedback.vocabUpgrade.basic} -> ${params.feedback.vocabUpgrade.stronger}`;
+    const entry = `${params.feedback.vocabUpgrade.basic} → ${params.feedback.vocabUpgrade.stronger}`;
     if (!learnedUpgrades.includes(entry)) learnedUpgrades.unshift(entry);
   }
 
   const next: ChatPartnerProfile = {
     ...profile,
     totalTurns,
+    voicedTurns: nextVoicedTurns,
     totalWords: profile.totalWords + wc,
-    totalFillers: profile.totalFillers + params.feedback.pronunciation.fillerCount,
+    totalFillers:
+      profile.totalFillers +
+      (params.feedback.pronunciation.score !== null ? params.feedback.pronunciation.fillerCount : 0),
     avgGrammarScore,
     avgClarityScore,
     cleanTurnStreak,
@@ -617,8 +995,8 @@ export function getPersonalizedFocusTip(profile: ChatPartnerProfile): {
 } {
   if (profile.totalTurns === 0) {
     return {
-      headline: 'Personal Focus: Build Your First Baseline',
-      detail: 'Speak or type 3 turns so Chat Partner can detect your grammar habits, pace, and next practice goal.',
+      headline: 'Personal Focus: Build Your Baseline',
+      detail: 'Speak or type 3 turns so Chat Partner can spot your recurring grammar habits, pace, and next practice goal.',
     };
   }
   const topCat = Object.entries(profile.errorCountsByCategory).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))[0];
@@ -628,11 +1006,11 @@ export function getPersonalizedFocusTip(profile: ChatPartnerProfile): {
     const tipMap: Record<WritingErrorCategory, string> = {
       Tense: 'Keep past and present verb tenses steady inside each answer.',
       Spelling: 'Slow down slightly when typing tricky words and review highlighted edits.',
-      Grammar: 'Double-check subject-verb agreement and articles (a / an) before speaking.',
+      Grammar: 'Double-check subject-verb agreement, prepositions, and articles (a / an) before answering.',
       'Word Form': 'Choose adverbs (-ly) when describing how an action is performed.',
-      Punctuation: 'Use crisp pauses and clean sentence endings between ideas.',
-      Capitalization: 'Remember to capitalize the pronoun "I" and opening words.',
-      Style: 'Replace casual fillers with sharp, direct phrasing.',
+      Punctuation: 'Use crisp pauses and clean sentence breaks between ideas.',
+      Capitalization: 'Keep proper nouns and "I" capitalized.',
+      Style: 'Replace repeated wordy habits with sharper collocations.',
     };
     return {
       headline: `Personal Focus: ${cat} (${count} past slip${count === 1 ? '' : 's'})`,
@@ -641,13 +1019,13 @@ export function getPersonalizedFocusTip(profile: ChatPartnerProfile): {
   }
   if (profile.totalFillers >= 3) {
     return {
-      headline: `Personal Focus: Reduce Filler Words (${profile.totalFillers} logged)`,
-      detail: 'Pause quietly for one breath instead of saying "um", "uh", or "like".',
+      headline: `Personal Focus: Cut Filler Words (${profile.totalFillers} logged)`,
+      detail: 'Pause quietly for one breath instead of saying "um", "uh", or filler "like".',
     };
   }
   return {
-    headline: 'Personal Focus: Expand Fluency & Precision',
-    detail: `Great streak (${profile.bestCleanStreak} clean turn${profile.bestCleanStreak === 1 ? '' : 's'})! Try stretching answers with examples and linking words.`,
+    headline: 'Personal Focus: Depth & Natural Flow',
+    detail: `Solid run (${profile.bestCleanStreak} clean turn${profile.bestCleanStreak === 1 ? '' : 's'}). Try answering with one concrete example and a linking phrase.`,
   };
 }
 
@@ -659,24 +1037,33 @@ export function computeSessionSummary(messages: readonly ChatMessage[]): ChatSes
       totalWords: 0,
       overallScore: 0,
       grammarAvg: 0,
-      clarityAvg: 0,
+      clarityAvg: null,
       avgWpm: null,
       totalFillers: 0,
       topErrors: [],
       keyCorrections: [],
       vocabUpgrades: [],
+      beforeAfterPairs: [],
+      nextDrill: {
+        title: 'Quick 60-Second Warm-Up',
+        instruction: 'Speak 3 sentences about what you did today, why it mattered, and what comes next.',
+      },
       recommendedStudyTopic: {
         label: 'Speaking Practice',
-        reason: 'Complete at least one voice turn to unlock a tailored recommendation.',
+        reason: 'Complete at least one turn to unlock a tailored recommendation.',
       },
     };
   }
 
   const totalWords = userMsgs.reduce((s, m) => s + countWords(m.text), 0);
   const grammarAvg = Math.round(userMsgs.reduce((s, m) => s + m.feedback!.grammarScore, 0) / userMsgs.length);
-  const clarityAvg = Math.round(
-    userMsgs.reduce((s, m) => s + m.feedback!.pronunciation.score, 0) / userMsgs.length,
-  );
+  const voicedScores = userMsgs
+    .map((m) => m.feedback!.pronunciation.score)
+    .filter((v): v is number => typeof v === 'number');
+  const clarityAvg =
+    voicedScores.length > 0
+      ? Math.round(voicedScores.reduce((s, v) => s + v, 0) / voicedScores.length)
+      : null;
   const wpmTurns = userMsgs
     .map((m) => m.feedback!.pronunciation.wpm)
     .filter((v): v is number => typeof v === 'number');
@@ -685,39 +1072,92 @@ export function computeSessionSummary(messages: readonly ChatMessage[]): ChatSes
   const totalFillers = userMsgs.reduce((s, m) => s + m.feedback!.pronunciation.fillerCount, 0);
 
   const errorMap = new Map<WritingErrorCategory, number>();
-  const keyCorrections: WritingAiCorrection[] = [];
+  const correctionFreq = new Map<string, { item: WritingAiCorrection; count: number }>();
   const vocabUpgrades: ChatWordUpgradeTip[] = [];
+  const beforeAfterPairs: Array<{ original: string; improved: string; focus: string }> = [];
   const seenUpgrade = new Set<string>();
 
   for (const m of userMsgs) {
     for (const c of m.feedback!.corrections) {
       const cat = c.category ?? 'Grammar';
       errorMap.set(cat, (errorMap.get(cat) ?? 0) + 1);
-      if (keyCorrections.length < 8) keyCorrections.push(c);
+      const ck = `${c.original.toLowerCase()}->${c.suggestion.toLowerCase()}`;
+      const existing = correctionFreq.get(ck);
+      if (existing) existing.count += 1;
+      else correctionFreq.set(ck, { item: c, count: 1 });
+    }
+    if (m.feedback!.corrections.length > 0 && m.feedback!.correctedText !== m.text.trim() && beforeAfterPairs.length < 5) {
+      beforeAfterPairs.push({
+        original: m.text.trim(),
+        improved: m.feedback!.correctedText,
+        focus: m.feedback!.corrections[0].category ?? 'Grammar',
+      });
     }
     const up = m.feedback!.vocabUpgrade;
-    if (up && !seenUpgrade.has(up.basic)) {
-      seenUpgrade.add(up.basic);
+    if (up && !seenUpgrade.has(up.basic.toLowerCase())) {
+      seenUpgrade.add(up.basic.toLowerCase());
       vocabUpgrades.push(up);
     }
   }
+
+  const keyCorrections = [...correctionFreq.values()]
+    .sort((a, b) => b.count - a.count)
+    .map((entry) => entry.item)
+    .slice(0, 8);
 
   const topErrors = [...errorMap.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([category, count]) => ({ category, count }));
 
-  const overallScore = clamp(grammarAvg * 0.55 + clarityAvg * 0.45);
+  const overallScore =
+    clarityAvg !== null ? clamp(grammarAvg * 0.6 + clarityAvg * 0.4) : clamp(grammarAvg);
   const topCat = topErrors[0]?.category;
-  const recommendedStudyTopic =
-    topCat === 'Tense'
-      ? { label: 'Grammar -> Tenses', reason: 'Targeted practice to lock in past/present verb consistency.' }
+  const topCount = topErrors[0]?.count ?? 0;
+  const fillerPriority = totalFillers >= 3 && totalFillers >= topCount;
+
+  const recommendedStudyTopic = fillerPriority
+    ? { label: 'Speaking → Learn Phonetics', reason: 'Build calm breath pauses to replace repeated filler words.' }
+    : topCat === 'Tense'
+      ? { label: 'Grammar → Tenses', reason: 'Targeted drills to lock in past and present verb consistency.' }
       : topCat === 'Word Form'
-        ? { label: 'Grammar -> Parts of Speech', reason: 'Practice distinguishing adjectives and adverbs cleanly.' }
-        : topCat === 'Grammar'
-          ? { label: 'Grammar -> Subject-Verb Agreement', reason: 'Quick drills for accurate real-time sentence agreement.' }
-          : totalFillers >= 2
-            ? { label: 'Speaking -> Learn Phonetics', reason: 'Build confident breath pauses to replace filler words.' }
-            : { label: 'Vocabulary -> Synonyms', reason: 'Upgrade everyday words into precise, fluent expressions.' };
+        ? { label: 'Grammar → Parts of Speech', reason: 'Practice distinguishing adjectives and adverbs cleanly.' }
+        : topCat === 'Spelling'
+          ? { label: 'Vocabulary → Spelling Practice', reason: 'Review commonly mistyped words highlighted in your turns.' }
+          : topCat === 'Grammar'
+            ? { label: 'Grammar → Core Rules & Prepositions', reason: 'Sharpen agreement, prepositions, and articles in live speech.' }
+            : topCat === 'Style'
+              ? { label: 'Vocabulary → Collocations & Idioms', reason: 'Replace wordy habits with natural international English phrasing.' }
+              : { label: 'Speaking → Fluency Practice', reason: 'Keep stretching answers with concrete examples and linking words.' };
+
+  const nextDrill = fillerPriority
+    ? {
+        title: 'Silent-Pause Drill',
+        instruction: 'Answer any Free Talk question for 45 seconds using a silent breath instead of "um" or "uh".',
+      }
+    : topCat === 'Tense'
+      ? {
+          title: '60-Second Past-Tense Retell',
+          instruction: 'Tell a short story about yesterday in 4 sentences without switching back to present verbs.',
+        }
+      : topCat === 'Spelling'
+        ? {
+            title: 'Tricky-Word Recall',
+            instruction: 'Type your 3 corrected words from this session once each in fresh sentences.',
+          }
+        : topCat === 'Word Form'
+          ? {
+              title: 'Adjective vs Adverb Switch',
+              instruction: 'Say 3 pairs describing an action and a quality ("quick runner" / "runs quickly").',
+            }
+          : topCat === 'Grammar'
+            ? {
+                title: '3-Line Agreement & Preposition Check',
+                instruction: 'Say 3 sentences using "he/she", "for/since", and "a/an", then listen back to verify.',
+              }
+            : {
+                title: 'Example-Expansion Drill',
+                instruction: 'Pick one opinion and explain it with Claim + Real Example + Trade-Off in 3 clean sentences.',
+              };
 
   return {
     turnCount: userMsgs.length,
@@ -730,6 +1170,8 @@ export function computeSessionSummary(messages: readonly ChatMessage[]): ChatSes
     topErrors,
     keyCorrections,
     vocabUpgrades,
+    beforeAfterPairs,
+    nextDrill,
     recommendedStudyTopic,
   };
 }

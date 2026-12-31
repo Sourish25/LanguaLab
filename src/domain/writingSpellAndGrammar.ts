@@ -347,6 +347,55 @@ const CORE_LEXICON = new Set<string>(
   CORE_WORDS_RAW.toLowerCase().split(/\s+/).filter(Boolean),
 );
 
+const SPOKEN_CHAT_EXTRA_WORDS = [
+  'drank', 'drunk', 'sang', 'sung', 'swam', 'swum', 'wore', 'worn', 'woke', 'woken',
+  'spoke', 'spoken', 'broke', 'broken', 'chose', 'chosen', 'drove', 'driven', 'flew', 'flown',
+  'grew', 'grown', 'knew', 'known', 'forgot', 'forgotten', 'ate', 'eaten', 'slept', 'taught',
+  'bought', 'caught', 'fought', 'thought', 'brought', 'sought', 'paid', 'said', 'sent', 'spent',
+  'kept', 'meant', 'felt', 'left', 'met', 'sat', 'sold', 'told', 'held', 'built', 'began', 'begun',
+  'fell', 'fallen', 'ran', 'won', 'went', 'came', 'gave', 'took', 'made', 'done', 'seen', 'been',
+  'like', 'love', 'hate', 'liked', 'likes', 'loved', 'loves', 'rare', 'rarely', 'sure', 'cool',
+  'nice', 'fine', 'glad', 'hurt', 'miss', 'missed', 'lost', 'late', 'fast', 'slow', 'busy', 'lazy',
+  'easy', 'hard', 'real', 'true', 'free', 'full', 'kind', 'best', 'last', 'next', 'both', 'each',
+  'same', 'talk', 'chat', 'call', 'text', 'send', 'wait', 'hope', 'wish', 'plan', 'stop', 'play',
+  'read', 'cook', 'food', 'walk', 'home', 'trip', 'cafe', 'game', 'team', 'book', 'song', 'film',
+  'show', 'hour', 'week', 'year', 'latte', 'slang', 'coder', 'bruh', 'someone', 'everyone', 'anyone', 'nobody', 'nothing', 'everything',
+  'yeah', 'yep', 'nope', 'nah', 'hey', 'bye', 'wow', 'hmm', 'umm', 'uhh', 'erm', 'alright',
+  'awesome', 'mom', 'mum', 'grandma', 'grandpa', 'roommate', 'roommates', 'flatmate', 'flatmates',
+  'girlfriend', 'boyfriend', 'kinda', 'sorta', 'gonna', 'wanna', 'chai', 'pasta', 'curry', 'biryani',
+  'dosa', 'tiffin', 'pizza', 'noodles', 'wifi', 'metro', 'snack', 'snacks', 'spicy', 'accent',
+  'stutter', 'sleepy', 'hostel', 'waiter', 'chess', 'chef', 'chill', 'meme', 'memes', 'cricket',
+  'badminton', 'netflix', 'anime', 'spotify', 'youtube', 'instagram', 'whatsapp', 'insta', 'tiktok',
+  'reels', 'reel', 'chatgpt', 'gemini', 'laptops', 'phones', 'uni', 'viva', 'backlog', 'tensed',
+  'burnt', 'workout', 'jog', 'playlist', 'lyrics', 'sketch', 'podcast', 'podcasts', 'documentary',
+  'tournament', 'itinerary', 'suitcase', 'luggage', 'passport', 'visa', 'reschedule', 'headache',
+  'fever', 'cough', 'anxious', 'procrastinate', 'procrastinating', 'burnout', 'stressed', 'stressful',
+  'overwhelmed', 'exhausted', 'frustrated', 'disciplined', 'mindful', 'takeaway', 'neighbourhood',
+  'favourites', 'favourite', 'organize', 'organise', 'prioritize', 'prioritise', 'summarize', 'summarise',
+  'analyse', 'analyze', 'centre', 'programme', 'travelled', 'travelling', 'cancelled', 'cancelling',
+  'auto', 'cab', 'cafe', 'cafes', 'hike', 'hiking', 'camping', 'guitar', 'piano', 'drums',
+  'entrepreneur', 'colleague', 'colleagues', 'negotiation', 'hierarchy', 'conscience', 'colonel',
+  'queue', 'archive', 'chaos', 'phenomenon', 'pronunciation', 'comfortable', 'vegetable', 'wednesday',
+  'february', 'receipt', 'subtle', 'definitely', 'separate', 'necessary', 'specifically', 'perspective',
+  'resilience', 'empathy', 'curriculum', 'consistency', 'spontaneous', 'symptom', 'discipline',
+  'ielts', 'toefl', 'internship', 'resume', 'coding', 'developer', 'engineer', 'startup', 'founders',
+  'deadline', 'deadlines', 'feedback', 'interview', 'interviews', 'presentation', 'presentations',
+  'confidence', 'fluency', 'fluent', 'hesitate', 'hesitation', 'shy', 'bored', 'nervous', 'calm',
+  'proud', 'motivated', 'upset', 'lonely', 'sad', 'angry', 'annoyed', 'stuck', 'ok', 'okay', 'idk',
+  'btw', 'tbh', 'fomo', 'gym', 'yoga', 'cycling', 'swimming', 'soccer', 'basketball', 'tennis',
+  'movie', 'movies', 'film', 'films', 'series', 'thriller', 'comedy', 'novel', 'author', 'director',
+  'actor', 'oscar', 'oscars', 'concert', 'band', 'singer', 'rap', 'jazz', 'classical', 'pop', 'rock',
+  'timetable', 'revision', 'revise', 'semester', 'assignment', 'assignments', 'grades', 'marks',
+  'scholarship', 'rent', 'budget', 'savings', 'invest', 'investment', 'pollution', 'plastic',
+  'recycle', 'recycling', 'volunteer', 'commute', 'traffic', 'monsoon', 'summer', 'winter', 'rain',
+  'app', 'apps', 'online', 'offline', 'notification', 'notifications', 'scroll', 'scrolling',
+  'automation', 'robot', 'robots', 'digital', 'screen', 'screens', 'smartphone', 'smartphones',
+];
+
+for (const extra of SPOKEN_CHAT_EXTRA_WORDS) {
+  CORE_LEXICON.add(extra);
+}
+
 for (const [uk, us] of Object.entries(UK_TO_US_SPELLING)) {
   CORE_LEXICON.add(uk.toLowerCase());
   CORE_LEXICON.add(us.toLowerCase());
@@ -785,7 +834,9 @@ function overlapsExisting(
 export function detectDetailedWritingIssues(
   text: string,
   section?: string,
+  options?: { mode?: 'writing' | 'chat' },
 ): WritingAiCorrection[] {
+  const isChatMode = options?.mode === 'chat';
   const corrections: WritingAiCorrection[] = [];
   const seenKey = new Set<string>();
   const push = (opts: {
@@ -834,6 +885,10 @@ export function detectDetailedWritingIssues(
       re: /\b(they|we|you)\s+(is|was|has|goes|does)\b/gi,
       category: 'Grammar',
       build: (m) => {
+        const before = text.slice(0, m.index);
+        if (m.index > 0 && !/(?:^|[.!?,\n;:]|\b(?:and|but|so|or|because|if|when|while|though|although|that|since|whether))\s+$/i.test(before)) {
+          return null;
+        }
         const swap: Record<string, string> = { is: 'are', was: 'were', has: 'have', goes: 'go', does: 'do' };
         const fix = swap[m[2].toLowerCase()];
         if (!fix) return null;
@@ -847,6 +902,10 @@ export function detectDetailedWritingIssues(
       re: /\b(he|she|it)\s+(are|have|don['’]?t|do\s+not)\b/gi,
       category: 'Grammar',
       build: (m) => {
+        const before = text.slice(Math.max(0, m.index - 22), m.index).toLowerCase();
+        if (/\b(?:does|doesn['’]?t|did|didn['’]?t|do|can|could|will|would|shall|should|may|might|must|let|lets|letting|make|makes|making|made|help|helps|helped|saw|see|watch|watched|hear|heard|feel|felt)\s+$/.test(before)) {
+          return null;
+        }
         const lower = m[2].toLowerCase();
         const fix =
           lower === 'are' ? 'is' : lower === 'have' ? 'has' : lower.includes('not') ? 'does not' : "doesn't";
@@ -943,7 +1002,7 @@ export function detectDetailedWritingIssues(
       }),
     },
     {
-      re: /\b(it's)\s+(own|main|key|primary|role|purpose|value|effect|impact|impact)\b/gi,
+      re: /\b(it's)\s+(own|main|key|primary|role|purpose|value|effect|impact)\b/gi,
       category: 'Grammar',
       build: (m) => ({
         suggestion: `${m[1][0] === 'I' ? 'Its' : 'its'} ${m[2]}`,
@@ -976,20 +1035,22 @@ export function detectDetailedWritingIssues(
     }
   }
 
-  // 2. Standalone lowercase pronoun "i" / "i'm" / "i've" / "i'll" / "i'd"
-  const iRe = /(?:^|[\s("'])(i(?:'m|'ve|'ll|'d)?)(?=$|[\s.,!?;:"')])/g;
-  let im: RegExpExecArray | null;
-  while ((im = iRe.exec(text)) !== null) {
-    const leadOffset = im[0].length - im[1].length;
-    const offset = im.index + leadOffset;
-    push({
-      original: im[1],
-      suggestion: `I${im[1].slice(1)}`,
-      reason: 'Capitalization error: always capitalize the pronoun "I".',
-      category: 'Capitalization',
-      offset,
-      length: im[1].length,
-    });
+  // 2. Standalone lowercase pronoun "i" / "i'm" / "i've" / "i'll" / "i'd" (skip in casual chat mode)
+  if (!isChatMode) {
+    const iRe = /(?:^|[\s("'])(i(?:'m|'ve|'ll|'d)?)(?=$|[\s.,!?;:"')])/g;
+    let im: RegExpExecArray | null;
+    while ((im = iRe.exec(text)) !== null) {
+      const leadOffset = im[0].length - im[1].length;
+      const offset = im.index + leadOffset;
+      push({
+        original: im[1],
+        suggestion: `I${im[1].slice(1)}`,
+        reason: 'Capitalization error: always capitalize the pronoun "I".',
+        category: 'Capitalization',
+        offset,
+        length: im[1].length,
+      });
+    }
   }
 
   // 3. Dictionary-backed Spelling check (catches breif -> brief, moentum -> momentum, uusing -> using, etc.)
@@ -1026,10 +1087,10 @@ export function detectDetailedWritingIssues(
     }
   }
 
-  // 4. Paragraph-level Tense Consistency check (e.g. "allowed" inside an otherwise present-tense paragraph)
+  // 4. Paragraph-level Tense Consistency check (essay/writing mode only; speech mixes tenses naturally)
   const presentHits = (text.match(PRESENT_INDICATORS_RE) ?? []).length;
   const pastVerbRe = new RegExp(`\\b(${Object.keys(PAST_TO_PRESENT_3S).join('|')})\\b`, 'gi');
-  if (presentHits >= 3 && !PAST_TIME_MARKER_RE.test(text)) {
+  if (!isChatMode && presentHits >= 3 && !PAST_TIME_MARKER_RE.test(text)) {
     const sentenceMatches = [...text.matchAll(/[^.!?\n]+[.!?]?/g)];
     for (const sMatch of sentenceMatches) {
       const sText = sMatch[0];
@@ -1069,14 +1130,14 @@ export function detectDetailedWritingIssues(
     }
   }
 
-  // 5. Adjective-in-Adverb-Slot / Word-Form check (e.g. "check their messages intentional without")
+  // 5. Adjective-in-Adverb-Slot / Word-Form check (writing mode only; avoids false flags on spoken contractions/idioms)
   const adjList = Object.keys(ADJ_TO_ADV_PAIRS).join('|');
   const advSlotRe = new RegExp(
     `\\b(${adjList})\\b(?=\\s*(?:[,.;:!?]|without\\b|while\\b|when\\b|before\\b|after\\b|because\\b|since\\b|although\\b|though\\b|during\\b|by\\b|into\\b|across\\b|toward\\b|towards\\b|rather\\b|instead\\b|$))`,
     'gi',
   );
   let am: RegExpExecArray | null;
-  while ((am = advSlotRe.exec(text)) !== null) {
+  while (!isChatMode && (am = advSlotRe.exec(text)) !== null) {
     const word = am[0];
     const lower = word.toLowerCase();
     const offset = am.index;
