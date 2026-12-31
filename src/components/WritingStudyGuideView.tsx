@@ -8,6 +8,7 @@ import {
 } from '../data/writingStudyGuides';
 import { playSound } from '../domain/soundFx';
 import { ArrowLeftIcon, SkillIcon } from './Icons';
+import { StudyResourceLinks } from './StudyResourceLinks';
 
 const READ_STORAGE_KEY = 'clsl:writing-study:read:v1';
 const CHECKLIST_STORAGE_KEY = 'clsl:writing-study:checklist:v1';
@@ -614,6 +615,12 @@ export function WritingStudyGuideView({
             </button>
           </div>
         </section>
+
+        <StudyResourceLinks
+          skillId="writing"
+          sectionName={guide.section}
+          compact
+        />
       </div>
     );
   }

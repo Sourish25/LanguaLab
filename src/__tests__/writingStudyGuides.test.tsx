@@ -77,9 +77,9 @@ describe('Writing Study Guides inside StudyHubView', () => {
     // Zero em dashes anywhere in rendered UI
     expect(document.body.textContent ?? '').not.toContain('\u2014');
 
-    // Other placeholder skills stay Coming Soon
+    // Other skills expose curated external reference links
     fireEvent.click(screen.getByRole('button', { name: /All 7 Skills/i }));
     const vocabCard = screen.getByRole('heading', { name: /^Vocabulary$/i }).closest('article')!;
-    expect(within(vocabCard).getByText(/Coming Soon/i)).toBeInTheDocument();
+    expect(within(vocabCard).getByText(/Curated Links/i)).toBeInTheDocument();
   });
 });

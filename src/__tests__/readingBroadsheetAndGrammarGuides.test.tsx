@@ -120,9 +120,9 @@ describe('The CLSL Chronicle (Reading Broadsheet) and 6 Grammar Editorial Guides
     fireEvent.click(screen.getByRole('button', { name: /Next: II\. Subject-Verb Agreement/i }));
     expect(screen.getByRole('heading', { name: /^Subject-Verb Agreement$/i })).toBeInTheDocument();
 
-    // Non-grammar skills keep Coming Soon placeholders untouched
+    // Non-grammar skills expose curated external reference links instead of empty placeholders
     fireEvent.click(screen.getByRole('button', { name: /All 7 Skills/i }));
     const vocabCard = screen.getByRole('heading', { name: /^Vocabulary$/i }).closest('article')!;
-    expect(within(vocabCard).getByText(/Coming Soon/i)).toBeInTheDocument();
+    expect(within(vocabCard).getByText(/Curated Links/i)).toBeInTheDocument();
   });
 });

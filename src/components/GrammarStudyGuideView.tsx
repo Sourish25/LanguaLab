@@ -6,6 +6,7 @@ import {
 } from '../data/grammarStudyGuides';
 import { playSound } from '../domain/soundFx';
 import { ArrowLeftIcon, SkillIcon } from './Icons';
+import { StudyResourceLinks } from './StudyResourceLinks';
 
 const READ_STORAGE_KEY = 'langualab:grammar-study:read:v1';
 
@@ -395,6 +396,12 @@ export function GrammarStudyGuideView({
             )}
           </div>
         </section>
+
+        <StudyResourceLinks
+          skillId="grammar"
+          sectionName={guide.section}
+          compact
+        />
       </div>
     );
   }

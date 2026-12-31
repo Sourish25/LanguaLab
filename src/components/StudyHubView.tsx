@@ -8,7 +8,9 @@ import {
 import { getSkillSections } from '../domain/skillSections';
 import { playSound } from '../domain/soundFx';
 import type { AllSkill } from '../types/domain';
+import { getStudyResourcesForSection } from '../data/studyExternalResources';
 import { GrammarStudyGuideView } from './GrammarStudyGuideView';
+import { StudyResourceLinks } from './StudyResourceLinks';
 import { WritingStudyGuideView } from './WritingStudyGuideView';
 import {
   ArrowLeftIcon,
@@ -203,21 +205,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
           </div>
         </div>
 
-        <section className="panel-card stack-md" aria-label={`${selectedSection} study material`}>
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-            <h2 style={{ fontSize: '1.2rem', margin: 0 }}>{selectedSection} Resources</h2>
-            <span className="status-tag status-tag-neutral">Coming Soon</span>
-          </div>
-          <div className="empty-state-box" style={{ padding: '40px 24px', textAlign: 'center' }}>
-            <div className="skill-icon-box" style={{ margin: '0 auto 12px' }}>
-              <StudyIcon size={20} />
-            </div>
-            <h3 style={{ margin: '0 0 6px' }}>Coming Soon</h3>
-            <p className="muted-copy" style={{ maxWidth: '520px', margin: '0 auto' }}>
-              Study notes, theory guides, examples, and curated reference material for {selectedSection} will be added here soon.
-            </p>
-          </div>
-        </section>
+        <StudyResourceLinks skillId={activeSkill.id} sectionName={selectedSection} />
       </div>
     );
   }
@@ -261,47 +249,57 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
 
         <section className="panel-card stack-md" aria-label={`${activeSkill.label} theory and resources`}>
           <div className="row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-            <h2 style={{ fontSize: '1.2rem', margin: 0 }}>Theory &amp; Topic Guides</h2>
-            <span className="status-tag status-tag-neutral">Resources Coming Soon</span>
+            <h2 style={{ fontSize: '1.2rem', margin: 0 }}>Section Reference Guides</h2>
+            <span className="status-tag status-tag-neutral">Curated Links</span>
           </div>
           <p className="muted-copy" style={{ fontSize: '0.9rem', margin: 0 }}>
-            Open any section below to view its resource area. Study material will be uploaded here soon.
+            Open any section below for targeted external practice links from official free learning sites.
           </p>
 
           <div className="skills-grid">
-            {activeSkill.sections.map((sectionName) => (
-              <article key={sectionName} className="skill-card">
-                <div className="skill-card-head">
-                  <div className="skill-identity">
-                    <div className="skill-icon-box">
-                      <StudyIcon size={16} />
+            {activeSkill.sections.map((sectionName) => {
+              const sectionCount = getStudyResourcesForSection(activeSkill.id, sectionName).length;
+              return (
+                <article key={sectionName} className="skill-card">
+                  <div className="skill-card-head">
+                    <div className="skill-identity">
+                      <div className="skill-icon-box">
+                        <StudyIcon size={16} />
+                      </div>
+                      <div>
+                        <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{sectionName}</h3>
+                        <span className="skill-format-tag">External Pointers</span>
+                      </div>
                     </div>
-                    <div>
-                      <h3 style={{ fontSize: '1.02rem', margin: 0 }}>{sectionName}</h3>
-                      <span className="skill-format-tag">Theory &amp; Notes</span>
-                    </div>
+                    <span className="status-tag status-tag-neutral">
+                      {sectionCount} {sectionCount === 1 ? 'Link' : 'Links'}
+                    </span>
                   </div>
-                  <span className="status-tag status-tag-neutral">Coming Soon</span>
-                </div>
-                <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
-                  Theory and practice references for {sectionName} will be uploaded here.
-                </p>
-                <div style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      playSound('click');
-                      setSelectedSection(sectionName);
-                    }}
-                  >
-                    Open {sectionName}
-                  </button>
-                </div>
-              </article>
-            ))}
+                  <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
+                    Targeted reference links curated for {sectionName} practice and review.
+                  </p>
+                  <div style={{ marginTop: 'auto' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        playSound('click');
+                        setSelectedSection(sectionName);
+                      }}
+                    >
+                      Open {sectionName}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
+
+        <StudyResourceLinks
+          skillId={activeSkill.id}
+          heading={`${activeSkill.label} Open Practice Links`}
+        />
       </div>
     );
   }
@@ -377,7 +375,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                         ? '6 Guides Ready'
                         : sk.id === 'writing'
                           ? '6 Craft Guides'
-                          : 'Coming Soon'}
+                          : 'Curated Links'}
                     </span>
                   </div>
 
@@ -441,7 +439,7 @@ export function StudyHubView({ searchQuery = '', onBackToHome }: StudyHubViewPro
                           <span className="skill-format-tag">Life Skills Category</span>
                         </div>
                       </div>
-                      <span className="status-tag status-tag-neutral">Coming Soon</span>
+                      <span className="status-tag status-tag-neutral">Curated Links</span>
                     </div>
 
                     <p className="muted-copy" style={{ fontSize: '0.84rem', margin: 0 }}>
